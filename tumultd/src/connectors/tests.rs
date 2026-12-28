@@ -17,6 +17,7 @@ use super::*;
 
 mod dynatrace;
 mod grafana;
+mod incidents;
 
 const KEY: &str = "k3y-that-nobody-may-see";
 /// 2026-12-28T06:30:00Z.

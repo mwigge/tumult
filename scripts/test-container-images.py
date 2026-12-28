@@ -1096,7 +1096,7 @@ class PublishedPortTests(unittest.TestCase):
     def test_the_test_reads_every_port_of_the_stacks(self):
         # A reader that finds nothing would pass every file.
         chaos = ROOT / "chaos-lab/docker-compose.yml"
-        for path, count in ((TARGETS, 5), (TUMULT, 1), (DEMO, 7), (chaos, 1)):
+        for path, count in ((TARGETS, 5), (TUMULT, 1), (DEMO, 8), (chaos, 1)):
             with self.subTest(file=path.name):
                 self.assertIn(path, compose_files())
                 self.assertEqual(len(published_ports(path)), count)

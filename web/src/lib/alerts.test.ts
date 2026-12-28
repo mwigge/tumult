@@ -10,6 +10,7 @@ import {
     detectedText,
     firstAlert,
     notReadText,
+    openText,
     receiverText,
     sourceLabel,
     suggestionHref,
@@ -167,6 +168,9 @@ describe('a suggestion from alerts', () => {
     const came = (over: Partial<AlertSuggestion['alerts']> = {}): AlertSuggestion['alerts'] => ({
         alerts: 3,
         open: 0,
+        incidents: 0,
+        open_incidents: 0,
+        incidents_named: [],
         first_started_at_ns: (NOW_MS - 600_000) * 1_000_000,
         last_started_at_ns: (NOW_MS - 120_000) * 1_000_000,
         names: ['PaymentsDown'],
@@ -180,6 +184,14 @@ describe('a suggestion from alerts', () => {
     test('says how many alerts came, when, and by which names', () => {
         expect(cameText(came(), 'staging')).toBe('3 alerts in staging, the last 2m ago');
         expect(cameText(came({ alerts: 1 }), 'demo')).toBe('1 alert in demo, 2m ago');
+        const both = came({ alerts: 1, incidents: 2 });
+        expect(cameText(both, 'demo')).toBe('1 alert and 2 incidents in demo, the last 2m ago');
+        const incident = came({ alerts: 0, incidents: 1 });
+        expect(cameText(incident, 'demo')).toBe('1 incident in demo, 2m ago');
+        expect(openText(came({ open: 2, open_incidents: 1 }))).toBe(
+            '2 open alerts and 1 open incident',
+        );
+        expect(openText(came({ open: 0, open_incidents: 0 }))).toBe('');
     });
 
     test('is linked from its alerts and back, whatever the names hold', () => {

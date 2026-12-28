@@ -1,9 +1,10 @@
-//! The tests that the alerts of other tools lead to.
+//! The tests that the alerts and the incidents of other tools lead to.
 //!
 //! * `GET /api/alerts/suggestions?environment=` (Viewer) lists them, the
-//!   newest alert first: one for each kind of alert on each service, with how
-//!   many alerts came, the summary of the test, and the id of the candidate
-//!   that `POST /api/drafts` makes a draft of. The ones that a person put away stand apart, each with the reason.
+//!   newest first: one for each kind of alert on each service, with how many
+//!   alerts and incidents came, the summary of the test, and the id of the
+//!   candidate that `POST /api/drafts` makes a draft of. The ones that a person
+//!   put away stand apart, each with the reason.
 //! * `POST /api/alerts/suggestions/{id}/put-away` (Operator) puts one away
 //!   with a reason. It comes back when an alert of its kind starts after that.
 //!
@@ -39,7 +40,7 @@ pub(crate) struct AlertTests {
     refused: BTreeMap<String, NoTest>,
 }
 
-/// What the alerts in the environments `envs` lead to. The newest
+/// What the alerts and the incidents in the environments `envs` lead to. The newest
 /// [`MAX_SUGGESTIONS`] tests went through the checks of a file that someone
 /// registers here.
 pub(crate) async fn alert_tests(
@@ -80,7 +81,7 @@ pub(crate) async fn refused_of(
 }
 
 /// That there is no test, why, and what a person can do.
-fn no_test(why_not: &str, what_to_do: &str) -> Value {
+pub(crate) fn no_test(why_not: &str, what_to_do: &str) -> Value {
     json!({"can_make": false, "why_not": why_not, "what_to_do": what_to_do})
 }
 
@@ -119,6 +120,15 @@ impl AlertTests {
         }
     }
 
+    /// Whether Tumult can make a test of an incident with the title `title`
+    /// that is linked to `service`, and else why not.
+    pub(crate) fn of_incident(&self, title: &str, service: &str, environment: &str) -> Value {
+        match self.found.of_incident(title, service, environment) {
+            Ok(suggestion) => self.told_of(suggestion),
+            Err(no) => no_test(&no.why_not, &no.what_to_do),
+        }
+    }
+
     fn told_of(&self, one: &AlertSuggestion) -> Value {
         if let Some(no) = self.refusal_of(one) {
             return no_test(&no.why_not, &no.what_to_do);
@@ -133,7 +143,7 @@ impl AlertTests {
             FromAlerts::PutAway => {
                 let mut told = no_test(
                     "A person put the suggestion away.",
-                    "Nothing. It comes back when the alert fires again.",
+                    &format!("Nothing. It comes back when {}.", one.alerted.again()),
                 );
                 told["suggestion"] = json!(one.id);
                 told["put_away"] = json!(one.put_away);
@@ -225,13 +235,13 @@ pub(crate) async fn put_away(
     let tests = alert_tests(&state, principal.env_scopes.clone()).await?;
     if tests.put_away().any(|one| one.id == id) {
         return Err(unprocessable(
-            "this suggestion is put away already. It comes back when the alert fires again",
+            "this suggestion is put away already. It comes back when it happens again",
         ));
     }
     if !tests.suggested().any(|one| one.id == id) {
         return Err(not_found(
             "no suggestion with this id that you may see. Load the page again: a run since may \
-             have answered the alert",
+             have answered it",
         ));
     }
     let row = keep_suppression(&state, id, reason, actor, None).await?;

@@ -204,6 +204,33 @@ async fn generated_sql_reads_no_secret_of_the_lake_however_it_names_the_table() 
     }
 }
 
+/// A question reads no table of the incidents: neither the texts of a tool
+/// nor the reports to an authority, whoever asks.
+#[tokio::test]
+async fn generated_sql_reads_no_text_of_an_incident() {
+    const TEXT: &str = "the lock on orders";
+    for sql in [
+        "SELECT * FROM incident_texts",
+        "SELECT * FROM incident_versions",
+        "SELECT fields_json FROM incident_latest",
+        "SELECT s.span_id, t.title FROM spans s, incident_texts t",
+        "WITH spans AS (SELECT title AS span_id FROM incident_texts) SELECT span_id FROM spans",
+        "SELECT * FROM query('SELECT * FROM incident_texts')",
+    ] {
+        let (base, tmp) = spawn_with_llm(Arc::new(SameReply(sql.into()))).await;
+        let db = tmp.path().join("k.duckdb");
+        crate::tool_incidents::keep_at(&db, TEXT);
+        let token = add_viewer(&db, "viewer-everywhere", &[]);
+        for (status, body) in [
+            ask_as(&base, &token, "what went wrong").await,
+            ask(&base, "what went wrong").await,
+        ] {
+            assert_ne!(status, 200, "{sql}: {body}");
+            assert!(!body.to_string().contains(TEXT), "{sql}: {body}");
+        }
+    }
+}
+
 /// Five copies of the four spans of the seed: 1024 rows.
 const SPANS_TO_THE_FIFTH: &str =
     "SELECT a.span_id FROM spans a, spans b, spans c, spans d, spans e";

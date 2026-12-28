@@ -39,7 +39,7 @@ acts as an admin.
 | `/starmap` | What is there, how does it link, and what evidence does each part hold? | Viewer | [Star Map](kronika-evidence.md#star-map) |
 | `/topology` | An old link: it opens the Star Map | Anyone | [Topology](kronika-evidence.md#topology) |
 | `/dr` | Which target needs its next DR test, and did the last one meet its RTO and RPO? | Viewer | [Disaster recovery](kronika-recovery.md#disaster-recovery) |
-| `/incidents` | Which major incidents did a legal entity report? | Viewer | [Incidents](kronika-recovery.md#incidents) |
+| `/incidents` | Which incidents did your tools and a legal entity have, and which test is missing? | Viewer | [Incidents](kronika-recovery.md#incidents) |
 | `/incidents/{lei}/{ref}` | What happened in one incident, and is its loop closed? | Viewer (Operator links it) | [Incident](kronika-recovery.md#incident) |
 | `/alerts` | Which alerts did my monitoring send, which came during a test, and which test do they lead to? | Viewer (Operator reads the labels and makes a test) | [Alerts](kronika-recovery.md#alerts) |
 | `/slos` | Which SLO is met, and how much error budget is left? | Viewer | [SLOs](kronika-recovery.md#slos) |

@@ -381,6 +381,71 @@ pub(crate) mod test_support {
     /// of a tool may carry it.
     pub(crate) const SECRET_MARK: &str = "LEAKED";
 
+    /// The mark that the text of the incident of a tool holds in
+    /// [`lake_with_incidents`]. No SQL of a caller may read it.
+    pub(crate) const TOOL_TEXT: &str = "TOLD-BY-A-TOOL";
+    /// The mark of the text of the report to an authority there. A Viewer
+    /// may not read it.
+    pub(crate) const REPORT_TEXT: &str = "TOLD-TO-AN-AUTHORITY";
+
+    /// A lake in `dir` with an incident of a tool, `P1`, and a report of the
+    /// incident `INC-1` to an authority. Both have a text.
+    pub(crate) fn lake_with_incidents(dir: &std::path::Path) {
+        use tumult_lake::{IncidentSource, IncidentStatus, OutsideFacts, PostMortem};
+
+        let store = tumult_lake::Store::open(&dir.join("lake.duckdb")).unwrap();
+        let writer = store.writer().unwrap();
+        let of_a_tool = tumult_lake::ToolIncident {
+            reference: "P1".into(),
+            title: format!("{TOOL_TEXT} title"),
+            status: IncidentStatus::Over,
+            severity: Some("P1".into()),
+            link: None,
+            services: vec!["shop".into()],
+            started_at_ns: 1_794_960_000_000_000_000,
+            ended_at_ns: None,
+            changed_at_ns: 1_794_960_000_000_000_000,
+            post_mortem: PostMortem::Text(format!("{TOOL_TEXT} cause")),
+        };
+        let feed = tumult_lake::ConnectorFeed {
+            connector: "pager".into(),
+            environment: "staging".into(),
+            feed: "incidents".into(),
+            ..tumult_lake::ConnectorFeed::default()
+        };
+        let read = tumult_lake::OutsideRead {
+            seen_ns: 1_794_960_000_000_000_000,
+            asked_ns: 1_794_960_000_000_000_000,
+            facts: OutsideFacts::Incidents {
+                source: IncidentSource::PagerDuty,
+                seen: vec![of_a_tool],
+                every: None,
+                asked: Vec::new(),
+            },
+        };
+        writer.keep_outside(&feed, Some(&read)).unwrap();
+        let file = serde_json::json!({
+            "format": "tumult.incidents/v1", "lei": "529900T8BM49AURSDO55",
+            "period": {"from": "2026-01-01", "to": "2026-12-31"},
+            "incidents": [{"reports": [{
+                "submitted_at": "2026-03-02T12:30:00Z",
+                "its": {"1.1": "initial_notification", "2.1": "INC-1",
+                    "2.4": format!("{REPORT_TEXT} title")},
+                "records": [{"at": "2026-03-02T08:20:00Z",
+                    "text": format!("{REPORT_TEXT} record")}],
+            }]}],
+        });
+        let file = tumult_core::compliance::incidents::parse(&file.to_string()).unwrap();
+        let import = tumult_lake::IncidentImport {
+            import_id: "import-1".into(),
+            source_format: tumult_core::compliance::incidents::SourceFormat::TumultV1,
+            file_sha256: "abc".into(),
+            imported_by: "ada".into(),
+            imported_at_ns: 1,
+        };
+        writer.record_incident_import(&import, &file).unwrap();
+    }
+
     /// A lake in `dir` with a secret in each private table a caller would
     /// go for: the password hash of a user, the hashes of a session and of
     /// an API token, and the signing key and address of a webhook. The view

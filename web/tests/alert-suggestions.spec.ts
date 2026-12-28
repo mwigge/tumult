@@ -80,7 +80,7 @@ test('a person puts a suggestion away with a reason, and reads it again', async 
     await page.goto('/resilience');
     const panel = page.getByTestId('alert-suggestions');
     await panel.getByRole('button', { name: 'Put away', exact: true }).click();
-    await expect(panel).toContainText('It comes back when the alert fires again.');
+    await expect(panel).toContainText('It comes back when it happens again.');
     await panel.getByRole('button', { name: 'Put it away' }).click();
     expect(sent, 'it asks for a reason').toEqual({});
     await panel.getByLabel('Reason').fill('planned work');
@@ -98,7 +98,25 @@ test('one that came back says who put it away and why', async ({ page }) => {
     await serve(page, { list: suggestionList([back]) });
     await page.goto('/resilience');
     await expect(page.getByTestId('came-back')).toHaveText(
-        'olga put it away 1h ago (planned work). Then the alert fired again.',
+        'olga put it away 1h ago (planned work). Then it happened again.',
+    );
+});
+
+test('one from an incident counts it and leads to it', async ({ page }) => {
+    const alerts = {
+        ...SUGGESTION.alerts,
+        incidents: 2,
+        open_incidents: 1,
+        incidents_named: [{ owner: 'tool:pagerduty-team', reference: 'PT4KHLK' }],
+    };
+    await serve(page, { list: suggestionList([{ ...SUGGESTION, alerts }]) });
+    await page.goto('/resilience');
+    const panel = page.getByTestId('alert-suggestions');
+    await expect(panel).toContainText('3 alerts and 2 incidents in staging, the last');
+    await expect(panel).toContainText('1 open alert and 1 open incident');
+    await expect(panel.getByRole('link', { name: 'PT4KHLK' })).toHaveAttribute(
+        'href',
+        '/incidents/tool%3Apagerduty-team/PT4KHLK',
     );
 });
 

@@ -227,6 +227,12 @@ const EXPECTED: Record<ToneKind, [string, Tone][]> = {
         ['yes', 'fail'],
         ['no', 'ok'],
     ],
+    toolincident: [
+        ['open', 'warn'],
+        ['over', 'neutral'],
+        ['withdrawn', 'neutral'],
+        ['unknown', 'neutral'],
+    ],
     loop: [
         ['closed', 'ok'],
         ['open', 'warn'],

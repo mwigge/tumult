@@ -69,7 +69,7 @@ FORECAST_MIB=2048
 SIGNOZ_SERVICES="signoz signoz-clickhouse signoz-ingester"
 # The service of each profile that starts one, as profile:service. A test
 # keeps it equal to the compose files.
-PROFILE_SERVICES="forecast:forecastd dynatrace-stand-in:dynatrace-stand-in"
+PROFILE_SERVICES="forecast:forecastd dynatrace-stand-in:dynatrace-stand-in incident-stand-ins:incident-stand-ins"
 # The volumes of the SigNoz of Tumult 3.1.3 and before. The one of today can
 # not read them, so it starts with volumes of its own.
 OLD_SIGNOZ_VOLUMES="tumult-demo_signoz-clickhouse-data tumult-demo_signoz-data"
@@ -327,6 +327,7 @@ port_use() {
         demo-sshd:22) echo "DEMO_SSH_PORT the SSH target of the demo" ;;
         signoz:8080) echo "SIGNOZ_PORT SigNoz, traces and metrics" ;;
         dynatrace-stand-in:8080) echo "DYNATRACE_STAND_IN_PORT the stand-in for Dynatrace, which is not Dynatrace" ;;
+        incident-stand-ins:8080) echo "INCIDENT_STAND_INS_PORT the stand-ins for PagerDuty and incident.io, which are neither" ;;
         tumult-collector:8888) echo "COLLECTOR_METRICS_PORT the metrics of the collector" ;;
         tumult-mcp:3100) echo "TUMULT_MCP_PORT Tumult MCP" ;;
         tumultd:4317) echo "KRONIKA_HOST_GRPC_PORT OTLP gRPC of Krönika" ;;
@@ -664,7 +665,7 @@ warn_memory
 
 if [ "$MODE" = "--reset" ] || [ "$MODE" = "--check" ]; then
     echo "Deleting all the data of the demo stack: Krönika, SigNoz and the demo..."
-    $COMPOSE --profile forecast --profile dynatrace-stand-in down -v --remove-orphans
+    $COMPOSE --profile forecast --profile dynatrace-stand-in --profile incident-stand-ins down -v --remove-orphans
     for volume in $(old_signoz_volumes); do
         docker volume rm "$volume" >/dev/null
     done

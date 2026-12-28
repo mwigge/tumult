@@ -1112,6 +1112,7 @@ WITH ranked AS (
                 rowid DESC
         ) AS newness
     FROM incident_versions
+    WHERE source = 'dora-its'
 ),
 
 newest_fields AS (
@@ -2259,6 +2260,33 @@ CREATE TABLE IF NOT EXISTS incident_causes (
     confirmed_at_ns BIGINT NOT NULL
 );
 
+-- tumult-lake/migrations/V42__tool_incidents.sql
+-- Step 42: the incidents that a connector reads from an incident tool, such
+-- as PagerDuty, are rows of incident_versions too. lei is then 'tool:' and
+-- the name of the connector, which is no LEI, so no score of DORA reads
+-- them, and source is the kind of the tool. Such an incident is no report to
+-- an authority: its stage is 'none', it has one row, and an update of the
+-- tool changes that row. environment is the one of the connector, and
+-- tool_json what the tool says of the incident beside its text: its status,
+-- its severity, its times, its services and its page. text_asked_ns is when
+-- Tumult last asked for its post-mortem, NULL before the first time. All
+-- three are NULL for a report to an authority.
+--
+-- The title and the post-mortem are in incident_texts, one row for each
+-- incident that has a text, because not everybody may read them: no SQL of
+-- a caller reads that table. No key and no index, like the other tables of
+-- the incidents. The statements are IF NOT EXISTS, like the DDL of step 26.
+ALTER TABLE incident_versions ADD COLUMN IF NOT EXISTS environment VARCHAR;
+ALTER TABLE incident_versions ADD COLUMN IF NOT EXISTS tool_json VARCHAR;
+ALTER TABLE incident_versions ADD COLUMN IF NOT EXISTS text_asked_ns BIGINT;
+
+CREATE TABLE IF NOT EXISTS incident_texts (
+    lei VARCHAR NOT NULL,
+    incident_ref VARCHAR NOT NULL,
+    title VARCHAR NOT NULL,
+    post_mortem VARCHAR
+);
+
 -- tumult-lake/src/sql/alerts.rs:NOTE_ALERT
 UPDATE alert_events SET
     resolved_at_ns = $1,
@@ -2328,6 +2356,7 @@ kept AS (
             OR state = 'open'
         )
 ),
+
 
 journal_faults AS (
     SELECT
@@ -2430,6 +2459,7 @@ kept AS (
             OR state = 'open'
         )
 ),
+
 
 journal_faults AS (
     SELECT
@@ -2776,8 +2806,38 @@ SELECT environment FROM user_env_scopes WHERE user_id = ? ORDER BY environment;
 -- tumult-lake/src/sql/caller.rs:EXPLAIN_LOGICAL_PLAN
 SET SESSION explain_output = 'optimized_only';
 
+-- tumult-lake/src/sql/caller.rs:EXPLAIN_PHYSICAL_PLAN
+SET SESSION explain_output = 'physical_only';
+
 -- tumult-lake/src/sql/caller.rs:NO_OPTIMIZER
 SET SESSION enable_optimizer = false;
+
+-- tumult-lake/src/sql/caller.rs:OTHER_OPTIMIZERS
+SELECT string_agg(name, ',') AS other_steps
+FROM duckdb_optimizers()
+WHERE name <> 'unused_columns';
+
+-- tumult-lake/src/sql/caller.rs:turn_off("filter_pushdown,top_n")
+SET GLOBAL disabled_optimizers = 'filter_pushdown,top_n';
+
+-- tumult-lake/src/sql/caller.rs:SCHEMA
+SELECT made.sql AS made_by
+FROM (
+    SELECT
+        t.sql,
+        t.table_name AS made_name,
+        1 AS turn
+    FROM duckdb_tables() AS t
+    WHERE t.database_name = current_database() AND NOT t.internal
+    UNION ALL
+    SELECT
+        v.sql,
+        v.view_name AS made_name,
+        2 AS turn
+    FROM duckdb_views() AS v
+    WHERE v.database_name = current_database() AND NOT v.internal
+) AS made
+ORDER BY made.turn ASC, made.made_name ASC;
 
 -- tumult-lake/src/sql/caller.rs:SERIALIZE
 SELECT json_serialize_sql(CAST(? AS VARCHAR));
@@ -4005,6 +4065,219 @@ SELECT value AS v FROM schema_meta WHERE key = 'version';
 
 -- tumult-lake/src/sql/store.rs:STORAGE_VERSION
 SELECT tags['storage_version'] FROM duckdb_databases() WHERE database_name = current_database();
+
+-- tumult-lake/src/sql/tool_incidents.rs:KEPT
+SELECT
+    v.environment,
+    v.fields_json,
+    v.tool_json,
+    t.title,
+    t.post_mortem
+FROM incident_versions AS v
+LEFT JOIN incident_texts AS t
+    ON v.lei = t.lei AND v.incident_ref = t.incident_ref
+WHERE v.lei = ? AND v.incident_ref = ?;
+
+-- tumult-lake/src/sql/tool_incidents.rs:IN_THE_READ
+SELECT
+    incident_ref,
+    tool_json,
+    submitted_at_ns
+FROM incident_versions
+WHERE
+    lei = $1
+    AND tool_json ->> '$.status' IN ('open', 'over')
+    AND CASE
+        WHEN NOT $2 THEN submitted_at_ns >= $3
+        WHEN tool_json ->> '$.status' = 'open' THEN TRUE
+        ELSE coalesce(CAST(tool_json ->> '$.ended_at_ns' AS BIGINT), submitted_at_ns) >= $3
+    END
+ORDER BY incident_ref ASC;
+
+-- tumult-lake/src/sql/tool_incidents.rs:INSERT_TEXT
+INSERT INTO incident_texts (lei, incident_ref, title, post_mortem)
+VALUES (?, ?, ?, ?);
+
+-- tumult-lake/src/sql/tool_incidents.rs:DELETE_TEXT
+DELETE FROM incident_texts
+WHERE lei = ? AND incident_ref = ?;
+
+-- tumult-lake/src/sql/tool_incidents.rs:OLDEST_TEXT
+SELECT
+    min(
+        least(
+            v.submitted_at_ns,
+            coalesce(CAST(v.tool_json ->> '$.ended_at_ns' AS BIGINT), v.submitted_at_ns)
+        )
+    ) AS oldest_ns
+FROM incident_texts AS t
+INNER JOIN incident_versions AS v
+    ON t.lei = v.lei AND t.incident_ref = v.incident_ref
+WHERE t.lei = $1;
+
+-- tumult-lake/src/sql/tool_incidents.rs:INSERT
+INSERT INTO incident_versions (
+    lei, incident_ref, authority_ref, stage, submitted_at_ns, content_sha256,
+    fields_json, records_json, source, import_id, recorded_at_ns, environment,
+    tool_json
+)
+VALUES (?, ?, NULL, 'none', ?, ?, ?, '[]', ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/tool_incidents.rs:UPDATE
+UPDATE incident_versions SET
+    submitted_at_ns = ?,
+    content_sha256 = ?,
+    fields_json = ?,
+    import_id = ?,
+    environment = ?,
+    tool_json = ?
+WHERE lei = ? AND incident_ref = ?;
+
+-- tumult-lake/src/sql/tool_incidents.rs:NOTE_ASKED
+UPDATE incident_versions SET text_asked_ns = ?
+WHERE lei = ? AND incident_ref = ?;
+
+-- tumult-lake/src/sql/tool_incidents.rs:DELETE_SERVICE_LINK
+DELETE FROM incident_links
+WHERE
+    lei = ?
+    AND incident_ref = ?
+    AND kind = 'service'
+    AND target = ?
+    AND import_id IS NOT NULL;
+
+-- tumult-lake/src/sql/tool_incidents.rs:INCIDENTS
+SELECT
+    v.lei AS owner,
+    v.incident_ref AS reference,
+    v.source,
+    v.environment,
+    v.tool_json,
+    t.title,
+    t.post_mortem,
+    v.submitted_at_ns AS changed_at_ns,
+    v.recorded_at_ns AS first_seen_ns
+FROM incident_versions AS v
+LEFT JOIN incident_texts AS t
+    ON v.lei = t.lei AND v.incident_ref = t.incident_ref
+WHERE
+    v.tool_json IS NOT NULL
+    AND (
+        CAST($1 AS VARCHAR) IS NULL
+        OR (v.lei = CAST($1 AS VARCHAR) AND v.incident_ref = CAST($2 AS VARCHAR))
+    )
+ORDER BY
+    CAST(v.tool_json ->> '$.started_at_ns' AS BIGINT) DESC,
+    v.lei ASC,
+    v.incident_ref ASC
+LIMIT $3;
+
+-- tumult-lake/src/sql/tool_incidents.rs:TEXTS_TO_ASK
+SELECT incident_ref AS reference
+FROM incident_versions
+WHERE
+    tool_json ->> '$.status' = 'over'
+    AND lei = $1
+    AND submitted_at_ns >= $2
+    AND coalesce(text_asked_ns, 0) < $3
+ORDER BY coalesce(text_asked_ns, 0) ASC, submitted_at_ns DESC, incident_ref ASC
+LIMIT $4;
+
+-- tumult-lake/src/sql/tool_incidents.rs:INCIDENTS_BY_SERVICE
+WITH kept AS (
+    SELECT
+        v.environment,
+        l.target AS service,
+        v.lei AS owner,
+        v.incident_ref AS reference,
+        x.title,
+        v.tool_json ->> '$.status' = 'open' AS open,
+        CAST(v.tool_json ->> '$.started_at_ns' AS BIGINT) AS started_at_ns,
+        v.recorded_at_ns AS first_seen_ns
+    FROM incident_versions AS v
+    INNER JOIN incident_links AS l
+        ON v.lei = l.lei AND v.incident_ref = l.incident_ref AND l.kind = 'service'
+    LEFT JOIN incident_texts AS x
+        ON v.lei = x.lei AND v.incident_ref = x.incident_ref
+    WHERE
+        (
+            v.tool_json ->> '$.status' = 'over'
+            OR (
+                v.tool_json ->> '$.status' = 'open'
+                AND (
+                    CAST($5 AS VARCHAR) IS NULL
+                    OR list_contains(
+                        from_json(CAST($5 AS VARCHAR), '[["VARCHAR"]]'),
+                        [v.lei, v.environment]
+                    )
+                )
+            )
+        )
+        AND (
+            $1 IS NULL
+            OR list_contains(
+                from_json(CAST($1 AS VARCHAR), '["VARCHAR"]'), v.environment
+            )
+        )
+),
+
+journal_faults AS (
+    SELECT
+        experiment_id,
+        min(started_at_ns) AS at_ns
+    FROM activity_results
+    WHERE phase = 'method' AND activity_type = 'action'
+    GROUP BY experiment_id
+),
+
+trace_faults AS (
+    SELECT
+        trace_id,
+        min(ts_ns) AS at_ns
+    FROM spans
+    WHERE span_name = 'resilience.action'
+    GROUP BY trace_id
+),
+
+tests AS (
+    SELECT
+        r.experiment_id,
+        r.experiment_name,
+        r.target_system,
+        r.target_environment,
+        coalesce(j.at_ns, t.at_ns, r.ts_ns) AS fault_at_ns,
+        r.ts_ns + r.duration_ns AS ended_at_ns
+    FROM run_roots AS r
+    LEFT JOIN journal_faults AS j ON r.experiment_id = j.experiment_id
+    LEFT JOIN trace_faults AS t ON r.trace_id = t.trace_id
+    WHERE r.experiment_id IS NOT NULL AND r.target_system IS NOT NULL
+)
+SELECT
+    k.environment,
+    k.service,
+    k.owner,
+    k.reference,
+    k.title,
+    k.open,
+    k.started_at_ns,
+    k.first_seen_ns
+FROM kept AS k
+WHERE
+    k.started_at_ns > (SELECT max(l.started_at_ns) FROM kept AS l) - CAST($2 AS BIGINT)
+    AND NOT EXISTS (
+        SELECT 1 FROM tests AS t
+        WHERE
+            k.service = t.target_system
+            AND k.environment = t.target_environment
+            AND k.started_at_ns >= t.fault_at_ns
+            AND k.started_at_ns <= t.ended_at_ns + CAST($3 AS BIGINT)
+    )
+QUALIFY
+    row_number() OVER (
+        PARTITION BY k.environment, k.service
+        ORDER BY k.started_at_ns DESC, k.owner ASC, k.reference ASC
+    ) <= $4
+ORDER BY k.started_at_ns DESC, k.environment ASC, k.service ASC, k.owner ASC, k.reference ASC;
 
 -- tumult-lake/src/sql/topology.rs:SERVICES
 SELECT source, service, owner, tier, imported_at_ns FROM topology_services ORDER BY source, position;

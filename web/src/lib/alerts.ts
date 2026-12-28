@@ -152,10 +152,20 @@ export function alertsHref(service: string, environment: string): string {
 /** The suggestion `id` on the page Resilience. */
 export const suggestionHref = (id: string): string => `/resilience#${encodeURIComponent(id)}`;
 
-/** How many alerts came, where and when: "3 alerts in staging, the last 5m ago". */
+const counted = (count: number, one: string): string[] =>
+    count === 0 ? [] : [`${count} ${one}${count === 1 ? '' : 's'}`];
+
+/** How many came, where and when: "3 alerts and 1 incident in staging, the last 5m ago". */
 export function cameText(came: AlertSuggestion['alerts'], environment: string): string {
     const last = fmtAgo(came.last_started_at_ns);
-    return came.alerts === 1
-        ? `1 alert in ${environment}, ${last}`
-        : `${came.alerts} alerts in ${environment}, the last ${last}`;
+    const both = [...counted(came.alerts, 'alert'), ...counted(came.incidents, 'incident')];
+    const one = came.alerts + came.incidents === 1;
+    return `${both.join(' and ')} in ${environment}, ${one ? '' : 'the last '}${last}`;
+}
+
+/** What is open now: "2 open alerts and 1 open incident", or nothing. */
+export function openText({ open, open_incidents }: AlertSuggestion['alerts']): string {
+    return [...counted(open, 'open alert'), ...counted(open_incidents, 'open incident')].join(
+        ' and ',
+    );
 }

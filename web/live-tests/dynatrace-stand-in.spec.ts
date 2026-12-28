@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-import { binary, startDaemon } from './daemon';
+import { binary, startAgain, startDaemon } from './daemon';
 import type { Daemon } from './daemon';
 
 const SERVER = new URL('../../docker/dynatrace-stand-in/server.py', import.meta.url).pathname;
@@ -125,23 +125,13 @@ test('a finished run is an event on the page of the stand-in', async ({ page }, 
     await page.screenshot({ path: info.outputPath('stand-in.png') });
 });
 
-/** Stop the daemon, and start one on its lake once it let go of it. */
-async function startAgain(settings: Record<string, string>): Promise<void> {
-    const lake = { TUMULT_LAKE_PATH: join(daemon.home, 'lake.duckdb') };
-    const home = daemon.home;
-    daemon.stop();
-    await expect(async () => {
-        daemon = { ...(await startDaemon(undefined, { ...lake, ...settings })), home };
-    }).toPass({ timeout: 60_000 });
-}
-
 test('an alert is not called open while its connector is out of the file', async ({
     page,
 }, info) => {
     test.setTimeout(120_000);
     const row = page.getByRole('row', { name: /made up by dynatrace-stand-in/ });
 
-    await startAgain({});
+    daemon = await startAgain(daemon);
     await page.goto(`${daemon.base}/alerts`);
     await expect(row).toContainText('open when last read, ');
     await expect(row).not.toContainText('still open');
@@ -152,7 +142,7 @@ test('an alert is not called open while its connector is out of the file', async
     await page.goto(`${daemon.base}/alerts?state=open`);
     await expect(page.getByText('none of them is open')).toBeVisible();
 
-    await startAgain({ TUMULT_CONNECTORS_FILE: connectorsFile });
+    daemon = await startAgain(daemon, { TUMULT_CONNECTORS_FILE: connectorsFile });
     await page.goto(`${daemon.base}/alerts?state=open`);
     await expect(row).toContainText('still open');
 });

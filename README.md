@@ -242,6 +242,7 @@ Measured use in all: measured at release.
 | `signoz-clickhouse` | The database of SigNoz | none | 2.5 GB | measured at release |
 | `signoz-ingester` | The collector of SigNoz: makes the tables, then writes what it gets to the database | none | 512 MB | measured at release |
 | `dynatrace-stand-in` | A small server of our own in the place of Dynatrace, with made-up values, only with `COMPOSE_PROFILES=dynatrace-stand-in` | `127.0.0.1:3302` | 64 MB | not started |
+| `incident-stand-ins` | A small server of our own in the place of PagerDuty and incident.io, with made-up incidents, only with `COMPOSE_PROFILES=incident-stand-ins` | `127.0.0.1:3303` | 64 MB | not started |
 | `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | 98 MB |
 | `tumult-mcp` | The MCP server of Tumult. The tour and your agent ask it for a run, and it asks `tumultd` | `127.0.0.1:3100` | 1 GB | 10 MB |
 | `tumult-mcp-volumes` | Gives the volumes of `tumult-mcp` to its user, then stops | none | 64 MB | stops when done |

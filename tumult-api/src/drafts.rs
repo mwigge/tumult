@@ -60,8 +60,8 @@ pub(crate) struct DraftRequest {
 /// The lake as the generator reads it for the environments `envs`.
 pub(crate) async fn read_lake(state: &ApiState, envs: Vec<String>) -> Result<Lake, ApiError> {
     let path = state.db_path.as_ref().clone();
-    let readers = state.connectors.alert_readers();
-    tokio::task::spawn_blocking(move || Lake::read_beside(&path, &envs, readers.as_deref()))
+    let readers = state.connectors.readers();
+    tokio::task::spawn_blocking(move || Lake::read_beside(&path, &envs, readers.as_ref()))
         .await
         .map_err(|e| internal(format!("the generator failed: {e}")))?
         .map_err(internal)

@@ -1,0 +1,299 @@
+{
+  "page": "tool-incidents",
+  "path": "/incidents?lei=",
+  "theme": "light",
+  "width": 390,
+  "height": 844,
+  "elements": {
+    "html": {
+      "color": "rgb(27, 35, 41)",
+      "font-family": "-apple-system, \"Segoe UI\", Inter, Roboto, sans-serif",
+      "font-size": "13px",
+      "font-weight": "400",
+      "line-height": "1.5",
+      "letter-spacing": "normal",
+      "text-transform": "none",
+      "visibility": "visible",
+      "display": "block",
+      "background-color": "rgb(244, 246, 248)"
+    },
+    "body": {
+      "display": "block",
+      "background-color": "rgb(244, 246, 248)"
+    },
+    "a[link].sr-only.skip-link \"Skip to main content\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "block"
+    },
+    "div.shell": {
+      "display": "block",
+      "grid-template-columns": "208px 1fr"
+    },
+    "div.shell > header[banner].topbar": {
+      "display": "flex",
+      "background-color": "rgb(255, 255, 255)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 16px"
+    },
+    "div.shell > header[banner].topbar > span.name": {
+      "font-size": "18px",
+      "font-weight": "700",
+      "letter-spacing": "0.5px",
+      "display": "block"
+    },
+    "div.shell > header[banner].topbar > button[button].btn \"Menu\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main": {
+      "display": "block",
+      "padding": "24px 16px 60px"
+    },
+    "div.shell > main[main].main > div.page-head": {
+      "display": "flex",
+      "margin": "0px 0px 20px",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.page-head > h1[heading] \"Incidents\"": {
+      "font-size": "18px",
+      "font-weight": "600",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.page-head > span.sub": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px",
+      "margin": "0px 0px 16px"
+    },
+    "div.shell > main[main].main > section.panel > h2[heading] \"FROM YOUR TOOLS\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"INCIDENT\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"STATE\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"SERVICE\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"STARTED\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"LASTED\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"FROM\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"TEST\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell].text \"PT4KHLK orders-db is down\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell].text \"PT4KHLK orders-db is down\" > a[link].mono \"PT4KHLK\"": {
+      "color": "rgb(31, 111, 178)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"over P1\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"over P1\" > span.badge.neutral": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell].text \"orders-db in staging\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell].text \"orders-db in staging\" > span.dim": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell].mono.one-line \"2026-12-01 10:00 UTC\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell].mono \"42m 0s\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell].text \"pagerduty-team PagerDuty\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell].text \"pagerduty-team PagerDuty\" > span.dim": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"See the test\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel > table[table].data > tr[row] > td[cell] \"See the test\" > a[link] \"See the test\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts": {
+      "font-size": "12px",
+      "display": "grid",
+      "grid-template-columns": "max-content 1fr",
+      "margin": "0px 0px 16px",
+      "gap": "4px 16px"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts > dt[term] \"Legal entity\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts > dd[definition].mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.04px",
+      "display": "flex",
+      "gap": "4px 12px"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts > dt[term] \"Incident feed\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts > dd[definition]": {
+      "display": "flex",
+      "gap": "4px 12px"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts > dd[definition] > span.badge.ok": {
+      "color": "rgb(9, 120, 82)",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "block",
+      "background-color": "color(srgb 0.864941 0.925882 0.90502)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > dl[DescriptionList].facts > dd[definition] > span.dim": {
+      "color": "rgb(97, 109, 121)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.state.panel": {
+      "color": "rgb(59, 71, 81)",
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "28px"
+    },
+    "div.shell > main[main].main > div.state.panel > a[link] \"How to import incidents\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div": {
+      "display": "block"
+    }
+  }
+}

@@ -10,6 +10,7 @@ use axum::extract::State;
 use axum::{Extension, Json};
 use serde_json::{json, Value};
 use tumult_auth::Role;
+use tumult_intelligence::generator::Readers;
 use tumult_lake::{AlertReader, ConnectorFeed};
 
 use crate::auth::Principal;
@@ -50,13 +51,30 @@ impl ConnectorsFile {
     /// The connectors that read alerts now, or `None` when a file was
     /// refused: it says nothing of what the operator set up.
     pub(crate) fn alert_readers(&self) -> Option<Vec<AlertReader>> {
+        self.readers_of("alerts")
+    }
+
+    /// The same for the connectors that read incidents.
+    pub(crate) fn incident_readers(&self) -> Option<Vec<AlertReader>> {
+        self.readers_of("incidents")
+    }
+
+    /// Both of them.
+    pub(crate) fn readers(&self) -> Option<Readers> {
+        Some(Readers {
+            alerts: self.alert_readers()?,
+            incidents: self.incident_readers()?,
+        })
+    }
+
+    fn readers_of(&self, feed: &str) -> Option<Vec<AlertReader>> {
         let known: &[KnownConnector] = match self {
             Self::NotTaken => return None,
             Self::None => &[],
             Self::Taken(known) => known,
         };
-        let reads_alerts = known.iter().filter(|one| one.feeds.contains(&"alerts"));
-        let named = reads_alerts.map(|one| (one.name.clone(), one.environment.clone()));
+        let reads_it = known.iter().filter(|one| one.feeds.contains(&feed));
+        let named = reads_it.map(|one| (one.name.clone(), one.environment.clone()));
         Some(named.collect())
     }
 }

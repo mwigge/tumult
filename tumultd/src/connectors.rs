@@ -23,13 +23,15 @@ use tumult_api::{
     AlertLabels, ConnectorsFile, FoundAlert, KnownConnector, MAX_ALERTS, RUNNER_SERVICES,
 };
 use tumult_connect::{
-    Answer, Connector, Facts, Feed, HourOfSeries, Kind, Numbers, OpenAlert, OutsideText, Problem,
-    RunMark, SeenCall, SeenService, Source, Window,
+    Answer, Connector, EveryIncident, Facts, Feed, HourOfSeries, IncidentState, Kind, Numbers,
+    OpenAlert, OutsideText, PostMortem, Problem, RunMark, SeenCall, SeenIncident, SeenService,
+    Source, Window,
 };
 use tumult_ingest::{daemon_metrics, Batch, IngestWriter};
 use tumult_lake::{
-    AlertSource, ConnectorFeed, OutsideCall, OutsideFacts, OutsideHour, OutsideRead,
-    OutsideService, RunToSend, ServerKind, Store, Writer, OUTSIDE_CALLS, OUTSIDE_SERVICES,
+    AlertSource, ConnectorFeed, IncidentSource, IncidentStatus, OutsideCall, OutsideFacts,
+    OutsideHour, OutsideRead, OutsideService, RunToSend, ServerKind, Store, ToolIncident, Writer,
+    CLOCK_SKEW, EARLIEST_SIGHT_NS, OUTSIDE_CALLS, OUTSIDE_SERVICES,
 };
 
 use crate::score_jobs::until_cancelled;
@@ -44,6 +46,16 @@ const DAY_NS: i64 = 24 * HOUR_NS;
 /// The longest window of one read. A tool that was away longer is not asked
 /// for what came before.
 const LONGEST_WINDOW_NS: i64 = DAY_NS;
+
+/// How far back the incidents are read, each time: a post-mortem comes days
+/// after its incident. Once a day it is further.
+const INCIDENTS_BACK_NS: i64 = 30 * DAY_NS;
+
+/// The most post-mortems that one read asks for.
+const POST_MORTEMS_A_READ: u32 = 20;
+
+/// How long after Tumult asked for a post-mortem it asks for it again.
+const POST_MORTEM_AGAIN_NS: i64 = HOUR_NS;
 
 /// How far a window reaches back into the one before: a span reaches its
 /// tool some time after it ended.
@@ -251,15 +263,18 @@ impl ConnectorJob {
     ) -> Result<ConnectorFeed> {
         let every = nanos(tool.connector.every);
         let next = next_read(feed, now, every);
-        let Some((from, to)) = window_of(feed, before.read_to_ns, now) else {
+        let Some((mut from, to)) = window_of(feed, before.read_to_ns, now) else {
             // The hour is not complete yet.
             return Ok(ConnectorFeed {
                 next_try_ns: next,
                 ..before.clone()
             });
         };
-        let services = self.services_for(feed, &tool.connector, now).await?;
-        let answer = if feed == Feed::Metrics && services.is_empty() {
+        if feed == Feed::Incidents && is_first_of_the_day(before.read_to_ns, now) {
+            from = from.min(self.oldest_text(&tool.connector).await?.unwrap_or(from));
+        }
+        let names = self.names_for(feed, &tool.connector, now).await?;
+        let answer = if feed == Feed::Metrics && names.is_empty() {
             Ok(Answer {
                 facts: Facts::Nothing(feed, NO_SERVICE),
                 partial: false,
@@ -269,7 +284,7 @@ impl ConnectorJob {
                 from: DateTime::from_timestamp_nanos(from),
                 to: DateTime::from_timestamp_nanos(to),
             };
-            tool.source.read(feed, window, &services).await
+            tool.source.read(feed, window, &names).await
         };
         let name = &tool.connector.name;
         daemon_metrics::connector_tried(name, feed.name(), answer.is_ok(), now);
@@ -279,6 +294,7 @@ impl ConnectorJob {
                 let partial = answer.partial;
                 let why_none = match &answer.facts {
                     Facts::Nothing(_, why) => Some((*why).to_owned()),
+                    Facts::Incidents { note, .. } => note.map(ToOwned::to_owned),
                     _ => None,
                 };
                 let (facts, left_out) = self.for_the_lake(&tool.connector, answer, now);
@@ -306,13 +322,27 @@ impl ConnectorJob {
         Ok(after)
     }
 
-    /// The services whose series `feed` reads: none for another feed.
-    async fn services_for(
-        &self,
-        feed: Feed,
-        connector: &Connector,
-        now: i64,
-    ) -> Result<Vec<String>> {
+    /// How far back the lake keeps the text of an incident of `connector`.
+    async fn oldest_text(&self, connector: &Connector) -> Result<Option<i64>> {
+        let name = connector.name.clone();
+        self.ask_the_lake(move |reader| reader.oldest_incident_text(&name))
+            .await
+            .context("read how far back the text of incidents goes")
+    }
+
+    /// What the read of `feed` is about: the services whose series to read,
+    /// or the incidents whose post-mortem to read. Nothing for another feed.
+    async fn names_for(&self, feed: Feed, connector: &Connector, now: i64) -> Result<Vec<String>> {
+        if feed == Feed::Incidents {
+            let name = connector.name.clone();
+            let (since, before) = (now - INCIDENTS_BACK_NS, now - POST_MORTEM_AGAIN_NS);
+            return self
+                .ask_the_lake(move |reader| {
+                    reader.post_mortems_to_ask(&name, since, before, POST_MORTEMS_A_READ)
+                })
+                .await
+                .context("read whose post-mortem to ask for");
+        }
         if feed != Feed::Metrics {
             return Ok(Vec::new());
         }
@@ -346,12 +376,15 @@ impl ConnectorJob {
                 (OutsideFacts::Calls(calls.collect()), left_out)
             }
             Facts::Alerts(found) => {
+                let Some(source) = alert_source_of(connector.kind) else {
+                    return (no_facts_of(Feed::Alerts), found.len());
+                };
                 let complete = !answer.partial && found.len() <= MAX_ALERTS;
                 let look_back = connector.kind.looks_back_for_alerts();
                 let since = look_back.map_or(i64::MIN, |back| now - nanos(back));
                 let (told, left_out) = tumult_api::found_alerts(
                     found.into_iter().map(as_found).collect(),
-                    source_of(connector.kind),
+                    source,
                     &connector.environment,
                     &self.labels,
                     now,
@@ -367,6 +400,27 @@ impl ConnectorJob {
             Facts::Metrics(hours) => {
                 let hours = hours.into_iter().map(hour_for_the_lake);
                 (OutsideFacts::Hours(hours.collect()), 0)
+            }
+            Facts::Incidents {
+                seen, every, asked, ..
+            } => {
+                let Some(source) = incident_source_of(connector.kind) else {
+                    return (no_facts_of(Feed::Incidents), seen.len());
+                };
+                let found = seen.len();
+                let seen: Vec<ToolIncident> = seen
+                    .into_iter()
+                    .filter_map(|incident| incident_for_the_lake(incident, now))
+                    .collect();
+                let left_out = found - seen.len();
+                let facts = OutsideFacts::Incidents {
+                    source,
+                    seen,
+                    // One that is left out is not gone.
+                    every: every.filter(|_| left_out == 0).map(every_for_the_lake),
+                    asked,
+                };
+                (facts, left_out)
             }
             Facts::Nothing(feed, _) => (no_facts_of(feed), 0),
         }
@@ -475,6 +529,11 @@ fn new_feed(connector: &Connector, work: Work) -> ConnectorFeed {
 /// The window to read of `feed` at `now`, which was read to `read_to`
 /// before. `None` when there is nothing to read yet.
 fn window_of(feed: Feed, read_to: Option<i64>, now: i64) -> Option<(i64, i64)> {
+    if feed == Feed::Incidents {
+        // What was over while Tumult was away longer than that is read too.
+        let last = read_to.map_or(now, |at| at.min(now) - OVERLAP_NS);
+        return Some((last.min(now - INCIDENTS_BACK_NS), now));
+    }
     if feed != Feed::Metrics {
         let earliest = now - LONGEST_WINDOW_NS;
         // A clock that was set back must not turn the window around.
@@ -485,6 +544,13 @@ fn window_of(feed: Feed, read_to: Option<i64>, now: i64) -> Option<(i64, i64)> {
     let earliest = to - LONGEST_WINDOW_NS;
     let from = read_to.unwrap_or(earliest).max(earliest);
     (from < to).then_some((from, to))
+}
+
+/// Whether a feed that was read to `read_to` is read for the first time on
+/// the UTC day of `now`. The incidents are then read as far back as the lake
+/// has a text of one: an old one can have become private.
+fn is_first_of_the_day(read_to: Option<i64>, now: i64) -> bool {
+    read_to.is_none_or(|at| at.div_euclid(DAY_NS) != now.div_euclid(DAY_NS))
 }
 
 fn start_of_hour(at: i64) -> i64 {
@@ -584,13 +650,71 @@ fn hour_for_the_lake(hour: HourOfSeries) -> OutsideHour {
     }
 }
 
-/// Which source the alerts of a tool have.
-fn source_of(kind: Kind) -> AlertSource {
+/// Which source the alerts of a tool have. `None` for a tool that has none.
+fn alert_source_of(kind: Kind) -> Option<AlertSource> {
     match kind {
-        Kind::Signoz => AlertSource::Signoz,
-        Kind::Grafana => AlertSource::Grafana,
-        Kind::Dynatrace => AlertSource::Dynatrace,
+        Kind::Signoz => Some(AlertSource::Signoz),
+        Kind::Grafana => Some(AlertSource::Grafana),
+        Kind::Dynatrace => Some(AlertSource::Dynatrace),
+        Kind::PagerDuty | Kind::IncidentIo => None,
     }
+}
+
+/// Which source the incidents of a tool have. `None` for a tool that has
+/// none.
+fn incident_source_of(kind: Kind) -> Option<IncidentSource> {
+    match kind {
+        Kind::PagerDuty => Some(IncidentSource::PagerDuty),
+        Kind::IncidentIo => Some(IncidentSource::IncidentIo),
+        Kind::Signoz | Kind::Grafana | Kind::Dynatrace => None,
+    }
+}
+
+/// `at`, when it lies between 2000 and as far ahead of `now` as two honest
+/// clocks differ.
+fn sane_time(at: DateTime<Utc>, now: i64) -> Option<i64> {
+    let at = at.timestamp_nanos_opt()?;
+    (EARLIEST_SIGHT_NS..=now + nanos(CLOCK_SKEW))
+        .contains(&at)
+        .then_some(at)
+}
+
+fn every_for_the_lake(every: EveryIncident) -> tumult_lake::EveryIncident {
+    let ns = |at: DateTime<Utc>| at.timestamp_nanos_opt().unwrap_or(i64::MAX);
+    match every {
+        EveryIncident::ChangedSince(at) => tumult_lake::EveryIncident::ChangedSince(ns(at)),
+        EveryIncident::OpenOrOverSince(at) => tumult_lake::EveryIncident::OpenOrOverSince(ns(at)),
+    }
+}
+
+/// `seen` as the lake keeps it, or `None` when its start is no time that can
+/// be.
+fn incident_for_the_lake(seen: SeenIncident, now: i64) -> Option<ToolIncident> {
+    let started_at_ns = sane_time(seen.started_at, now)?;
+    let text = |text: OutsideText| Some(text.to_string()).filter(|text| !text.is_empty());
+    Some(ToolIncident {
+        reference: seen.reference,
+        title: seen.title.to_string(),
+        status: match seen.state {
+            IncidentState::Open => IncidentStatus::Open,
+            IncidentState::Over => IncidentStatus::Over,
+            IncidentState::Withdrawn => IncidentStatus::Withdrawn,
+        },
+        severity: seen.severity.and_then(text),
+        link: seen.link,
+        services: seen.services.into_iter().filter_map(text).collect(),
+        started_at_ns,
+        ended_at_ns: seen
+            .ended_at
+            .and_then(|at| sane_time(at, now))
+            .filter(|at| *at >= started_at_ns),
+        changed_at_ns: sane_time(seen.changed_at, now).unwrap_or(started_at_ns),
+        post_mortem: match seen.post_mortem {
+            PostMortem::NotRead => tumult_lake::PostMortem::NotRead,
+            PostMortem::None => tumult_lake::PostMortem::None,
+            PostMortem::Text(text) => tumult_lake::PostMortem::Text(text.as_str().to_owned()),
+        },
+    })
 }
 
 fn as_found(alert: OpenAlert) -> FoundAlert {
@@ -624,17 +748,19 @@ fn number_of(facts: &OutsideFacts) -> i64 {
         OutsideFacts::Calls(all) => all.len(),
         OutsideFacts::Alerts { open, .. } => open.len(),
         OutsideFacts::Hours(all) => all.len(),
+        OutsideFacts::Incidents { seen, .. } => seen.len(),
     };
     i64::try_from(count).unwrap_or(i64::MAX)
 }
 
-/// An answer of `feed` with nothing in it. It ends no alert.
+/// An answer of `feed` with nothing in it. It ends no alert, and the tool
+/// that has no incidents has no kind of its own.
 fn no_facts_of(feed: Feed) -> OutsideFacts {
     match feed {
         Feed::Services => OutsideFacts::Services(Vec::new()),
         Feed::Calls => OutsideFacts::Calls(Vec::new()),
         Feed::Metrics => OutsideFacts::Hours(Vec::new()),
-        Feed::Alerts => OutsideFacts::Alerts {
+        Feed::Alerts | Feed::Incidents => OutsideFacts::Alerts {
             open: Vec::new(),
             ended: Vec::new(),
             every_since_ns: None,
@@ -656,6 +782,10 @@ fn note_of(
                 "{left_out} open alerts are left out: they name another environment, can not be \
                  read, or are over the {MAX_ALERTS} that Tumult takes"
             ),
+            OutsideFacts::Incidents { .. } => format!(
+                "{left_out} incidents are left out: they start at a time that can not be. Look at \
+                 the clock of this machine"
+            ),
             _ => {
                 let kept = number_of(facts);
                 let kept = if has_rates(facts) {
@@ -669,6 +799,11 @@ fn note_of(
                 )
             }
         });
+    }
+    if partial && matches!(facts, OutsideFacts::Incidents { .. }) {
+        return Some(format!(
+            "{tool} has more incidents than Tumult reads at once. The newest are here"
+        ));
     }
     partial.then(|| {
         let why = connector.kind.why_a_part();

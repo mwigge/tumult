@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use tumult_lake::RunVerdict;
 
-use super::alerts::Seen;
+use super::alerts::{Alerted, Seen};
 use super::knowledge::{FaultRun, Knowledge, Peak, SloOn};
 
 /// Nanoseconds in one day.
@@ -186,29 +186,49 @@ fn day_and_time(ns: i64) -> String {
         .to_string()
 }
 
-/// Alerts of other tools showed the symptom `seen` on the target, and no run
-/// that repeats it passed since. A person who put the suggestion away stops it
-/// until an alert comes after that.
+/// How many alerts and incidents came, and when.
+fn what_came(alerted: &Alerted) -> String {
+    let last = day_and_time(alerted.last_started_at_ns);
+    let one = match (alerted.alerts, alerted.incidents) {
+        (1, 0) => Some("An alert"),
+        (0, 1) => Some("An incident"),
+        _ => None,
+    };
+    if let Some(one) = one {
+        return format!("{one} came on {last}");
+    }
+    let many = |count: i64, one: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        _ => Some(format!("{count} {one}s")),
+    };
+    let both = [
+        many(alerted.alerts, "alert"),
+        many(alerted.incidents, "incident"),
+    ];
+    let both: Vec<String> = both.into_iter().flatten().collect();
+    let first = day_and_time(alerted.first_started_at_ns);
+    format!(
+        "{} came, the first on {first} and the last on {last}",
+        both.join(" and ")
+    )
+}
+
+/// Alerts or incidents of other tools showed the symptom `seen` on the
+/// target, and no run that repeats it passed since. A person who put the
+/// suggestion away stops it until one comes after that.
 ///
-/// The sentence holds no text of an alert.
+/// The sentence holds no text of an alert or an incident.
 pub(crate) fn alerted_without_test(seen: &Seen<'_>) -> Option<Fired> {
     if seen.is_tested() || seen.is_put_away() {
         return None;
     }
     let alerted = &seen.alerted;
-    let last = day_and_time(alerted.last_started_at_ns);
-    let came = if alerted.alerts == 1 {
-        format!("An alert came on {last}")
-    } else {
-        let first = day_and_time(alerted.first_started_at_ns);
-        format!(
-            "{} alerts came, the first on {first} and the last on {last}",
-            alerted.alerts
-        )
-    };
+    let came = what_came(alerted);
+    let noun = alerted.noun();
     let again = seen.put_away.as_ref().map_or(String::new(), |away| {
         format!(
-            " A person put this suggestion away on {}, and an alert came again after that.",
+            " A person put this suggestion away on {}, and an {noun} came again after that.",
             day_and_time(away.at_ns)
         )
     });
@@ -226,12 +246,17 @@ pub(crate) fn alerted_without_test(seen: &Seen<'_>) -> Option<Fired> {
     if let Some(away) = &seen.put_away {
         read.insert("put_away_at_ns".to_string(), away.at_ns.to_string());
     }
+    if alerted.incidents > 0 {
+        read.insert("incidents".to_string(), alerted.incidents.to_string());
+        let open = alerted.open_incidents.to_string();
+        read.insert("open_incidents".to_string(), open);
+    }
     Some(Fired {
         rule: ALERTED_WITHOUT_TEST,
         inputs: read,
         says: format!(
             "{came}. What it says of {}: {}. This test repeats the symptom. It does not show what \
-             caused the alert.{again}",
+             caused the {noun}.{again}",
             seen.service, seen.symptom.says
         ),
     })

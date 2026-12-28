@@ -151,7 +151,8 @@ pub enum AlertState {
     Unknown,
 }
 
-/// A connector that reads alerts now: its name, and their environment.
+/// A connector that reads alerts now, or incidents: its name, and their
+/// environment.
 pub type AlertReader = (String, String);
 
 /// One alert: a row of `alert_events`, with the run it was noticed in.
@@ -266,7 +267,7 @@ pub struct AlertsOfAName {
 }
 
 /// The environments `envs` as a parameter: NULL for every one.
-fn envs_param(envs: &[String]) -> SqlParam {
+pub(crate) fn envs_param(envs: &[String]) -> SqlParam {
     if envs.is_empty() {
         return SqlParam::Null;
     }
@@ -274,7 +275,7 @@ fn envs_param(envs: &[String]) -> SqlParam {
 }
 
 /// The connectors `readers` as a parameter: NULL when they are not known.
-fn readers_param(readers: Option<&[AlertReader]>) -> Result<SqlParam, StoreError> {
+pub(crate) fn readers_param(readers: Option<&[AlertReader]>) -> Result<SqlParam, StoreError> {
     let Some(readers) = readers else {
         return Ok(SqlParam::Null);
     };

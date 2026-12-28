@@ -329,6 +329,17 @@ impl AnalyticsStore {
         crate::caller_sql::refuse_private_reads(&self.conn, sql, &[])
     }
 
+    /// Refuse SQL that names the text of the reports to an authority
+    /// ([`crate::caller_sql::refuse_text_of_reports`]): for a caller below an
+    /// Operator, after [`AnalyticsStore::refuse_private_reads`].
+    ///
+    /// # Errors
+    ///
+    /// As [`AnalyticsStore::refuse_private_reads`].
+    pub fn refuse_text_of_reports(&self, sql: &str) -> Result<(), AnalyticsError> {
+        crate::caller_sql::refuse_text_of_reports(&self.conn, sql, &[])
+    }
+
     /// Initialise or migrate the schema. `lake` is the file of the lake,
     /// `None` for a lake in memory: an open copies the file before it
     /// upgrades the schema.

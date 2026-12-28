@@ -19,9 +19,13 @@ mod client;
 mod dynatrace;
 mod file;
 mod grafana;
+mod incident_io;
+mod incident_tool;
 mod key;
 mod otlp;
 mod outside;
+mod pagerduty;
+mod people;
 mod problem;
 mod signoz;
 mod source;
@@ -30,11 +34,12 @@ pub use client::Limits;
 pub use file::{
     home_file, named_file, Connector, Connectors, FileError, Kind, WriteBack, CONNECTORS_VARIABLE,
 };
-pub use outside::OutsideText;
+pub use outside::{OutsidePage, OutsideText};
 pub use problem::{Certificate, Problem};
 pub use source::{
-    open, open_with, Access, Answer, Checked, Facts, Feed, HourOfSeries, Numbers, OpenAlert,
-    RunMark, SeenCall, SeenService, Source, Window,
+    open, open_with, Access, Answer, Checked, EveryIncident, Facts, Feed, HourOfSeries,
+    IncidentState, Numbers, OpenAlert, PostMortem, RunMark, SeenCall, SeenIncident, SeenService,
+    Source, Window,
 };
 
 #[cfg(all(test, unix))]

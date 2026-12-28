@@ -10,10 +10,13 @@ use tumult_core::types::{
     Activity, ActivityType, Experiment, ExperimentStatus, ExperimentTarget, Hypothesis, Provider,
 };
 use tumult_intelligence::generator::{
-    AlertSuggestion, Candidate, FitTable, FromAlerts, Lake, TargetClass, TestState,
+    AlertSuggestion, Candidate, FitTable, FromAlerts, Lake, Readers, TargetClass, TestState,
     ALERTED_WITHOUT_TEST, FINDING_WITHOUT_RETEST, NEVER_TESTED,
 };
-use tumult_lake::{AlertNotice, AlertSource, AnalyticsStore, RegisteredDefinition, SpanRow, Store};
+use tumult_lake::{
+    AlertNotice, AlertSource, AnalyticsStore, ConnectorFeed, IncidentSource, IncidentStatus,
+    OutsideFacts, OutsideRead, PostMortem, RegisteredDefinition, SpanRow, Store, ToolIncident,
+};
 
 const SECOND_NS: i64 = 1_000_000_000;
 /// 2026-11-18T11:06:00Z, the start of a minute.
@@ -683,6 +686,8 @@ fn the_same_alert_again_raises_the_count_and_makes_no_second_suggestion() {
         "{why:?}"
     );
     assert!(why[0].says.contains("does not show what caused"), "{why:?}");
+    // Nobody is told of incidents when there are none.
+    assert!(!why[0].inputs.contains_key("incidents"), "{why:?}");
 }
 
 #[test]
@@ -1049,4 +1054,243 @@ fn a_test_that_passed_before_the_incident_is_there_to_run_again() {
     made.ran(KILL, ExperimentStatus::Completed, 2_000);
     let at_ns = T0 + 2_000 * SECOND_NS;
     assert_eq!(made.test_of("down"), TestState::Tested { at_ns });
+}
+
+/// The incident `reference` of a tool on shop in staging, that started `at`
+/// seconds after `T0` and is over.
+fn incident(reference: &str, title: &str, at: i64) -> ToolIncident {
+    ToolIncident {
+        reference: reference.into(),
+        title: title.into(),
+        status: IncidentStatus::Over,
+        severity: None,
+        link: None,
+        services: vec!["shop".into()],
+        started_at_ns: T0 + at * SECOND_NS,
+        ended_at_ns: None,
+        changed_at_ns: T0 + at * SECOND_NS,
+        post_mortem: PostMortem::NotRead,
+    }
+}
+
+impl Made {
+    /// The incidents `seen` that a connector read `at` seconds after `T0`.
+    fn had(&self, seen: &[ToolIncident], at: i64) {
+        let at = T0 + at * SECOND_NS;
+        let feed = ConnectorFeed {
+            connector: "pager".into(),
+            environment: "staging".into(),
+            feed: "incidents".into(),
+            ..ConnectorFeed::default()
+        };
+        let read = OutsideRead {
+            seen_ns: at,
+            asked_ns: at,
+            facts: OutsideFacts::Incidents {
+                source: IncidentSource::PagerDuty,
+                seen: seen.to_vec(),
+                every: None,
+                asked: Vec::new(),
+            },
+        };
+        let store = Store::open(&self.path).unwrap();
+        store
+            .writer()
+            .unwrap()
+            .keep_outside(&feed, Some(&read))
+            .unwrap();
+    }
+}
+
+fn says(suggestion: &AlertSuggestion) -> &str {
+    &candidate_of(suggestion).why[0].says
+}
+
+#[test]
+fn an_incident_leads_to_the_test_of_its_symptom_with_an_incident_as_the_reason() {
+    let made = Made::new(&[shop(TargetClass::Container, "staging")]);
+    made.had(&[incident("P1", "Shop is down <b>now</b>", 0)], 5);
+
+    let suggestion = made.suggestion();
+
+    assert_eq!(suggestion.symptom, "down");
+    let candidate = candidate_of(&suggestion);
+    assert_eq!(candidate.function, "tumult-containers::kill-container");
+    let why = &candidate.why[0];
+    assert_eq!(why.rule, ALERTED_WITHOUT_TEST);
+    assert_eq!(
+        why.says,
+        "An incident came on 2026-11-18 11:06 UTC. What it says of shop: it went down, or \
+         restarts again and again. This test repeats the symptom. It does not show what caused \
+         the incident."
+    );
+    assert_eq!(
+        (&*why.inputs["alerts"], &*why.inputs["incidents"]),
+        ("0", "1")
+    );
+    assert_eq!(why.inputs["open_incidents"], "0");
+    // The title is text of others, and not everybody may read it.
+    let told = serde_json::to_string(candidate).unwrap();
+    assert!(
+        !told.contains("<b>") && !told.contains("Shop is down"),
+        "{told}"
+    );
+    let came = &suggestion.alerted;
+    assert_eq!(
+        (came.alerts, came.incidents, came.open_incidents),
+        (0, 1, 0)
+    );
+    assert!(came.names.is_empty());
+    assert_eq!(came.incidents_named[0].owner, "tool:pager");
+    assert_eq!(came.incidents_named[0].reference, "P1");
+}
+
+/// Nobody can tell if it ended.
+#[test]
+fn an_open_incident_that_no_connector_reads_leads_to_no_test() {
+    let made = Made::new(&[shop(TargetClass::Container, "staging")]);
+    let open = ToolIncident {
+        status: IncidentStatus::Open,
+        ..incident("P1", "Shop is down", 0)
+    };
+    made.had(&[open], 5);
+    let pager = ("pager".to_string(), "staging".to_string());
+    let found = |incidents: Vec<(String, String)>| {
+        let readers = Readers {
+            alerts: vec![pager.clone()],
+            incidents,
+        };
+        let lake = Lake::read_beside(&made.path, &[], Some(&readers)).unwrap();
+        lake.from_alerts().all.len()
+    };
+
+    assert_eq!(found(vec![pager.clone()]), 1);
+    assert_eq!(found(Vec::new()), 0);
+    assert_eq!(found(vec![("pager".into(), "prod".into())]), 0);
+
+    // One that is over still says what went wrong.
+    made.had(&[incident("P1", "Shop is down", 0)], 6);
+    assert_eq!(found(Vec::new()), 1);
+}
+
+#[test]
+fn the_same_trouble_as_an_alert_and_as_an_incident_is_one_suggestion() {
+    let made = Made::new(&[shop(TargetClass::Container, "staging")]);
+    made.alerted(&[alert("ShopDown", 60)], 61);
+    let of_the_alert = made.suggestion();
+    made.had(
+        &[
+            incident("P1", "Shop is down", 0),
+            ToolIncident {
+                status: IncidentStatus::Open,
+                ..incident("P2", "Shop crashed", 120)
+            },
+        ],
+        121,
+    );
+
+    let both = made.suggestion();
+
+    assert_eq!(both.id, of_the_alert.id);
+    assert_eq!(candidate_of(&both).id, candidate_of(&of_the_alert).id);
+    let came = &both.alerted;
+    assert_eq!(
+        (came.alerts, came.incidents, came.open_incidents),
+        (1, 2, 1)
+    );
+    assert_eq!(came.names, ["ShopDown"]);
+    let named: Vec<&str> = came.incidents_named.iter().map(|i| &*i.reference).collect();
+    assert_eq!(named, ["P2", "P1"]);
+    assert!(
+        says(&both).starts_with(
+            "1 alert and 2 incidents came, the first on 2026-11-18 11:06 UTC and the last on \
+             2026-11-18 11:08 UTC."
+        ),
+        "{}",
+        says(&both)
+    );
+    assert!(says(&both).ends_with("what caused the alert or incident."));
+}
+
+#[test]
+fn many_incidents_are_counted_and_three_are_named() {
+    let made = Made::new(&[shop(TargetClass::Container, "staging")]);
+    let seen: Vec<ToolIncident> = (0..5)
+        .map(|n| incident(&format!("P{n}"), "Shop is down", n))
+        .collect();
+    made.had(&seen, 9);
+    let suggestion = made.suggestion();
+    let came = &suggestion.alerted;
+    assert_eq!(came.incidents, 5);
+    let named: Vec<&str> = came.incidents_named.iter().map(|i| &*i.reference).collect();
+    assert_eq!(named, ["P4", "P3", "P2"]);
+    assert!(says(&suggestion).starts_with("5 incidents came, the first on"));
+}
+
+#[test]
+fn a_run_that_passed_since_answers_the_incident_until_there_is_another_one() {
+    let made = Made::new(&[shop(TargetClass::Container, "staging")]);
+    made.had(&[incident("P1", "Shop is down", 0)], 5);
+    made.ran(KILL, ExperimentStatus::Completed, 60);
+    let FromAlerts::NoTest(no) = made.suggestion().came_of_it else {
+        panic!("it has a test");
+    };
+    assert_eq!(no.why_not, "A run since the last incident did this test.");
+    assert_eq!(
+        no.what_to_do,
+        "Nothing. When it happens again, Tumult suggests the test again."
+    );
+    made.had(&[incident("P2", "Shop is down", 3_600)], 3_605);
+    assert_eq!(candidate_of(&made.suggestion()).function, KILL);
+}
+
+#[test]
+fn a_suggestion_that_was_put_away_comes_back_with_a_new_incident_and_not_with_a_changed_one() {
+    let made = Made::new(&[shop(TargetClass::Container, "staging")]);
+    made.had(&[incident("P1", "Shop is down", 0)], 5);
+    let id = made.suggestion().id;
+    made.put_away(&id, 10);
+    assert_eq!(made.suggestion().came_of_it, FromAlerts::PutAway);
+
+    made.had(&[incident("P1", "The shop is down again", 0)], 20);
+    assert_eq!(made.suggestion().came_of_it, FromAlerts::PutAway);
+
+    made.had(&[incident("P2", "Shop is down", 30)], 35);
+    let back = made.suggestion();
+    assert!(back.came_back());
+    assert!(
+        says(&back).ends_with(
+            "A person put this suggestion away on 2026-11-18 11:06 UTC, and an incident came \
+             again after that."
+        ),
+        "{}",
+        says(&back)
+    );
+}
+
+#[test]
+fn an_incident_says_why_it_leads_to_no_test() {
+    let made = Made::new(&[shop(TargetClass::Container, "staging")]);
+    let long = format!("{} is down", "x".repeat(200));
+    made.had(
+        &[incident("P1", "Something odd", 0), incident("P2", &long, 1)],
+        5,
+    );
+    let found = made.lake().from_alerts();
+    let no = |title: &str, service: &str| {
+        let no = found.of_incident(title, service, "staging").unwrap_err();
+        assert!(!no.what_to_do.is_empty());
+        no.why_not
+    };
+    assert!(no("Something odd", "shop").contains("does not know from the title"));
+    // The generator cuts a title, and so does this question.
+    assert!(no(&long, "shop").contains("does not know from the title"));
+    assert!(no("Shop is down", "shop").contains("started during a run of Tumult"));
+    made.had(&[incident("P3", "Shop is down", 2)], 6);
+    let found = made.lake().from_alerts();
+    assert!(found.of_incident("Shop is down", "shop", "staging").is_ok());
+    assert!(found.of_incident("Shop is down", "shop", "prod").is_err());
+    assert!(found
+        .of_incident("Shop is down", "mail", "staging")
+        .is_err());
 }

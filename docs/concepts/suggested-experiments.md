@@ -221,7 +221,7 @@ fired, with its inputs. The most urgent rule comes first.
 | Rule | It fires when | Inputs it shows |
 |---|---|---|
 | `finding-without-retest` | The last judged run of the fault on the target failed, and no run passed since. | `last_status`, `last_started_at_ns` |
-| `alerted-without-test` | [Alerts of another tool](../guides/alert-to-test.md) showed a symptom on the target that this fault repeats, and no such run passed since. | `symptom`, `alerts`, `open`, `first_started_at_ns`, `last_started_at_ns`, `alert_names_from_outside` |
+| `alerted-without-test` | [Alerts or incidents of another tool](../guides/alert-to-test.md) showed a symptom on the target that this fault repeats, and no such run passed since. | `symptom`, `alerts`, `open`, `first_started_at_ns`, `last_started_at_ns`, `alert_names_from_outside`, and `incidents` and `open_incidents` when there are some |
 | `slo-without-experiment` | The target has an SLO in use that no run has measured. | `slos` |
 | `dependency-without-fallback` | Other services depend on the target, and no run on it has passed. | `dependents` |
 | `peak-without-load-test` | The telemetry shows a busy minute of an HTTP service, 60 requests or more, and no run put a load on it. | `requests_in_a_minute`, `minute_at_ns`, `latency_p95_ms` |

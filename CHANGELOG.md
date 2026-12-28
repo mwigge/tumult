@@ -28,6 +28,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Connect Dynatrace with `kind = "dynatrace"`. Tumult reads its services with their stable id, the calls between them, its open problems as alerts, and two hourly series. Each finished run can go back as one event that opens no problem. It was tested against a stand-in that we wrote, and not against a real Dynatrace. A question for the problems can cost money there, so Tumult asks every 15 minutes, with a limit of 1 GB each. See [Connect Dynatrace](docs/operate/connect-your-tools.md#connect-dynatrace).
 - `write_key_file` names a key of its own for the runs that go back, for every kind of tool.
 - `COMPOSE_PROFILES=dynatrace-stand-in make demo` starts a small server of our own in the place of Dynatrace, with made-up values. It is off by default. Tumult calls a server that answers as Dynatrace and is not at an address of Dynatrace "Dynatrace stand-in".
+- Connect PagerDuty and incident.io the same way, with `kind = "pagerduty"` or `kind = "incident_io"`. Tumult reads their incidents and the post-mortems of those that are over, and changes nothing there. Both were tested against a stand-in and not against the service. See [Connect PagerDuty](docs/operate/connect-your-tools.md#connect-pagerduty).
+- The page Incidents shows the incidents of your tools apart from those of a legal entity, each with the test it leads to or why there is none. An alert and an incident of the same trouble are one suggested test. `GET /api/incidents` has them in `from_tools`, and `tumult incident list` and `show` print them. The DORA score does not read them.
+- The title and the post-mortem of an incident of a tool are for an Operator and up, and no SQL of a user reads them. They leave the lake at the next read after the incident became private or was taken back in its tool. See [who reads the text](docs/operate/connect-your-tools.md#who-reads-the-text).
+- An open incident whose connector was taken out of the file is `unknown`: the page says when it was last read, and it leads to no test.
+- Of an incident Tumult keeps no person that the tool names and no e-mail address. A name that only stands in the text of a post-mortem stays: see [what is kept](docs/operate/connect-your-tools.md#what-is-kept-of-an-incident).
+- `COMPOSE_PROFILES=incident-stand-ins make demo` adds made-up incidents from a small server of our own. It is off by default, and every page says that it is a stand-in.
 - `tumult connector check` names the least role that a key needs.
 - An alert that SigNoz or Grafana lists and that also came as a message is one alert. The page Alerts and `GET /api/alerts` have the sources `signoz` and `dynatrace`, and the page shows under **From** which connector found an alert, as the page of a run does.
 - An alert that a connector found ends when the tool no longer lists it. Dynatrace is asked for the problems of 7 days, so an alert that began before that ends only when Dynatrace says that its problem is closed.
@@ -58,7 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Changed
 
-- The lake moves from schema v37 to v41: a new table `alert_events`, the column `environment` on `tokens`, two tables that keep the declared topology by source, five tables of what the connectors read, and `incident_causes`. The first open copies the lake, then upgrades it. A stored token keeps working as it did, and the topology you have goes to the source `file`, with no change on the map. Back up the lake first: a 3.1.3 build refuses a v40 lake. See [Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md).
+- The lake moves from schema v37 to v42: a new table `alert_events`, the column `environment` on `tokens`, two tables that keep the declared topology by source, five tables of what the connectors read, `incident_causes`, and three columns on `incident_versions` and the table `incident_texts` for the incidents of your tools. The first open copies the lake, then upgrades it. A stored token keeps working as it did, and the topology you have goes to the source `file`, with no change on the map. Back up the lake first: a 3.1.3 build refuses a v42 lake. See [Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md).
 - Outside production a test that an admin allowed also starts by itself when its method undoes its own fault and its rollbacks do the same, or when its steps only wait (`tumult-hold`). A test that was allowed before and waited until now starts at once. Production, a run that an agent asks for, and a test that nobody allowed stay as they were. See [When the undo is a step of the method](docs/guides/execution-bindings.md#when-the-undo-is-a-step-of-the-method).
 - An experiment with a `baseline:` block takes longer: its `warmup_s` and `duration_s` come before the fault. Up to now a run did not use the block. `--baseline-mode skip` leaves it out. No verdict changes: the probes are judged by the tolerances of the file, as before.
 - `tumultd` told to stop names the runs it waits for. A second Ctrl+C or SIGTERM ends them, and each rolls back its fault.
@@ -71,6 +77,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Fixed
 
+- The text of the reports to an authority is for an Operator and up everywhere, as on the pages. A Viewer still reads the stages, dates and links of the incidents. See [What Tumult keeps](docs/guides/dora-incidents.md#what-tumult-keeps).
 - On a service, the message for a missing program says when Tumult skipped a folder because others may write it.
 - `tumult trend` says why there is no `resilience_score`: only a run whose experiment has an estimate has one.
 - `tumult analyze --query` lines its columns up on a terminal. Into a pipe or a file it still writes tabs.

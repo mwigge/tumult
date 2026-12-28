@@ -160,6 +160,9 @@ export const SUGGESTION: AlertSuggestion = {
     alerts: {
         alerts: 3,
         open: 1,
+        incidents: 0,
+        open_incidents: 0,
+        incidents_named: [],
         first_started_at_ns: NOW_NS - 300 * MINUTE_NS,
         last_started_at_ns: NOW_NS - 12 * MINUTE_NS,
         names: ['CheckoutNotReady', 'CheckoutTimeout'],

@@ -137,7 +137,7 @@ impl Acts<'_> {
 }
 
 /// What the generator reads: which faults fit, what the lake knows, and what
-/// the alerts in it say.
+/// the alerts and the incidents in it say.
 struct Read<'a> {
     table: &'a FitTable,
     knowledge: &'a Knowledge,
@@ -274,7 +274,7 @@ pub fn draft_of(
         .map_err(NotDrafted::Refused)
 }
 
-/// What the alerts of `knowledge` lead to: for each symptom on each service,
+/// What the alerts and the incidents of `knowledge` lead to: for each symptom on each service,
 /// the first test of the table that gives a draft, or why there is none. The
 /// drafts pass the checks of those of [`generate`], and have the same ids.
 #[must_use]
@@ -322,7 +322,7 @@ fn came_of_it(
         return FromAlerts::PutAway;
     }
     if seen.is_tested() {
-        return FromAlerts::NoTest(tested_since());
+        return FromAlerts::NoTest(tested_since(&seen.alerted));
     }
     if targets.is_empty() {
         return FromAlerts::NoTest(not_known());

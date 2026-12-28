@@ -41,6 +41,48 @@ WHERE
     )
 ";
 
+/// The CTEs of the runs of Tumult and their faults, for a query of what came
+/// during a run: `tests` is one row for each run that names its target. The
+/// fault is the first action of the method, by the journal of the run or
+/// else by its trace, and the start of the run when neither says.
+macro_rules! run_faults {
+    () => {
+        "
+journal_faults AS (
+    SELECT
+        experiment_id,
+        min(started_at_ns) AS at_ns
+    FROM activity_results
+    WHERE phase = 'method' AND activity_type = 'action'
+    GROUP BY experiment_id
+),
+
+trace_faults AS (
+    SELECT
+        trace_id,
+        min(ts_ns) AS at_ns
+    FROM spans
+    WHERE span_name = 'resilience.action'
+    GROUP BY trace_id
+),
+
+tests AS (
+    SELECT
+        r.experiment_id,
+        r.experiment_name,
+        r.target_system,
+        r.target_environment,
+        coalesce(j.at_ns, t.at_ns, r.ts_ns) AS fault_at_ns,
+        r.ts_ns + r.duration_ns AS ended_at_ns
+    FROM run_roots AS r
+    LEFT JOIN journal_faults AS j ON r.experiment_id = j.experiment_id
+    LEFT JOIN trace_faults AS t ON r.trace_id = t.trace_id
+    WHERE r.experiment_id IS NOT NULL AND r.target_system IS NOT NULL
+)"
+    };
+}
+pub(crate) use run_faults;
+
 /// Each alert with its state, `told`: `past` once it ended, and else `open`,
 /// or `unknown` when only a connector told of it and that one is not in `$9`:
 /// the connectors that read alerts now, a JSON list of the name and the
@@ -52,7 +94,8 @@ WHERE
 /// what they mean, and of [`ALERTS_BY_NAME`].
 macro_rules! kept_and_noticed {
     () => {
-        "
+        concat!(
+            "
 WITH told AS (
     SELECT
         *,
@@ -91,37 +134,9 @@ kept AS (
         )
 ),
 
-journal_faults AS (
-    SELECT
-        experiment_id,
-        min(started_at_ns) AS at_ns
-    FROM activity_results
-    WHERE phase = 'method' AND activity_type = 'action'
-    GROUP BY experiment_id
-),
-
-trace_faults AS (
-    SELECT
-        trace_id,
-        min(ts_ns) AS at_ns
-    FROM spans
-    WHERE span_name = 'resilience.action'
-    GROUP BY trace_id
-),
-
-tests AS (
-    SELECT
-        r.experiment_id,
-        r.experiment_name,
-        r.target_system,
-        r.target_environment,
-        coalesce(j.at_ns, t.at_ns, r.ts_ns) AS fault_at_ns,
-        r.ts_ns + r.duration_ns AS ended_at_ns
-    FROM run_roots AS r
-    LEFT JOIN journal_faults AS j ON r.experiment_id = j.experiment_id
-    LEFT JOIN trace_faults AS t ON r.trace_id = t.trace_id
-    WHERE r.experiment_id IS NOT NULL AND r.target_system IS NOT NULL
-),
+",
+            run_faults!(),
+            ",
 
 noticed AS (
     SELECT
@@ -143,6 +158,7 @@ noticed AS (
         ) = 1
 )
 "
+        )
     };
 }
 

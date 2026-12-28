@@ -1,11 +1,18 @@
 <script lang="ts">
-    // The tests that the alerts of other tools lead to, each in two lines: what
-    // the test does, and when it passes. Its page has the rest. A person can
-    // put a suggestion away with a reason.
+    // The tests that the alerts and the incidents of other tools lead to, each
+    // in two lines: what the test does, and when it passes. Its page has the
+    // rest. A person can put a suggestion away with a reason.
     import { onMount, tick } from 'svelte';
-    import { ALERT_TESTS_GUIDE_URL, alertsHref, cameText, NO_SUGGESTIONS } from '#lib/alerts.js';
+    import {
+        ALERT_TESTS_GUIDE_URL,
+        alertsHref,
+        cameText,
+        NO_SUGGESTIONS,
+        openText,
+    } from '#lib/alerts.js';
     import { api, fmtAgo } from '#lib/api.js';
     import { testHref } from '#lib/drafts.js';
+    import { incidentHref } from '#lib/incidents.js';
     import { errorText } from '#lib/manual.js';
     import type { AlertSuggestion, AlertSuggestions } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
@@ -78,7 +85,7 @@
 
 <Panel
     tag="section"
-    title="Suggested tests from alerts"
+    title="Suggested tests from alerts and incidents"
     style="margin-bottom: var(--space-4)"
     data-testid="alert-suggestions"
 >
@@ -102,28 +109,32 @@
                         {@const { candidate, summary } = one.test}
                         <p class="title">
                             <b>{summary.does}</b>
-                            {#if one.alerts.open > 0}
-                                <Badge
-                                    tone="fail"
-                                    label="{one.alerts.open} open {one.alerts.open === 1
-                                        ? 'alert'
-                                        : 'alerts'}"
-                                />
+                            {#if openText(one.alerts)}
+                                <Badge tone="fail" label={openText(one.alerts)} />
                             {/if}
                         </p>
                         <p>
                             {summary.passes}
                             <span class="dim">
                                 Suggested by
-                                <a href={alertsHref(one.service, one.environment)}>
-                                    {cameText(one.alerts, one.environment)}
-                                </a>.
+                                {#if one.alerts.alerts > 0}
+                                    <a href={alertsHref(one.service, one.environment)}>
+                                        {cameText(one.alerts, one.environment)}
+                                    </a>.
+                                {:else}
+                                    {cameText(one.alerts, one.environment)}.
+                                {/if}
+                                {#each one.alerts.incidents_named as { owner, reference } (`${owner} ${reference}`)}
+                                    <a class="mono incident" href={incidentHref(owner, reference)}>
+                                        {reference}
+                                    </a>
+                                {/each}
                             </span>
                         </p>
                         {#if one.came_back && one.put_away}
                             <p class="dim" data-testid="came-back">
                                 {one.put_away.actor} put it away {fmtAgo(one.put_away.at_ns)} ({one
-                                    .put_away.reason}). Then the alert fired again.
+                                    .put_away.reason}). Then it happened again.
                             </p>
                         {/if}
                         <p class="actions">
@@ -161,7 +172,7 @@
                             <button type="button" class="btn" onclick={() => (puttingAway = null)}>
                                 Cancel
                             </button>
-                            <span class="dim">It comes back when the alert fires again.</span>
+                            <span class="dim"> It comes back when it happens again. </span>
                         </form>
                     {/if}
                     {#if failed?.id === one.id}
@@ -225,6 +236,9 @@
     .dim {
         color: var(--text-dim);
         font-size: var(--font-size-xs);
+    }
+    .incident {
+        margin-right: var(--space-2);
     }
     form {
         display: flex;

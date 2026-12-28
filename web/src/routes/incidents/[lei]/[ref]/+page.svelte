@@ -7,11 +7,7 @@
     import { page } from '$app/state';
     import { api } from '#lib/api.js';
     import {
-        LINK_KINDS,
-        LINK_NOTE,
-        LINK_TARGET_HINTS,
         OUTLINE_NOTE,
-        addedText,
         datesOf,
         fieldRows,
         lateLines,
@@ -23,13 +19,15 @@
         testedBeforeText,
         when,
     } from '#lib/incidents.js';
-    import type { IncidentDetail, IncidentLink, IncidentLinkKind, MeResponse } from '#lib/types.js';
+    import { statusLabel } from '#lib/tool-incidents.js';
+    import type { IncidentDetail, MeResponse } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import IncidentCauses from '#lib/components/IncidentCauses.svelte';
-    import IncidentLinks from '#lib/components/IncidentLinks.svelte';
+    import IncidentLinksPanel from '#lib/components/IncidentLinksPanel.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
+    import ToolIncidentView from '#lib/components/ToolIncidentView.svelte';
 
     const lei = $derived(page.params.lei ?? '');
     const reference = $derived(page.params.ref ?? '');
@@ -37,10 +35,6 @@
     let detail = $state<IncidentDetail | null>(null);
     let error = $state<string | null>(null);
     let me = $state<MeResponse | null>(null);
-    let kind = $state<IncidentLinkKind>('test');
-    let target = $state('');
-    let changing = $state(false);
-    let linkText = $state<string | null>(null);
 
     $effect(() => {
         api.me()
@@ -66,34 +60,8 @@
         detail = await api.incident(lei, reference);
     }
 
-    async function addLink() {
-        changing = true;
-        try {
-            const answer = await api.addIncidentLink(lei, reference, kind, target.trim());
-            linkText = addedText(answer.added, answer.warnings);
-            target = '';
-            await reload();
-        } catch (e) {
-            linkText = String(e);
-        } finally {
-            changing = false;
-        }
-    }
-
-    async function removeLink(link: IncidentLink) {
-        changing = true;
-        try {
-            await api.removeIncidentLink(lei, reference, link.kind, link.target);
-            linkText = `Removed the ${link.kind} link ${link.target}.`;
-            await reload();
-        } catch (e) {
-            linkText = String(e);
-        } finally {
-            changing = false;
-        }
-    }
-
     const incident = $derived(detail?.incident ?? null);
+    const ofATool = $derived(detail?.tool_incident ?? null);
     const reports = $derived(
         incident ? `${incident.versions} report${incident.versions === 1 ? '' : 's'}` : '',
     );
@@ -104,7 +72,11 @@
     title={reference}
     mono
     back={{ href: `/incidents?lei=${encodeURIComponent(lei)}`, label: 'incidents' }}
-    sub={incident ? `${stageLabel(incident.stage)} · ${reports}` : undefined}
+    sub={incident
+        ? `${stageLabel(incident.stage)} · ${reports}`
+        : ofATool
+          ? `${ofATool.tool}, ${statusLabel(ofATool.status)}`
+          : undefined}
 >
     {#if incident}
         <Badge kind="loop" value={loopLabel(incident.state)} data-testid="incident-loop" />
@@ -114,6 +86,8 @@
 
 {#if error}
     <State kind="error" panel>Failed to load the incident: {error}</State>
+{:else if detail && ofATool}
+    <ToolIncidentView incident={ofATool} view={detail.view} {canLink} onchange={reload} />
 {:else if !detail || !incident}
     <State kind="loading" height={240} />
 {:else}
@@ -128,56 +102,13 @@
                     {#if incident.state}{testedBeforeText(incident.state)}{/if}
                 </p>
             </Panel>
-            <Panel title="Links" tag="section">
-                <IncidentLinks
-                    links={incident.links}
-                    {lei}
-                    onremove={canLink ? removeLink : undefined}
-                    busy={changing}
-                />
-                {#if canLink}
-                    <form
-                        class="add-link"
-                        data-testid="link-form"
-                        onsubmit={(e) => {
-                            e.preventDefault();
-                            addLink();
-                        }}
-                    >
-                        <label>
-                            Kind
-                            <select bind:value={kind}>
-                                {#each LINK_KINDS as each (each)}
-                                    <option value={each}>{each}</option>
-                                {/each}
-                            </select>
-                        </label>
-                        <label>
-                            Target
-                            <input
-                                type="text"
-                                bind:value={target}
-                                placeholder={LINK_TARGET_HINTS[kind]}
-                                autocomplete="off"
-                            />
-                        </label>
-                        <div>
-                            <button
-                                class="primary"
-                                type="submit"
-                                disabled={changing || !target.trim()}
-                            >
-                                Add link
-                            </button>
-                        </div>
-                    </form>
-                    {#if linkText}
-                        <p class="line said" data-testid="link-said">{linkText}</p>
-                    {/if}
-                {:else}
-                    <p class="line said" data-testid="link-note">{LINK_NOTE}</p>
-                {/if}
-            </Panel>
+            <IncidentLinksPanel
+                {lei}
+                {reference}
+                links={incident.links}
+                {canLink}
+                onchange={reload}
+            />
         </div>
         <IncidentCauses {lei} {reference} links={incident.links} canChange={canLink} />
         <Panel title="Reports" tag="section" scroll data-testid="incident-reports">
@@ -250,24 +181,6 @@
     .line {
         margin: 0;
         font-size: var(--font-size-xs);
-    }
-    .said {
-        margin-top: var(--space-3);
-        color: var(--text-dim);
-    }
-    .add-link {
-        display: grid;
-        grid-template-columns: max-content minmax(0, 1fr) max-content;
-        gap: var(--space-2) var(--space-3);
-        align-items: end;
-        margin-top: var(--space-3);
-    }
-    .add-link label {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-1);
-        font-size: var(--font-size-xs);
-        color: var(--text-dim);
     }
     .late,
     .records {

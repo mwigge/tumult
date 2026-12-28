@@ -11,7 +11,9 @@ use crate::client::Limits;
 use crate::dynatrace::Dynatrace;
 use crate::file::{Connector, Kind};
 use crate::grafana::Grafana;
-use crate::outside::OutsideText;
+use crate::incident_io::IncidentIo;
+use crate::outside::{OutsidePage, OutsideText};
+use crate::pagerduty::PagerDuty;
 use crate::problem::Problem;
 use crate::signoz::Signoz;
 
@@ -27,6 +29,8 @@ pub enum Feed {
     Calls,
     /// A few chosen metrics of the services Tumult knows.
     Metrics,
+    /// The incidents of an incident tool, with their post-mortems.
+    Incidents,
 }
 
 impl Feed {
@@ -38,6 +42,7 @@ impl Feed {
             Self::Services => "services",
             Self::Calls => "calls",
             Self::Metrics => "metrics",
+            Self::Incidents => "incidents",
         }
     }
 }
@@ -51,6 +56,8 @@ pub enum Access {
     Partial,
     /// It may, and the tool has nothing of this. The words say why.
     Nothing(&'static str),
+    /// It may, but for a part. The words say which, after "but".
+    Without(&'static str),
     /// It may not, or the tool gave no answer to use.
     No(Problem),
 }
@@ -138,6 +145,56 @@ pub struct OpenAlert {
     pub link: Option<String>,
 }
 
+/// How an incident is in its tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IncidentState {
+    /// Somebody still works on it.
+    Open,
+    /// It is over.
+    Over,
+    /// The tool says that it was none, or no longer shows it to everybody.
+    Withdrawn,
+}
+
+/// What a read says of the post-mortem of an incident.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PostMortem {
+    /// Nothing: Tumult did not ask, or got no answer.
+    NotRead,
+    /// The tool has none.
+    None,
+    /// Its text.
+    Text(OutsidePage),
+}
+
+/// An incident of an incident tool. Who opened it, who worked on it and who
+/// wrote about it stays in the tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeenIncident {
+    /// What the tool calls it: letters, digits, `-` and `_`, and always the
+    /// same.
+    pub reference: String,
+    /// Its title.
+    pub title: OutsideText,
+    /// How it is.
+    pub state: IncidentState,
+    /// How bad it is, in the words of the tool.
+    pub severity: Option<OutsideText>,
+    /// Its page, by the address of the operator file and never one that the
+    /// tool gave. `None` when that file names no page for a browser.
+    pub link: Option<String>,
+    /// The services it is about, as the tool names them.
+    pub services: Vec<OutsideText>,
+    /// When the tool opened it.
+    pub started_at: DateTime<Utc>,
+    /// When it was over, when the tool says so.
+    pub ended_at: Option<DateTime<Utc>>,
+    /// When the tool last changed it.
+    pub changed_at: DateTime<Utc>,
+    /// Its post-mortem.
+    pub post_mortem: PostMortem,
+}
+
 /// One hour of one series of a service.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HourOfSeries {
@@ -157,6 +214,17 @@ pub struct HourOfSeries {
     pub points: u32,
 }
 
+/// Which incidents an answer has, each of them: one of these that Tumult
+/// knows and that is not in the answer is no longer shown to its key. It
+/// became private, or somebody deleted it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EveryIncident {
+    /// Each one that the tool changed at this time or later.
+    ChangedSince(DateTime<Utc>),
+    /// Each open one, and each one that was over at this time or later.
+    OpenOrOverSince(DateTime<Utc>),
+}
+
 /// The facts of one feed.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Facts {
@@ -170,10 +238,28 @@ pub enum Facts {
     Alerts(Vec<OpenAlert>),
     /// The hours of the window.
     Metrics(Vec<HourOfSeries>),
+    /// The incidents that the tool changed in the window.
+    Incidents {
+        /// Each incident once.
+        seen: Vec<SeenIncident>,
+        /// Which incidents are in `seen` for sure. `None` when it is only a
+        /// part, which says nothing of the others.
+        every: Option<EveryIncident>,
+        /// The references of those whose post-mortem was asked for.
+        asked: Vec<String>,
+        /// What a person should know, such as that the key may read no
+        /// post-mortem.
+        note: Option<&'static str>,
+    },
     /// The tool can not give this feed now, and why, in plain words. That is
     /// no failure: a Grafana can be without a Tempo.
     Nothing(Feed, &'static str),
 }
+
+/// What a person reads when a tool that has no incidents is asked for them.
+/// The connectors file refuses that before anybody asks.
+pub(crate) const NO_INCIDENTS: Facts =
+    Facts::Nothing(Feed::Incidents, "Tumult reads no incidents from this tool");
 
 /// What a tool answered.
 #[derive(Debug, Clone, PartialEq)]
@@ -217,18 +303,14 @@ pub trait Source: Send + Sync {
     /// Returns why the tool was not reached or did not take the key.
     async fn check(&self) -> Result<Checked, Problem>;
 
-    /// The facts of `feed` in `window`. The hours of metrics are those of
-    /// `services`; for every other feed that list says nothing.
+    /// The facts of `feed` in `window`. `names` says more of two feeds: the
+    /// services whose metrics to read, and the references of the incidents
+    /// whose post-mortem to read. For every other feed it says nothing.
     ///
     /// # Errors
     ///
     /// Returns why there are none to use.
-    async fn read(
-        &self,
-        feed: Feed,
-        window: Window,
-        services: &[String],
-    ) -> Result<Answer, Problem>;
+    async fn read(&self, feed: Feed, window: Window, names: &[String]) -> Result<Answer, Problem>;
 
     /// Tell the tool of the run `run`: nothing when the operator did not
     /// turn that on.
@@ -257,5 +339,7 @@ pub fn open_with(
         Kind::Signoz => Box::new(Signoz::new(connector, limits, &resolver)),
         Kind::Grafana => Box::new(Grafana::new(connector, limits, &resolver)),
         Kind::Dynatrace => Box::new(Dynatrace::new(connector, limits, &resolver)),
+        Kind::PagerDuty => Box::new(PagerDuty::new(connector, limits, &resolver)),
+        Kind::IncidentIo => Box::new(IncidentIo::new(connector, limits, &resolver)),
     }
 }

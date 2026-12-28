@@ -24,6 +24,9 @@ flowchart TD
     F -->|a person| X[Run, by the normal rules]
 ```
 
+An incident of [PagerDuty or incident.io](../operate/connect-your-tools.md#from-an-incident-to-a-test)
+leads to a test the same way, by its title.
+
 A fixed table decides, and no model. A suggestion never starts by itself. It
 repeats the **symptom**. It does not say what caused the alert.
 
@@ -81,6 +84,7 @@ do.
 - **The same alert again** raises the count. It makes no second suggestion.
 - **Alerts with other names** and the same symptom on one service are one
   suggestion too.
+- **An alert and an incident** of the same trouble are one suggestion.
 - **An old alert** no longer counts when it started more than 30 days before
   the newest one.
 
@@ -120,7 +124,7 @@ The fault of each test ends by itself or has an undo. See
 ## Put a suggestion away
 
 Press **Put away** on the page Resilience and give a reason. The suggestion
-goes under **put away**. It comes back when the alert fires again after that,
+goes under **put away**. It comes back when it happens again after that,
 and then says who put it away and why.
 
 ## Agents

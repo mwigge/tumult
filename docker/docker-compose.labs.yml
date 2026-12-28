@@ -107,7 +107,8 @@ services:
       # postgres-restore-rpo. The home of the user is read-only here.
       TUMULT_FILES_DIR: /data/files
       # What with-connectors.sh needs: whether there is a SigNoz, whether
-      # the stand-in for Dynatrace runs, and the ports of the links.
+      # the stand-ins for Dynatrace and for the incident tools run, and the
+      # ports of the links.
       SIGNOZ: ${SIGNOZ:-1}
       SIGNOZ_PORT: ${SIGNOZ_PORT:-3301}
       COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
