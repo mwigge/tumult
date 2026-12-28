@@ -245,6 +245,19 @@ test('each connector has a line with its state, and what fails says why', async 
     await expect(page.getByTestId('alert-detail')).toContainText('by the connector signoz-demo');
 });
 
+test('with a tool that brings alerts, an empty page asks nobody to connect one', async ({
+    page,
+}) => {
+    const [signoz] = SIGNOZ.connectors;
+    const alerts = { ...signoz.feeds[0], feed: 'alerts', facts: 0 };
+    const reads = { ...SIGNOZ, connectors: [{ ...signoz, feeds: [alerts] }] };
+    await serve(page, NO_ALERTS, reads);
+    await page.goto('/alerts');
+    await expect(page.getByTestId('connector')).toContainText('alerts; last good read');
+    await expect(page.getByTestId('connect-alerts')).toHaveCount(0);
+    await expect(page.getByText('No alert started in this time')).toBeVisible();
+});
+
 test('a connectors file that was not taken is told on the page', async ({ page }) => {
     await serve(page, NO_ALERTS, { ...NO_CONNECTORS, file: 'not_taken' });
     await page.goto('/alerts');

@@ -76,6 +76,13 @@
         };
     });
 
+    /** A connected tool brings alerts, so nobody has to set up Alertmanager. */
+    const readsAlerts = $derived(
+        (connectors?.connectors ?? []).some((connector) =>
+            connector.feeds.some((feed) => feed.feed === 'alerts'),
+        ),
+    );
+
     /** Put the filter `name` in the address, or take it out when it is empty. */
     function filter(name: string, value: string) {
         void goto(withParam(params, name, value === 'all' ? null : value || null), {
@@ -157,7 +164,7 @@
             {/each}
         </div>
     {/each}
-    {#if list.alerts.length === 0 && (filtered || list.receiver.last_notice_ns !== null)}
+    {#if list.alerts.length === 0 && (filtered || readsAlerts || list.receiver.last_notice_ns !== null)}
         <State kind="empty" panel action={{ href: '/alerts', label: 'Clear the filters' }}>
             No alert started in this time that fits the filters, and none of them is open.
         </State>

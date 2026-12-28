@@ -28,8 +28,8 @@ pub const OUTSIDE_CALLS: usize = 20_000;
 /// two series of 50 services.
 pub const OUTSIDE_HOURS_A_DAY: usize = 2_400;
 
-/// How long a service or a call stays after its source saw it last: the
-/// longest range a page asks for.
+/// How long a service or a call stays after its source saw it last: longer
+/// than any range that the Star Map takes.
 const KEEP_SEEN: Duration = Duration::from_secs(90 * 86_400);
 
 /// How long an hour of a series stays.

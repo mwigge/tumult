@@ -75,7 +75,7 @@ test.afterAll(() => {
 test('the page Alerts shows the connector and the alert that it found', async ({ page }, info) => {
     const line = page.getByTestId('connector');
     await expect(async () => {
-        await page.goto(`${daemon.base}/alerts?range=90d`);
+        await page.goto(`${daemon.base}/alerts`);
         await expect(line).toContainText('up', { timeout: 2_000 });
     }).toPass();
     await expect(line).toContainText('signoz-team');
