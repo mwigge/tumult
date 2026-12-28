@@ -306,6 +306,14 @@ impl Daemon {
             .expect("a JSON answer")
     }
 
+    /// The text that `path` answers.
+    pub async fn get_text(&self, path: &str, token: &str) -> String {
+        let request = self.http.get(format!("{}{path}", self.base));
+        let answer = request.bearer_auth(token).send().await;
+        let answer = answer.expect("the daemon answers").text().await;
+        answer.expect("a text")
+    }
+
     /// Start a run of `toon` in `dev`: `operator` asks, `admin` approves.
     pub async fn launch(&self, operator: &str, admin: &str, toon: &str) -> String {
         let (status, registered) = self

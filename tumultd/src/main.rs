@@ -60,6 +60,7 @@
 //! * `tumultd create-admin` — create the first admin user (daemon stopped).
 
 mod admin;
+mod connectors;
 mod events;
 mod lake_jobs;
 mod ops;

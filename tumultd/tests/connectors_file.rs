@@ -1,5 +1,6 @@
-//! The daemon reads the connectors file of its operator at the start. A bad
-//! file gives no connector and does not stop the daemon.
+//! The daemon reads the connectors file of its operator at the start, and
+//! then the tools it names. A bad file gives no connector and does not stop
+//! the daemon.
 #![cfg(unix)]
 
 mod daemon;
@@ -8,6 +9,8 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use daemon::{add_user, Daemon};
+use serde_json::Value;
+use tumult_test_utils::StandIn;
 
 const KEY: &str = "k3y-that-nobody-may-see";
 
@@ -66,4 +69,57 @@ async fn a_daemon_with_a_connectors_file_that_is_not_valid_says_why_and_serves()
     for text in [&log, &stored] {
         assert!(!text.contains(KEY), "{text}");
     }
+}
+
+/// The node `id` of the Star Map that `reader` sees.
+async fn star(daemon: &Daemon, reader: &str, id: &str) -> Option<Value> {
+    let map = daemon.get("/api/starmap?range=24h", reader).await;
+    let nodes = map["nodes"].as_array().expect("the nodes").iter();
+    nodes.filter(|node| node["id"] == id).cloned().next()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_daemon_shows_what_signoz_saw_and_how_its_connector_is() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let server = StandIn::signoz(KEY);
+    let viewer = add_user(dir.path(), "vera", "viewer");
+    let operator = add_user(dir.path(), "olga", "operator");
+    let text = connector_in(dir.path())
+        .replace("https://signoz.test", &server.url(""))
+        .replace(
+            "read = [\"alerts\"]",
+            "read = [\"services\", \"calls\", \"alerts\"]\nprivate_address = true",
+        );
+    let file = dir.path().join("connectors.toml");
+    for (path, text) in [(dir.path().join("key"), KEY), (file.clone(), text.as_str())] {
+        std::fs::write(&path, text).expect("a file");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("a mode");
+    }
+    let named = file.display().to_string();
+    let settings = [("TUMULT_CONNECTORS_FILE", named.as_str())];
+    let mut daemon = Daemon::spawn_with(dir.path(), &settings);
+    daemon.serves(dir.path()).await;
+
+    let mut shown = Value::Null;
+    for _ in 0..200 {
+        shown = daemon.get("/api/connectors", &operator).await;
+        if shown["connectors"][0]["state"] == "up" {
+            break;
+        }
+        // sleep: the daemon has no signal for a read that ended.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+
+    assert_eq!(shown["connectors"][0]["name"], "signoz-lab");
+    assert_eq!(shown["connectors"][0]["state"], "up", "{shown}");
+    let shop = star(&daemon, &viewer, "svc:shop").await.expect("the shop");
+    assert_eq!(shop["seen_by"][0]["source"], "signoz-lab");
+    assert_eq!(shop["declared_by"], serde_json::json!([]));
+    let database = star(&daemon, &viewer, "ext:postgresql").await;
+    assert!(database.is_some(), "the database that the shop calls");
+    let metrics = daemon.get_text("/metrics", &viewer).await;
+    let good =
+        "tumultd_connector_tries_total{connector=\"signoz-lab\",feed=\"calls\",result=\"good\"} 1";
+    assert!(metrics.contains(good), "{metrics}");
+    daemon.terminate();
 }
