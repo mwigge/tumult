@@ -188,15 +188,11 @@ fn judge(hours: &Hours, offs: &BTreeMap<i64, f64>, hour: i64, value: f64) -> Opt
 /// The judged hours past the lower limit, in groups of hours in a row on the
 /// same side.
 fn in_a_row(judged: &[Judged], watch: Watch) -> impl Iterator<Item = &[Judged]> {
-    let is_past = move |one: &Judged| {
-        one.off > LIMIT_IN_A_ROW && (watch == Watch::Both || one.above)
-    };
+    let is_past =
+        move |one: &Judged| one.off > LIMIT_IN_A_ROW && (watch == Watch::Both || one.above);
     judged
         .chunk_by(move |a, b| {
-            is_past(a)
-                && is_past(b)
-                && b.hour == a.hour + 1
-                && a.above == b.above
+            is_past(a) && is_past(b) && b.hour == a.hour + 1 && a.above == b.above
         })
         .filter(move |group| is_past(&group[0]))
 }
