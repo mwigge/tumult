@@ -34,18 +34,20 @@ pub(super) fn store_stats(
 }
 
 /// Dispatch `tumult_analyze_store`: run a SQL query over the persistent
-/// analytics store. Viewer-role callers are pinned to the default store path.
+/// analytics store. Viewer-role callers are pinned to the default store path,
+/// and read no text of the reports to an authority.
 pub(super) fn analyze_store(
     handler: &TumultHandler,
     params: &CallToolRequestParams,
     role: Option<Role>,
 ) -> Dispatched {
     let args: AnalyzeStoreTool = parse_args(params)?;
+    let reads_reports = role.is_none_or(|role| role >= Role::Operator);
     let store_path = handler.store_path_for(role, &args.store_path)?;
-    Ok(
-        tokio::task::block_in_place(|| tools::analyze_persistent(&store_path, &args.query))
-            .map(ToolOutput::from),
-    )
+    Ok(tokio::task::block_in_place(|| {
+        tools::analyze_persistent(&store_path, &args.query, reads_reports)
+    })
+    .map(ToolOutput::from))
 }
 
 /// Dispatch `tumult_compliance`: compute a regulatory compliance summary

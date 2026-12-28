@@ -7,6 +7,8 @@ use std::path::Path;
 
 use tumult_test_utils::EnvGuard;
 
+use crate::tools::test_support::{lake_with_incidents, REPORT_TEXT, TOOL_TEXT};
+
 use super::{
     call_tool, exchange, post_mcp, start, start_limited, Reply, Tokens, INITIALIZE, RUN_EXPERIMENT,
     WHOAMI,
@@ -192,6 +194,36 @@ async fn a_token_for_mcp_names_its_user_and_the_call_has_the_role_of_that_user()
         "{}",
         refused.body
     );
+}
+
+/// An agent acts as the user that made its token.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_reads_the_text_of_an_incident_only_when_its_user_may() {
+    let mut env = EnvGuard::lock();
+    let (server, people, _lake) = beside_a_daemon(&mut env).await;
+    lake_with_incidents(server.home.path());
+
+    for (user, token, reads_reports) in [
+        ("olga", &people.olga, true),
+        ("vera", &people.vera, false),
+        ("sam", &people.sam, false),
+    ] {
+        for sql in [
+            "SELECT * FROM incident_versions",
+            "SELECT * FROM incident_latest",
+            "SELECT * FROM incident_texts",
+        ] {
+            let call = serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {"name": "tumult_analyze_store", "arguments": {"query": sql}}});
+            let bearer = bearer(token);
+            let headers = [("Authorization", bearer.as_str())];
+            let reply = call_tool(server.port, &headers, &call.to_string()).await;
+            let said = &reply.body;
+            assert!(!said.contains(TOOL_TEXT), "{user} {sql}: {said}");
+            let may = reads_reports && !sql.contains("incident_texts");
+            assert_eq!(said.contains(REPORT_TEXT), may, "{user} {sql}: {said}");
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
