@@ -56,15 +56,21 @@ test('the page Performance of a new demo shows what is odd, and says that it is 
     await page.getByLabel('Username').fill('admin');
     await page.getByLabel('Password', { exact: true }).fill('admin');
     await page.getByRole('button', { name: 'Sign in' }).click();
-    // The seed of the demo saves this SLO, and the approver bob activates it.
-    const file = new URL('../../demo/kronika/slos/made-up/search-speed.json', import.meta.url);
-    const headers = { origin: daemon.base };
-    const slos = `${daemon.base}/api/slos`;
     await expect(page.getByTestId('odd')).toBeVisible();
-    const data = JSON.parse(readFileSync(file, 'utf8'));
-    expect((await page.request.post(slos, { data, headers })).ok()).toBe(true);
-    const active = await page.request.post(`${slos}/${data.id}/activate`, { headers });
-    expect(active.ok(), await active.text()).toBe(true);
+
+    // The seed of the demo saves this SLO as admin, and bob activates it.
+    const file = new URL('../../demo/kronika/slos/made-up/search-speed.json', import.meta.url);
+    const slo = JSON.parse(readFileSync(file, 'utf8')) as { id: string };
+    const post = async (path: string, data: object) => {
+        const headers = { origin: daemon.base };
+        const answer = await page.request.post(`${daemon.base}${path}`, { data, headers });
+        expect(answer.ok(), `${path}: ${await answer.text()}`).toBe(true);
+    };
+    const bob = { username: 'bob', password: 'admin' };
+    await post('/api/slos', slo);
+    await post('/api/users', { ...bob, role: 'approver' });
+    await post('/api/auth/login', bob);
+    await post(`/api/slos/${slo.id}/activate`, {});
 
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.reload();
