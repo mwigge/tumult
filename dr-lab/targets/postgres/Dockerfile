@@ -20,7 +20,7 @@
 # - The base image is pinned by the digest of its multi-platform index, as
 #   the other lab bases are, so a rebuild gets the same Postgres. Move the
 #   digest on with a release.
-FROM postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+FROM postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
 
 # python3 runs the control program.
 RUN apk add --no-cache python3 \
