@@ -73,7 +73,7 @@ struct Alert {
     fingerprint: String,
 }
 
-/// An alert that a connector found open in its tool, as the tool gave it.
+/// An alert that a connector found in its tool, as the tool gave it.
 #[derive(Debug, Clone, Default)]
 pub struct FoundAlert {
     /// What the tool calls the set of labels of the alert.
@@ -84,6 +84,8 @@ pub struct FoundAlert {
     pub annotations: Option<BTreeMap<String, String>>,
     /// When it started, as RFC 3339.
     pub starts_at: String,
+    /// When it ended, as RFC 3339; `None` while it is open.
+    pub ended_at: Option<String>,
     /// The page of its rule.
     pub link: Option<String>,
 }
@@ -103,11 +105,14 @@ pub fn found_alerts(
     let alerts: Vec<Alert> = found
         .into_iter()
         .map(|alert| Alert {
-            status: "firing".to_owned(),
+            status: match alert.ended_at {
+                Some(_) => "resolved".to_owned(),
+                None => "firing".to_owned(),
+            },
             labels: alert.labels,
             annotations: alert.annotations,
             starts_at: alert.starts_at,
-            ends_at: None,
+            ends_at: alert.ended_at,
             generator_url: alert.link,
             fingerprint: alert.fingerprint,
         })

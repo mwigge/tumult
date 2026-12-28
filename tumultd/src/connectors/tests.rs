@@ -733,6 +733,42 @@ async fn an_alert_that_can_not_be_read_or_is_of_another_environment_is_left_out_
 }
 
 #[tokio::test]
+async fn an_old_alert_ends_when_a_tool_that_lists_every_open_one_no_longer_has_it() {
+    let start = "2026-11-01T05:30:00Z";
+    let alert = json!([{"fingerprint": "a", "startsAt": start, "labels": {"alertname": "Slow"}}]);
+    let signoz = |alerts: &Value| json!({"status": "success", "data": alerts}).to_string();
+    let grafana = "/api/alertmanager/grafana/api/v2/alerts";
+    let tools = [
+        (
+            "signoz",
+            StandIn::signoz(KEY),
+            ALERTS,
+            signoz(&alert),
+            signoz(&json!([])),
+        ),
+        (
+            "grafana",
+            StandIn::grafana(KEY),
+            grafana,
+            alert.to_string(),
+            "[]".into(),
+        ),
+    ];
+    for (kind, server, path, open, none) in tools {
+        let replies = [open, none].map(|body| Reply::json(200, &body));
+        server.teach("GET", path, replies);
+        let mut lab = Lab::of(|dir| connector_of(kind, dir, &server, r#"read = ["alerts"]"#));
+
+        lab.turn(0).await;
+        assert!(lab.rows("alert_events")[0]["resolved_at_ns"].is_null());
+        lab.turn(5 * MINUTE_NS).await;
+
+        let ended = &lab.rows("alert_events")[0]["resolved_at_ns"];
+        assert_eq!(*ended, NOW + 5 * MINUTE_NS, "{kind}");
+    }
+}
+
+#[tokio::test]
 async fn a_list_of_too_many_alerts_ends_none() {
     let server = StandIn::signoz(KEY);
     let mut lab = Lab::new(&server, r#"read = ["alerts"]"#);

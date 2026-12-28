@@ -253,9 +253,27 @@ INSERT INTO alert_events (
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 0, ?, ?, ?)
 ";
 
-/// The alerts of the connector `$1` in the environment `$2` that its tool
-/// no longer lists at `$3` have ended. One that a message told of after
-/// `$3` has not.
+/// The alert with the start `$5`, to the millisecond, and the fingerprint
+/// `$6` ended at `$4`, as the tool of the connector `$1` in the environment
+/// `$2` said at `$3`. A row that a message changed after `$3` stays as it is.
+pub(crate) const END_ALERT: &str = "
+UPDATE alert_events SET
+    resolved_at_ns = $4,
+    confirmed_ns = $3,
+    last_seen_ns = CASE WHEN notices = 0 THEN $3 ELSE last_seen_ns END
+WHERE
+    connector = $1
+    AND environment = $2
+    AND started_at_ns BETWEEN $5 AND $5 + 999999
+    AND fingerprint = $6
+    AND resolved_at_ns IS NULL
+    AND last_seen_ns <= $3
+    AND confirmed_ns <= $3
+";
+
+/// The alerts of the connector `$1` in the environment `$2` that started at
+/// `$4` or later and that its tool no longer lists at `$3` have ended. One
+/// that a message told of after `$3` has not.
 pub(crate) const END_ALERTS: &str = "
 UPDATE alert_events SET
     resolved_at_ns = $3,
@@ -264,6 +282,7 @@ WHERE
     connector = $1
     AND environment = $2
     AND resolved_at_ns IS NULL
+    AND started_at_ns >= $4
     AND confirmed_ns < $3
     AND last_seen_ns < $3
 ";
@@ -390,6 +409,7 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         CONFIRM_ALERT,
         KNOWN_ALERT,
         INSERT_FOUND_ALERT,
+        END_ALERT,
         END_ALERTS,
         FEEDS,
         DELETE_FEED,

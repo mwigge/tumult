@@ -65,8 +65,8 @@ const MOST_PROBLEMS: usize = 1_001;
 /// How often the result of a question is asked for before Tumult gives up.
 const MOST_POLLS: u32 = 30;
 
-/// How far back an open problem is looked for.
-const PROBLEMS_OPEN_FOR: TimeDelta = TimeDelta::days(7);
+/// How far back problems are looked for.
+pub(crate) const PROBLEMS_LOOK_BACK: Duration = Duration::from_secs(7 * 24 * 3_600);
 
 /// The one type of event that Tumult sends. It opens no problem, so it pages
 /// nobody.
@@ -85,7 +85,7 @@ const HOUR_S: i64 = 3_600;
 /// Whether `url` is an environment of Dynatrace. Any other host would get
 /// the token.
 pub(crate) fn judge_url(url: &Url) -> Result<(), String> {
-    if environment_of(url).is_some() {
+    if is_an_environment(url) {
         return Ok(());
     }
     Err(
@@ -95,6 +95,11 @@ pub(crate) fn judge_url(url: &Url) -> Result<(), String> {
          private_address = true"
             .into(),
     )
+}
+
+/// Whether `url` is the address of an environment in the cloud of Dynatrace.
+pub(crate) fn is_an_environment(url: &Url) -> bool {
+    environment_of(url).is_some()
 }
 
 /// The name of the environment at `url`.
@@ -293,10 +298,12 @@ impl Dynatrace {
         })
     }
 
-    /// The problems that are open at the end of `window`.
+    /// The problems that are open at the end of `window`, and those that
+    /// began before Tumult looks back to and are closed: that one of them is
+    /// missing would not say that it ended.
     async fn alerts(&self, window: Window) -> Result<Answer, Problem> {
         let window = Window {
-            from: window.to - PROBLEMS_OPEN_FOR,
+            from: window.to - PROBLEMS_LOOK_BACK,
             to: window.to,
         };
         // The names first: they cost nothing, and without them the problems
@@ -304,11 +311,13 @@ impl Dynatrace {
         let nodes = self.service_nodes(window).await?;
         let question = format!(
             "fetch dt.davis.problems{}\n\
-             | filter not(dt.davis.is_duplicate) and event.status == \"ACTIVE\"\n\
-             | fields event.id, display_id, event.name, event.category, event.start, \
-             maintenance.is_under_maintenance, root_cause.smartscape_entity, \
+             | filter not(dt.davis.is_duplicate) and (event.status == \"ACTIVE\" \
+             or event.start < toTimestamp(\"{}\"))\n\
+             | fields event.id, display_id, event.name, event.category, event.status, \
+             event.start, event.end, maintenance.is_under_maintenance, root_cause.smartscape_entity, \
              smartscape.affected_entities",
-            within(window)
+            within(window),
+            time_of(window.from)
         );
         let problems = self.ask(&question, MOST_PROBLEMS).await?;
         let names = nodes.names();
@@ -546,6 +555,7 @@ fn alert_of(one: &Map<String, Value>, names: &HashMap<&str, OutsideText>) -> Ope
         (None, [only]) => Some(*only),
         _ => None,
     };
+    let is_closed = text("event.status") == Some("CLOSED");
     let under_maintenance = one.get("maintenance.is_under_maintenance") == Some(&Value::Bool(true));
     let labels = [
         ("alertname", text("event.name")),
@@ -570,6 +580,7 @@ fn alert_of(one: &Map<String, Value>, names: &HashMap<&str, OutsideText>) -> Ope
         labels: Some(labels.collect()),
         annotations: Some(BTreeMap::from([("summary".to_owned(), summary)])),
         starts_at: text("event.start").unwrap_or_default().to_owned(),
+        ended_at: is_closed.then(|| text("event.end").unwrap_or_default().to_owned()),
         link: None,
     }
 }
@@ -694,8 +705,13 @@ fn selector_of(target: &str) -> Option<String> {
 
 /// The part of a question that bounds it to `window`.
 fn within(window: Window) -> String {
-    let at = |at: DateTime<Utc>| at.to_rfc3339_opts(SecondsFormat::Millis, true);
-    format!(", from:\"{}\", to:\"{}\"", at(window.from), at(window.to))
+    let (from, to) = (time_of(window.from), time_of(window.to));
+    format!(", from:\"{from}\", to:\"{to}\"")
+}
+
+/// `at` as a question writes it.
+fn time_of(at: DateTime<Utc>) -> String {
+    at.to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
 fn last_minute() -> Window {

@@ -3285,6 +3285,20 @@ INSERT INTO alert_events (
 )
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 0, ?, ?, ?);
 
+-- tumult-lake/src/sql/outside.rs:END_ALERT
+UPDATE alert_events SET
+    resolved_at_ns = $4,
+    confirmed_ns = $3,
+    last_seen_ns = CASE WHEN notices = 0 THEN $3 ELSE last_seen_ns END
+WHERE
+    connector = $1
+    AND environment = $2
+    AND started_at_ns BETWEEN $5 AND $5 + 999999
+    AND fingerprint = $6
+    AND resolved_at_ns IS NULL
+    AND last_seen_ns <= $3
+    AND confirmed_ns <= $3;
+
 -- tumult-lake/src/sql/outside.rs:END_ALERTS
 UPDATE alert_events SET
     resolved_at_ns = $3,
@@ -3293,6 +3307,7 @@ WHERE
     connector = $1
     AND environment = $2
     AND resolved_at_ns IS NULL
+    AND started_at_ns >= $4
     AND confirmed_ns < $3
     AND last_seen_ns < $3;
 

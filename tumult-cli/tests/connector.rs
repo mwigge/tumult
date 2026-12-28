@@ -124,7 +124,7 @@ fn a_check_of_dynatrace_says_what_each_token_may_do_and_shows_none() {
     assert_eq!(code, Some(0), "{good}");
     let goes = format!("  write back  runs go to {}/", server.url(""));
     for line in [
-        "signoz-lab (Dynatrace)",
+        "signoz-lab (Dynatrace stand-in)",
         goes.as_str(),
         "  signed in   yes, as the user of the token",
         "  alerts      the key may read them",

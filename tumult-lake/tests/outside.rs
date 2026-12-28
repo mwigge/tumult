@@ -350,9 +350,15 @@ fn message(fingerprint: &str, start_ns: i64) -> AlertNotice {
 }
 
 fn open(alerts: &[AlertNotice]) -> OutsideFacts {
+    every_open_since(i64::MIN, alerts)
+}
+
+/// `alerts`, which are all the open ones that started at `since_ns` or later.
+fn every_open_since(since_ns: i64, alerts: &[AlertNotice]) -> OutsideFacts {
     OutsideFacts::Alerts {
         open: alerts.to_vec(),
-        complete: true,
+        ended: Vec::new(),
+        every_since_ns: Some(since_ns),
     }
 }
 
@@ -413,7 +419,8 @@ fn an_alert_that_the_tool_no_longer_lists_has_ended_and_only_when_the_list_was_c
     keep(&writer, "other", T0 + 2 * MINUTE_NS, open(&[]));
     let part = OutsideFacts::Alerts {
         open: Vec::new(),
-        complete: false,
+        ended: Vec::new(),
+        every_since_ns: None,
     };
     keep(&writer, "signoz", T0 + 3 * MINUTE_NS, part);
     assert_eq!(ends(&lake), [None]);
@@ -429,6 +436,58 @@ fn an_alert_that_the_tool_no_longer_lists_has_ended_and_only_when_the_list_was_c
     let again = at + 2 * MINUTE_NS;
     keep(&writer, "signoz", again, open(&[alert("f1", T0)]));
     assert_eq!(ends(&lake), [None]);
+}
+
+#[test]
+fn an_alert_that_started_before_the_list_begins_has_not_ended_when_it_is_missing() {
+    let lake = lake();
+    let writer = lake.writer();
+    let both = [alert("old", T0 - 1), alert("new", T0)];
+    keep(&writer, "signoz", T0 + MINUTE_NS, open(&both));
+
+    let at = T0 + 2 * MINUTE_NS;
+    keep(&writer, "signoz", at, every_open_since(T0, &[]));
+
+    let ends: Vec<_> = lake
+        .alerts()
+        .into_iter()
+        .map(|a| (a.fingerprint, a.resolved_at_ns))
+        .collect();
+    assert_eq!(ends, [("new".into(), Some(at)), ("old".into(), None)]);
+}
+
+#[test]
+fn an_alert_ends_when_the_tool_says_so_also_with_a_part_of_a_list() {
+    let lake = lake();
+    let writer = lake.writer();
+    let end = T0 + 2 * MINUTE_NS;
+    let says = |fingerprint: &str, end: i64| OutsideFacts::Alerts {
+        open: Vec::new(),
+        ended: vec![AlertNotice {
+            resolved_at_ns: Some(end),
+            ..alert(fingerprint, T0)
+        }],
+        every_since_ns: None,
+    };
+    keep(&writer, "signoz", T0 + MINUTE_NS, open(&[alert("f1", T0)]));
+    // Another connector and an alert that nobody saw open change nothing.
+    let before = lake.rows("alert_events");
+    keep(&writer, "other", T0 + 3 * MINUTE_NS, says("f1", end));
+    keep(&writer, "signoz", T0 + 3 * MINUTE_NS, says("f2", end));
+    // Nor does a list that is older than what the lake has.
+    keep(&writer, "signoz", T0, says("f1", end));
+    assert_eq!(lake.rows("alert_events"), before);
+
+    keep(&writer, "signoz", T0 + 3 * MINUTE_NS, says("f1", end));
+    let ended = &lake.alerts()[0];
+    assert_eq!(ended.resolved_at_ns, Some(end));
+    assert_eq!(ended.confirmed_ns, Some(T0 + 3 * MINUTE_NS));
+    assert_eq!(ended.last_seen_ns, T0 + 3 * MINUTE_NS);
+
+    // Said again, it stays as it was.
+    let after = lake.rows("alert_events");
+    keep(&writer, "signoz", T0 + 9 * MINUTE_NS, says("f1", end + 1));
+    assert_eq!(lake.rows("alert_events"), after);
 }
 
 #[test]

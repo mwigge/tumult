@@ -235,13 +235,29 @@ async fn an_open_problem_is_an_alert_on_the_service_that_the_tool_names() {
     assert_eq!(alert.link, None);
     let asked = questions(&server);
     assert_eq!(asked.len(), 2);
-    // Open problems are looked for over a week, whatever the window.
+    // Problems are looked for over a week, whatever the window. An open one
+    // that began before it could be missing, so its end is asked for too.
     assert!(asked[1].starts_with(
         "fetch dt.davis.problems, from:\"2026-12-21T06:00:00.000Z\", \
          to:\"2026-12-28T06:00:00.000Z\"\n\
-         | filter not(dt.davis.is_duplicate) and event.status == \"ACTIVE\"\n"
+         | filter not(dt.davis.is_duplicate) and (event.status == \"ACTIVE\" \
+         or event.start < toTimestamp(\"2026-12-21T06:00:00.000Z\"))\n"
     ));
     assert!(!asked[1].contains("mute"), "it can hold a person");
+}
+
+#[tokio::test]
+async fn a_problem_has_ended_only_when_the_tool_says_that_it_is_closed() {
+    let alerts = alerts_of(
+        r#"[{"event.id":"a","event.status":"CLOSED","event.end":"2026-12-28T05:45:00Z"},
+            {"event.id":"b","event.status":"CLOSED"},
+            {"event.id":"c","event.status":"ACTIVE","event.end":"2026-12-28T05:45:00Z"},
+            {"event.id":"d"}]"#,
+    )
+    .await;
+
+    let ends: Vec<_> = alerts.iter().map(|a| a.ended_at.as_deref()).collect();
+    assert_eq!(ends, [Some("2026-12-28T05:45:00Z"), Some(""), None, None]);
 }
 
 #[tokio::test]

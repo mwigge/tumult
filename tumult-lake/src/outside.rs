@@ -108,9 +108,13 @@ pub enum OutsideFacts {
     Alerts {
         /// Each open alert.
         open: Vec<AlertNotice>,
-        /// Whether these are all of them. Only then has an alert that is
-        /// not here ended.
-        complete: bool,
+        /// Alerts that the tool says have ended, each with its end. One that
+        /// the lake does not know stays unknown.
+        ended: Vec<AlertNotice>,
+        /// `open` has every open alert that started at this time or later,
+        /// in unix nanoseconds: one of those that is not there has ended.
+        /// `None` when it is only a part, which says nothing of the others.
+        every_since_ns: Option<i64>,
     },
     /// Hours of series.
     Hours(Vec<OutsideHour>),
@@ -233,11 +237,16 @@ impl Writer {
                 [statements::UPDATE_CALLS, statements::INSERT_CALLS],
                 (statements::PRUNE_CALLS, OUTSIDE_CALLS),
             ),
-            OutsideFacts::Alerts { open, complete } => {
+            OutsideFacts::Alerts {
+                open,
+                ended,
+                every_since_ns,
+            } => {
                 self.keep_open_alerts(feed, open, read.asked_ns)?;
-                if *complete {
-                    let ended = params![feed.connector, feed.environment, read.asked_ns];
-                    self.conn.execute(statements::END_ALERTS, ended)?;
+                self.end_alerts(feed, ended, read.asked_ns)?;
+                if let Some(since) = every_since_ns {
+                    let missing = params![feed.connector, feed.environment, read.asked_ns, since];
+                    self.conn.execute(statements::END_ALERTS, missing)?;
                 }
                 Ok(())
             }
@@ -331,6 +340,28 @@ impl Writer {
                 alert.sent_json,
                 feed.connector,
                 asked_ns,
+            ])?;
+        }
+        Ok(())
+    }
+
+    /// Note the end of each alert of `ended`, as the tool said it at
+    /// `asked_ns`, on the open row of it.
+    fn end_alerts(
+        &self,
+        feed: &ConnectorFeed,
+        ended: &[AlertNotice],
+        asked_ns: i64,
+    ) -> Result<(), StoreError> {
+        let mut end = self.conn.prepare(statements::END_ALERT)?;
+        for alert in ended {
+            end.execute(params![
+                feed.connector,
+                feed.environment,
+                asked_ns,
+                alert.resolved_at_ns,
+                alert.start_ms_ns(),
+                alert.fingerprint,
             ])?;
         }
         Ok(())

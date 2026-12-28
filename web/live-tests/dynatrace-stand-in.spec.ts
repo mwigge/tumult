@@ -86,6 +86,7 @@ test('each thing that came from the stand-in has its name beside it', async ({ p
         await expect(line).toContainText('up', { timeout: 2_000 });
     }).toPass();
     await expect(line).toContainText('dynatrace-stand-in');
+    await expect(line).toContainText('Dynatrace stand-in, demo:');
     await expect(line).toContainText('services, calls, alerts, runs sent back');
     const alert = page.getByRole('row', { name: /made up by dynatrace-stand-in/ });
     await expect(alert).toContainText('Its source names demo-app as the root cause');

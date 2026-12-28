@@ -90,6 +90,16 @@ impl Kind {
         }
     }
 
+    /// How far back the tool looks for alerts: one that started before that
+    /// can be open and not in its list. `None` when it lists every open one.
+    #[must_use]
+    pub const fn looks_back_for_alerts(self) -> Option<Duration> {
+        match self {
+            Self::Signoz | Self::Grafana => None,
+            Self::Dynatrace => Some(dynatrace::PROBLEMS_LOOK_BACK),
+        }
+    }
+
     /// The minutes between two reads, when the file does not say.
     const fn every_minutes(self) -> u32 {
         match self {
@@ -141,6 +151,18 @@ pub struct Connector {
     /// Where Tumult tells the tool of its runs. `None`, when the file does
     /// not turn it on, sends nothing.
     pub write_back: Option<WriteBack>,
+}
+
+impl Connector {
+    /// What the tool is, for a person. A server that is not at an address of
+    /// Dynatrace and answers as one is a stand-in, and is called so.
+    #[must_use]
+    pub fn title(&self) -> &'static str {
+        if self.kind == Kind::Dynatrace && !dynatrace::is_an_environment(&self.url) {
+            return "Dynatrace stand-in";
+        }
+        self.kind.title()
+    }
 }
 
 /// The tools of one operator file.

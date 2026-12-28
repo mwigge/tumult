@@ -115,7 +115,7 @@ pub struct SeenCall {
     pub numbers: Numbers,
 }
 
-/// An alert that is open in a tool. Its texts are as the tool gave them:
+/// An alert that is open in a tool, or that it says has ended. Its texts are as the tool gave them:
 /// who keeps them makes them short.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -128,6 +128,10 @@ pub struct OpenAlert {
     pub annotations: Option<BTreeMap<String, String>>,
     /// When it started, as RFC 3339.
     pub starts_at: String,
+    /// When it ended, as RFC 3339, for one that the tool lists as over.
+    /// `None` for an open one: some tools give those an end to come.
+    #[serde(skip)]
+    pub ended_at: Option<String>,
     /// The page of its rule, by the address of the operator file and never
     /// one that the tool gave.
     #[serde(skip)]
@@ -160,7 +164,9 @@ pub enum Facts {
     Services(Vec<SeenService>),
     /// The calls seen in the window, each pair once, the busiest first.
     Calls(Vec<SeenCall>),
-    /// The alerts that are open now, whatever the window.
+    /// The alerts that are open now, whatever the window. A tool that looks
+    /// back a limited time ([`Kind::looks_back_for_alerts`]) also lists those
+    /// that began before it and ended.
     Alerts(Vec<OpenAlert>),
     /// The hours of the window.
     Metrics(Vec<HourOfSeries>),

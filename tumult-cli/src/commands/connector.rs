@@ -102,7 +102,7 @@ fn describe(connector: &Connector) {
         Some(back) => format!("runs go to {}", back.url),
         None => "off".to_string(),
     };
-    crate::outln!("{} ({})", connector.name, connector.kind.title());
+    crate::outln!("{} ({})", connector.name, connector.title());
     crate::outln!("  address     {}", connector.url);
     crate::outln!("  environment {}", connector.environment);
     crate::outln!("  key file    {}", connector.key_file.display());

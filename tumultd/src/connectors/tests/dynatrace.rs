@@ -143,6 +143,60 @@ async fn an_answer_that_was_cut_ends_no_alert_and_a_whole_one_does() {
 }
 
 #[tokio::test]
+async fn a_server_in_the_place_of_dynatrace_is_shown_as_a_stand_in() {
+    let lab = lab(&stand_in(), READS_ALERTS);
+    let ours = lab.job.tools[0].connector.clone();
+    let mut real = ours.clone();
+    real.url = "https://abc12345.apps.dynatrace.com".parse().unwrap();
+
+    let shown = as_the_api_shows(&[ours, real]);
+
+    let ConnectorsFile::Taken(known) = shown else {
+        panic!("{shown:?}");
+    };
+    let kinds: Vec<_> = known.iter().map(|one| one.kind).collect();
+    assert_eq!(kinds, ["Dynatrace stand-in", "Dynatrace"]);
+}
+
+#[tokio::test]
+async fn a_problem_that_began_before_the_time_asked_for_ends_only_when_the_tool_says_so() {
+    let server = stand_in();
+    let at = |ns: i64| DateTime::from_timestamp_nanos(ns).to_rfc3339();
+    // Seven days old ten minutes after `NOW`.
+    let start = NOW - 7 * DAY_NS + 10 * MINUTE_NS;
+    let end = NOW + 40 * MINUTE_NS;
+    let open = json!([{"event.id": "p1", "event.name": "Slow", "event.start": at(start),
+        "event.status": "ACTIVE"}]);
+    let ended = json!([
+        {"event.id": "p1", "event.name": "Slow", "event.start": at(start),
+         "event.status": "CLOSED", "event.end": at(end)},
+        {"event.id": "never-seen", "event.name": "Old", "event.start": at(start),
+         "event.status": "CLOSED", "event.end": at(end)},
+    ]);
+    server.teach(
+        "DQL",
+        PROBLEMS,
+        [
+            StandIn::records(&open.to_string()),
+            StandIn::records("[]"),
+            StandIn::records(&ended.to_string()),
+        ],
+    );
+    let mut lab = lab(&server, READS_ALERTS);
+
+    lab.turn(0).await;
+    lab.turn(15 * MINUTE_NS).await;
+    let row = &lab.rows("alert_events")[0];
+    assert_eq!(row["resolved_at_ns"], Value::Null, "missing is not ended");
+
+    lab.turn(45 * MINUTE_NS).await;
+    let rows = lab.rows("alert_events");
+    assert_eq!(rows.len(), 1, "an old problem nobody saw open is no news");
+    assert_eq!(rows[0]["resolved_at_ns"], end);
+    assert_eq!(lab.feed("alerts").facts, 0, "none is open");
+}
+
+#[tokio::test]
 async fn a_finished_run_is_one_event_also_after_a_restart() {
     let server = stand_in();
     let back = format!("{READS_ALERTS}\nwrite_back = true");
@@ -180,8 +234,10 @@ async fn of_too_many_services_with_no_numbers_the_first_by_name_are_kept_and_the
     );
 }
 
-#[test]
-fn a_note_says_busiest_only_of_services_and_calls_that_have_a_rate() {
+#[tokio::test]
+async fn a_note_says_busiest_only_of_services_and_calls_that_have_a_rate() {
+    let lab = lab(&stand_in(), READS_ALERTS);
+    let connector = &lab.job.tools[0].connector;
     for (calls_per_s, words) in [(Some(2.0), "The 1 busiest"), (None, "The first 1 by name")] {
         let service = OutsideService {
             calls_per_s,
@@ -195,7 +251,7 @@ fn a_note_says_busiest_only_of_services_and_calls_that_have_a_rate() {
             OutsideFacts::Services(vec![service]),
             OutsideFacts::Calls(vec![call]),
         ] {
-            let note = note_of(Kind::Dynatrace, false, 3, &facts).unwrap();
+            let note = note_of(connector, false, 3, &facts).unwrap();
             assert!(note.contains(words), "{note}");
         }
     }

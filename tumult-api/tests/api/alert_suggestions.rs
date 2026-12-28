@@ -145,7 +145,8 @@ async fn found_in_signoz(p: &People, message: &Value) {
     assert_eq!((open.len(), left_out), (1, 0));
     let facts = OutsideFacts::Alerts {
         open,
-        complete: true,
+        ended: Vec::new(),
+        every_since_ns: Some(i64::MIN),
     };
     keep(&p.srv, feed("alerts"), Some(facts)).await;
 }

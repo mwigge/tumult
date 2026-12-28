@@ -256,7 +256,7 @@ Dynatrace Managed is not supported.
 | A service of the topology | A service on the Star Map. Its stable id is kept in `remote_id` |
 | Two services with one name | One name with no id, no series and no numbers: Tumult does not guess |
 | A call from a service to a service or a monitored database | An arrow on the Star Map. The topology has no numbers for it |
-| An open problem | An alert, on the service that Dynatrace names as the root cause, else on the one service it affects. With more than one, no service is named. It has no link to Dynatrace, as we do not know the address of the page |
+| An open problem of the last 7 days | An alert, on the service that Dynatrace names as the root cause, else on the one service it affects. With more than one, no service is named. It has no link to Dynatrace, as we do not know the address of the page |
 | Requests a second, and p99 of the response time | `requests_per_s` and `p99_ns` for each hour |
 
 ### A run in Dynatrace
@@ -307,15 +307,16 @@ product:
 |---|---|
 | The form of the answers and of the questions | The feed fails, and the page Alerts says so |
 | The names of the two metrics, and microseconds for the response time | No series, or a wrong p99 |
-| An open problem is in the answer for 7 days at least | An alert ends too early |
+| A problem is in the answer while it began or changed in the last 7 days | An alert ends too early, or stays open after its problem was closed |
 | The scope to send events. The pages of Dynatrace differ, and `openpipeline:events.davis:ingest` or the classic `events.ingest` is the best reading | The feed `runs` fails |
 | The address for events, `https://abc12345.live.dynatrace.com` | The feed `runs` fails |
 
 ### Try it with no account
 
 The demo has a small server of our own in the place of Dynatrace. It is off by
-default, its values are made up, and its name is `dynatrace-stand-in` on every
-page:
+default, and its values are made up. Its name is `dynatrace-stand-in` on every
+page. Tumult calls any server that is not at an address of Dynatrace a "Dynatrace
+stand-in", in the line of the connector and in `tumult connector`.
 
 ```bash
 COMPOSE_PROFILES=dynatrace-stand-in make demo
@@ -351,7 +352,11 @@ with 20,000 calls read every 5 minutes, made the lake 4 MB larger in a day.
   [topology](../guides/chaosgraph.md#declare-your-topology) declares, or that
   send spans to Tumult in the same environment.
 - **When does an alert end?** When the tool no longer lists it, at the time Tumult
-  asked. An alert that starts and ends between two questions is not seen. Send
+  asked. SigNoz and Grafana list every open alert. Dynatrace is asked for 7 days,
+  so an alert that began before that ends only when Dynatrace says that its
+  problem is closed. When Tumult could not read Dynatrace for 7 days after that,
+  it never hears of it, and the alert stays open.
+- **What is missed?** An alert that starts and ends between two questions is not seen. Send
   the [messages](../guides/receive-alerts.md) too when that matters: an alert of
   SigNoz or Grafana that comes both ways is one alert.
 

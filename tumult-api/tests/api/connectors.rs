@@ -236,7 +236,8 @@ async fn an_alert_that_a_connector_found_is_in_the_list_with_its_source() {
     assert_eq!((open.len(), left_out), (1, 0));
     let alerts = OutsideFacts::Alerts {
         open,
-        complete: true,
+        ended: Vec::new(),
+        every_since_ns: Some(i64::MIN),
     };
     keep(&srv, feed("alerts"), Some(alerts)).await;
 

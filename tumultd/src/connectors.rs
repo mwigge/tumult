@@ -99,7 +99,7 @@ pub(crate) struct ConnectorJob {
 pub(crate) fn as_the_api_shows(connectors: &[Connector]) -> ConnectorsFile {
     let known = connectors.iter().map(|connector| KnownConnector {
         name: connector.name.clone(),
-        kind: connector.kind.title(),
+        kind: connector.title(),
         environment: connector.environment.clone(),
         feeds: work_of(connector).iter().map(|work| work.name()).collect(),
     });
@@ -282,8 +282,7 @@ impl ConnectorJob {
                     _ => None,
                 };
                 let (facts, left_out) = self.for_the_lake(&tool.connector, answer, now);
-                let note =
-                    why_none.or_else(|| note_of(tool.connector.kind, partial, left_out, &facts));
+                let note = why_none.or_else(|| note_of(&tool.connector, partial, left_out, &facts));
                 let after = ConnectorFeed {
                     read_to_ns: Some(to),
                     last_try_ns: now,
@@ -347,16 +346,23 @@ impl ConnectorJob {
                 (OutsideFacts::Calls(calls.collect()), left_out)
             }
             Facts::Alerts(found) => {
-                // Only when every open alert is here has another one ended.
                 let complete = !answer.partial && found.len() <= MAX_ALERTS;
-                let (open, left_out) = tumult_api::found_alerts(
+                let look_back = connector.kind.looks_back_for_alerts();
+                let since = look_back.map_or(i64::MIN, |back| now - nanos(back));
+                let (told, left_out) = tumult_api::found_alerts(
                     found.into_iter().map(as_found).collect(),
                     source_of(connector.kind),
                     &connector.environment,
                     &self.labels,
                     now,
                 );
-                (OutsideFacts::Alerts { open, complete }, left_out)
+                let (ended, open) = told.into_iter().partition(|a| a.resolved_at_ns.is_some());
+                let facts = OutsideFacts::Alerts {
+                    open,
+                    ended,
+                    every_since_ns: complete.then_some(since),
+                };
+                (facts, left_out)
             }
             Facts::Metrics(hours) => {
                 let hours = hours.into_iter().map(hour_for_the_lake);
@@ -593,6 +599,7 @@ fn as_found(alert: OpenAlert) -> FoundAlert {
         labels: alert.labels,
         annotations: alert.annotations,
         starts_at: alert.starts_at,
+        ended_at: alert.ended_at,
         link: alert.link,
     }
 }
@@ -629,14 +636,20 @@ fn no_facts_of(feed: Feed) -> OutsideFacts {
         Feed::Metrics => OutsideFacts::Hours(Vec::new()),
         Feed::Alerts => OutsideFacts::Alerts {
             open: Vec::new(),
-            complete: false,
+            ended: Vec::new(),
+            every_since_ns: None,
         },
     }
 }
 
 /// What a person should know of an answer that was used.
-fn note_of(kind: Kind, partial: bool, left_out: usize, facts: &OutsideFacts) -> Option<String> {
-    let tool = kind.title();
+fn note_of(
+    connector: &Connector,
+    partial: bool,
+    left_out: usize,
+    facts: &OutsideFacts,
+) -> Option<String> {
+    let tool = connector.title();
     if left_out > 0 {
         return Some(match facts {
             OutsideFacts::Alerts { .. } => format!(
@@ -658,7 +671,7 @@ fn note_of(kind: Kind, partial: bool, left_out: usize, facts: &OutsideFacts) -> 
         });
     }
     partial.then(|| {
-        let why = kind.why_a_part();
+        let why = connector.kind.why_a_part();
         format!("{tool} warned that its answer is only a part. {why}")
     })
 }
