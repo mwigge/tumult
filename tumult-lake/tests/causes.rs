@@ -60,6 +60,7 @@ fn cause(symptom: &str, at_ns: i64) -> IncidentCause {
 
 #[test]
 fn a_confirmed_cause_is_kept_once_and_can_be_taken_back() {
+    use CauseChange::{Changed, NoIncident, Unchanged};
     let (_dir, store) = lake_with_an_incident();
     let first = cause("connections-full", 10);
 
@@ -72,7 +73,6 @@ fn a_confirmed_cause_is_kept_once_and_can_be_taken_back() {
         writer.confirm_cause(LEI, &cause("slow", 30)).unwrap(),
     ];
 
-    use CauseChange::{Changed, NoIncident, Unchanged};
     assert_eq!(changes, [Changed, Unchanged, Changed]);
     let kept = store.read_only().unwrap().incident_causes(LEI, "INC-1");
     assert_eq!(kept.unwrap(), [first, cause("slow", 30)]);
