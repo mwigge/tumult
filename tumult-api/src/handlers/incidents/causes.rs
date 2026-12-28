@@ -338,7 +338,7 @@ fn no_test(no: &NoTest) -> Value {
 
 fn missing(tests: &[ToMake], refused: &BTreeMap<String, NoTest>) -> Value {
     let refusal = |one: &ToMake| refused.get(&one.candidate.id);
-    let offered: Vec<Value> = tests
+    let offered = tests
         .iter()
         .filter(|one| refusal(one).is_none())
         .map(|one| {
@@ -350,8 +350,33 @@ fn missing(tests: &[ToMake], refused: &BTreeMap<String, NoTest>) -> Value {
             })
         })
         .collect();
-    match tests.iter().find_map(refusal) {
+    offered_or_why(offered, tests.iter().find_map(refusal))
+}
+
+/// The tests `offered`. When there is none, why the daemon refused them.
+fn offered_or_why(offered: Vec<Value>, refusal: Option<&NoTest>) -> Value {
+    match refusal {
         Some(no) if offered.is_empty() => no_test(no),
         _ => json!({ "state": "missing", "tests": offered }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_test_that_one_environment_refuses_is_offered_in_the_other() {
+        let no = NoTest {
+            why_not: "why".into(),
+            what_to_do: "do".into(),
+        };
+        let state = |offered: &[&str], refusal| {
+            let offered = offered.iter().map(|one| json!(one)).collect();
+            offered_or_why(offered, refusal)["state"].clone()
+        };
+        assert_eq!(state(&["staging"], Some(&no)), "missing");
+        assert_eq!(state(&["staging"], None), "missing");
+        assert_eq!(state(&[], Some(&no)), "no_test");
     }
 }

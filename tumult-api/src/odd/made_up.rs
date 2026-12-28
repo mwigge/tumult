@@ -140,6 +140,11 @@ mod tests {
         let usual = 120.0 * of(day_before, 0.04);
         is_near(at(Story::SlowYesterday, day_before), usual);
         is_near(at(Story::ReachesItsLimit, slow), 470.0 * of(slow, 0.01));
+        // At two in the morning each has 0.7 of that.
+        let night = TOP_OF_A_DAY - 12;
+        is_near(at(Story::AsUsual, night), 31.5 * of(night, 0.04));
+        is_near(at(Story::SlowYesterday, night), 84.0 * of(night, 0.04));
+        is_near(at(Story::ReachesItsLimit, night), 329.0 * of(night, 0.01));
         let before = 462.0 * of(day_before, 0.01);
         is_near(at(Story::ReachesItsLimit, day_before), before);
     }
