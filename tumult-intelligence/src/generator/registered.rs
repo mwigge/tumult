@@ -14,10 +14,12 @@ use tumult_lake::{
 use tumult_plugin::discovery::DiscoveryReport;
 
 use super::alerts::{AlertSuggestions, PutAway};
+use super::causes::TestOfCause;
 use super::draft::names_this_machine;
 use super::fit::{script_sources, ArgumentSource, FitTable, Property};
 use super::generate::{
-    draft_of, from_alerts, generate, Candidate, Generated, NotDrafted, MAX_LIMIT,
+    draft_of, from_alerts, from_causes, generate, Candidate, Confirmed, Generated, NotDrafted,
+    MAX_LIMIT,
 };
 use super::knowledge::Knowledge;
 use super::ownership::{
@@ -438,6 +440,29 @@ impl Lake {
             &self.table,
             &self.knowledge,
             &self.plugins,
+        )
+    }
+
+    /// The test of each symptom of `confirmed`, a cause of an incident that was
+    /// over at `since_ns`, on each of `services`. A name that is no row of the
+    /// table is left out.
+    #[must_use]
+    pub fn tests_for(
+        &self,
+        confirmed: &[String],
+        services: &[String],
+        since_ns: i64,
+    ) -> Vec<TestOfCause> {
+        from_causes(
+            &self.registered.targets,
+            &self.table,
+            &self.knowledge,
+            &self.plugins,
+            &Confirmed {
+                symptoms: confirmed,
+                services,
+                since_ns,
+            },
         )
     }
 

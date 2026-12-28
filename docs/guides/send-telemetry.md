@@ -29,4 +29,5 @@ flowchart TD
 | Run Tempo, Mimir, Loki and Grafana on a laptop | [Grafana stack](grafana-stack.md) |
 | Copy spans the lake holds into SigNoz | [SigNoz bulk import](signoz-bulk-import.md) |
 | Take the alerts of Alertmanager or Grafana | [Receive alerts](receive-alerts.md) |
+| See which service behaves in an odd way | [See odd behaviour early](odd-behaviour.md) |
 | Look up a span, attribute, metric or ingest limit | [Telemetry reference](telemetry-reference.md) |

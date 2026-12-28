@@ -10,8 +10,8 @@ use tumult_core::types::{
     Activity, ActivityType, Experiment, ExperimentStatus, ExperimentTarget, Hypothesis, Provider,
 };
 use tumult_intelligence::generator::{
-    AlertSuggestion, Candidate, FitTable, FromAlerts, Lake, TargetClass, ALERTED_WITHOUT_TEST,
-    FINDING_WITHOUT_RETEST, NEVER_TESTED,
+    AlertSuggestion, Candidate, FitTable, FromAlerts, Lake, TargetClass, TestState,
+    ALERTED_WITHOUT_TEST, FINDING_WITHOUT_RETEST, NEVER_TESTED,
 };
 use tumult_lake::{AlertNotice, AlertSource, AnalyticsStore, RegisteredDefinition, SpanRow, Store};
 
@@ -232,6 +232,18 @@ impl Made {
         Lake::read(&self.path, &[]).unwrap()
     }
 
+    /// The test of each cause of `symptoms` on shop, for an incident that was
+    /// over at `T0`.
+    fn tests_of(&self, symptoms: &[String]) -> Vec<TestState> {
+        let tests = self.lake().tests_for(symptoms, &["shop".into()], T0);
+        assert_eq!(tests.len(), symptoms.len(), "{tests:#?}");
+        tests.into_iter().map(|test| test.state).collect()
+    }
+
+    fn test_of(&self, symptom: &str) -> TestState {
+        self.tests_of(&[symptom.to_string()]).remove(0)
+    }
+
     /// The suggestions of the lake from its alerts.
     fn suggestions(&self) -> Vec<AlertSuggestion> {
         self.lake().from_alerts().all
@@ -247,7 +259,7 @@ impl Made {
 
 fn candidate_of(suggestion: &AlertSuggestion) -> &Candidate {
     match &suggestion.came_of_it {
-        FromAlerts::Suggested { candidate, .. } => candidate,
+        FromAlerts::Suggested(candidate) => candidate,
         other => panic!("no test: {other:?}"),
     }
 }
@@ -279,10 +291,10 @@ fn every_row_of_the_table_leads_from_an_alert_to_a_draft() {
             let suggestion = made.suggestion();
 
             assert_eq!(suggestion.symptom, symptom.id, "{row}");
-            let FromAlerts::Suggested { candidate, does } = &suggestion.came_of_it else {
+            let FromAlerts::Suggested(candidate) = &suggestion.came_of_it else {
                 panic!("{row}: {suggestion:#?}");
             };
-            assert_eq!((&candidate.function, does), (&test.function, &test.does));
+            assert_eq!(candidate.function, test.function);
             let of_alerts = candidate
                 .why
                 .iter()
@@ -728,7 +740,7 @@ fn a_run_that_passed_since_answers_the_alert_until_it_fires_again() {
     made.alerted(&[alert("ShopDown", 2_001)], 2_001);
     let suggested = made.lake().from_alerts().all;
     assert!(
-        matches!(suggested[0].came_of_it, FromAlerts::Suggested { .. }),
+        matches!(suggested[0].came_of_it, FromAlerts::Suggested(_)),
         "{suggested:#?}"
     );
 }
@@ -914,4 +926,127 @@ fn the_names_of_real_alerts_lead_to_the_row_that_a_person_would_pick() {
     assert_eq!(wrong, Vec::<String>::new());
     assert!(all > 100, "{all}");
     assert!(with_a_row * 2 > all, "{with_a_row} of {all}");
+}
+
+/// The one test to make of `state`.
+fn to_make(state: TestState) -> Candidate {
+    match state {
+        TestState::Missing(mut tests) if tests.len() == 1 => tests.remove(0),
+        other => panic!("not one test to make: {other:#?}"),
+    }
+}
+
+/// A person reads the same on the page Alerts and on the page of an incident,
+/// for each symptom on each kind of service: the same draft, or the same
+/// reason why there is none.
+#[test]
+fn a_cause_of_an_incident_leads_to_the_same_test_or_reason_as_an_alert_of_it() {
+    let table = FitTable::bundled().unwrap();
+    let classes = [
+        TargetClass::Container,
+        TargetClass::Redis,
+        TargetClass::Postgres,
+        TargetClass::Mysql,
+        TargetClass::K8sWorkload,
+        TargetClass::HttpService,
+    ];
+    let ids: Vec<String> = table.symptoms.iter().map(|row| row.id.clone()).collect();
+    let (mut drafts, mut reasons) = (0, 0);
+    for class in classes {
+        for has_traffic in [false, true] {
+            let made = Made::new(&[shop(class, "staging")]);
+            if has_traffic {
+                made.served();
+            }
+            let causes = made.tests_of(&ids);
+            let named = (0..).zip(&table.symptoms);
+            let came: Vec<AlertNotice> = named
+                .map(|(at, symptom)| alert(&format!("Shop {}", symptom.words[0]), at))
+                .collect();
+            made.alerted(&came, 60);
+            let alerts = made.suggestions();
+            assert_eq!(alerts.len(), causes.len());
+            for (symptom, cause) in table.symptoms.iter().zip(causes) {
+                let row = format!("{} on {}, {has_traffic}", symptom.id, class.as_str());
+                let of_it = alerts.iter().find(|one| one.symptom == symptom.id).unwrap();
+                match &of_it.came_of_it {
+                    FromAlerts::Suggested(candidate) => {
+                        let test = to_make(cause);
+                        let same = |one: &Candidate| {
+                            (one.id.clone(), one.draft.clone(), one.summary.clone())
+                        };
+                        assert_eq!(same(&test), same(candidate), "{row}");
+                        drafts += 1;
+                    }
+                    FromAlerts::NoTest(why) => {
+                        assert_eq!(cause, TestState::NoTest(why.clone()), "{row}");
+                        reasons += 1;
+                    }
+                    FromAlerts::PutAway => panic!("{row}: nobody put it away"),
+                }
+            }
+        }
+    }
+    assert!(drafts > 12 && reasons > 12, "{drafts} and {reasons}");
+}
+
+#[test]
+fn the_test_of_a_cause_gives_its_draft_by_its_id_with_no_alert_in_the_lake() {
+    let made = Made::new(&[shop(TargetClass::Container, "staging")]);
+
+    let test = to_make(made.test_of("down"));
+
+    assert_eq!(test.function, KILL);
+    let draft = made.lake().draft(&test.id, &BTreeMap::new());
+    assert_eq!(draft.unwrap().draft, test.draft);
+}
+
+#[test]
+fn a_service_in_two_environments_gets_one_test_for_each() {
+    let mut other = shop(TargetClass::Container, "staging");
+    other.title = "another drill".into();
+    let made = Made::new(&[
+        shop(TargetClass::Container, "staging"),
+        other,
+        shop(TargetClass::Container, "prod"),
+        shop(TargetClass::Redis, "dev"),
+    ]);
+
+    let TestState::Missing(tests) = made.test_of("down") else {
+        panic!("no test");
+    };
+
+    let places: Vec<&str> = tests
+        .iter()
+        .map(|test| test.environment.value.as_str())
+        .collect();
+    assert_eq!(places, ["prod", "staging"]);
+}
+
+#[test]
+fn a_service_that_no_experiment_names_reads_the_same_as_for_an_alert() {
+    let made = Made::new(&[]);
+    let cause = made.test_of("down");
+    made.alerted(&[alert("ShopDown", 0)], 0);
+    let FromAlerts::NoTest(why) = made.suggestion().came_of_it else {
+        panic!("a test for an unknown service");
+    };
+    assert_eq!(cause, TestState::NoTest(why));
+}
+
+/// The rules offer no fault that passed a short time ago, so the page links to
+/// its experiment.
+#[test]
+fn a_test_that_passed_before_the_incident_is_there_to_run_again() {
+    let made = Made::new(&[shop(TargetClass::Container, "staging")]);
+    made.ran(KILL, ExperimentStatus::Completed, -1_000);
+    assert_eq!(made.test_of("down"), TestState::RunAgain);
+
+    // One that failed since is a finding, and gives its draft again.
+    made.ran(KILL, ExperimentStatus::Deviated, 1_000);
+    assert_eq!(to_make(made.test_of("down")).function, KILL);
+
+    made.ran(KILL, ExperimentStatus::Completed, 2_000);
+    let at_ns = T0 + 2_000 * SECOND_NS;
+    assert_eq!(made.test_of("down"), TestState::Tested { at_ns });
 }

@@ -18,6 +18,7 @@ import type {
     CreateUserResponse,
     CandidateDetail,
     CatalogResponse,
+    CausesRead,
     ConnectorList,
     CreateWebhookResponse,
     Dimensions,
@@ -49,6 +50,7 @@ import type {
     MetricCatalogEntry,
     MetricDefInfo,
     MetricQueryResult,
+    OddBehaviour,
     Overview,
     PlannedRun,
     ConformanceReport,
@@ -56,6 +58,7 @@ import type {
     DoraReport,
     DrQuery,
     DrView,
+    IncidentCauses,
     IncidentDetail,
     IncidentLinkAdded,
     IncidentLinkKind,
@@ -349,6 +352,42 @@ export const api = {
         return (await resp.json()) as { removed: boolean };
     },
 
+    /** The causes a person confirmed, and the test of each. */
+    incidentCauses: (lei: string, reference: string) =>
+        get<IncidentCauses>(
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/causes`,
+        ),
+
+    /** The symptoms a text may speak of. Nothing is stored (Operator). */
+    readCauses: (lei: string, reference: string, text: string) =>
+        send<CausesRead>(
+            'POST',
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/causes/read`,
+            { text },
+        ),
+
+    /** Confirm a symptom, with the words and the digest of a read or by hand (Operator). */
+    confirmCause: (
+        lei: string,
+        reference: string,
+        cause: { symptom: string; words?: string[]; text_sha256?: string },
+    ) =>
+        send<{ confirmed: boolean }>(
+            'POST',
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/causes`,
+            cause,
+        ),
+
+    /** Take a confirmed symptom back (Operator). */
+    withdrawCause: async (lei: string, reference: string, symptom: string) => {
+        const query = new URLSearchParams({ symptom });
+        const resp = await raw(
+            'DELETE',
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/causes?${query}`,
+        );
+        return (await resp.json()) as { withdrawn: boolean };
+    },
+
     // --- Alerts: what other tools sent, and what Tumult reads there ----------
 
     /** The alerts of other tools. An empty filter is left out. */
@@ -368,6 +407,9 @@ export const api = {
             reason,
             ...(actor ? { actor } : {}),
         }),
+
+    /** The services that behave in an odd way or are on their way to a limit. */
+    oddBehaviour: () => get<OddBehaviour>('/api/odd-behaviour'),
 
     // --- The DR view: due register and DR tests -----------------------------
 

@@ -43,6 +43,7 @@ import {
     list as incidentList,
 } from './incidents-data';
 import { manualApi } from './manual-data';
+import { CAUSES, ODD } from './odd-data';
 import { experiment as evidenceRun, FULL } from './run-evidence-data';
 import { ordersDetail, ordersTests, proposals, sloList } from './slo-data';
 import { demoStar } from './starmap-demo';
@@ -730,7 +731,7 @@ export const PAGES: SnapshotPage[] = [
         name: 'performance',
         path: '/performance?target=checkout&env=demo',
         heading: 'Performance',
-        api: charts('/api/perf', '/api/perf/checkout'),
+        api: { ...charts('/api/perf', '/api/perf/checkout'), '/api/odd-behaviour': ODD },
     },
     { name: 'scores', path: '/scores', heading: 'Scores', api: charts('/api/scores/tree') },
     {
@@ -790,7 +791,10 @@ export const PAGES: SnapshotPage[] = [
         name: 'incident',
         path: `/incidents/${INCIDENT_LEI}/${INCIDENT}`,
         heading: INCIDENT,
-        api: { [`/api/incidents/${INCIDENT_LEI}/${INCIDENT}`]: incidentDetail('full') },
+        api: {
+            [`/api/incidents/${INCIDENT_LEI}/${INCIDENT}`]: incidentDetail('full'),
+            [`/api/incidents/${INCIDENT_LEI}/${INCIDENT}/causes`]: CAUSES,
+        },
     },
     {
         name: 'experiments',

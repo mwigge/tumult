@@ -64,6 +64,8 @@ pub mod caller_sql;
 #[cfg(feature = "duckdb")]
 pub mod calls;
 #[cfg(feature = "duckdb")]
+mod causes;
+#[cfg(feature = "duckdb")]
 mod changes;
 #[cfg(feature = "duckdb")]
 mod dr;
@@ -155,6 +157,8 @@ pub use approvals::{
 pub use auth::{SessionRow, TokenRow, UserRow, TOKEN_FOR_ALERTS, TOKEN_FOR_API, TOKEN_FOR_MCP};
 pub use backend::{AnalyticsBackend, StoreStats};
 #[cfg(feature = "duckdb")]
+pub use causes::{CauseChange, IncidentCause};
+#[cfg(feature = "duckdb")]
 pub use changes::{ChangeFilter, ChangeSource, ServiceChange};
 #[cfg(feature = "duckdb")]
 pub use dr::{DrScope, DrTestFilter, DrTestPosition, DEFAULT_DR_EXERCISE_TYPES};
@@ -207,8 +211,8 @@ pub use manual::{
 pub use migrate::MigrationError;
 #[cfg(feature = "duckdb")]
 pub use outside::{
-    ConnectorFeed, OutsideCall, OutsideFacts, OutsideHour, OutsideRead, OutsideService, RunToSend,
-    ServerKind, OUTSIDE_CALLS, OUTSIDE_HOURS_A_DAY, OUTSIDE_SERVICES,
+    ConnectorFeed, OutsideCall, OutsideFacts, OutsideHour, OutsideRead, OutsideService, RunTime,
+    RunToSend, SeriesHour, ServerKind, OUTSIDE_CALLS, OUTSIDE_HOURS_A_DAY, OUTSIDE_SERVICES,
 };
 #[cfg(feature = "duckdb")]
 pub use perf::PerfVerdictRow;

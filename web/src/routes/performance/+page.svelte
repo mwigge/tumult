@@ -41,6 +41,7 @@
     } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import EChart from '#lib/components/EChart.svelte';
+    import OddBehaviour from '#lib/components/OddBehaviour.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
@@ -238,6 +239,8 @@
     {/if}
     <span class="sub" role="status" aria-live="polite">{loading ? 'Loading…' : ''}</span>
 </PageHeader>
+
+<OddBehaviour />
 
 <div class="controls">
     {#if targetOptions.length > 0}

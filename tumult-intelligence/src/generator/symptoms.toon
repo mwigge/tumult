@@ -5,7 +5,6 @@ symptoms[19]:
     tests[1]:
       - class: container
         function: "tumult-containers::kill-container"
-        does: "stops the container at once, and starts it again"
     no_test: "Tumult can take down a container that it knows by name. For this kind of system it has no such fault with a sure way back"
     what_to_do: "Name the container of the service in a step of its experiment, or write the test yourself"
   - id: hangs
@@ -14,10 +13,8 @@ symptoms[19]:
     tests[2]:
       - class: redis
         function: "tumult-db-redis::block-clients"
-        does: "makes every client of the cache wait for some seconds"
       - class: container
         function: "tumult-containers::pause-container"
-        does: "freezes the container for some seconds, and wakes it up again"
     no_test: "Tumult can freeze a container that it knows by name. For this kind of system it has no such fault with a sure way back"
     what_to_do: "Name the container of the service in a step of its experiment, or write the test yourself"
   - id: connections-full
@@ -26,7 +23,6 @@ symptoms[19]:
     tests[1]:
       - class: postgres
         function: "tumult-db-postgres::exhaust-connections"
-        does: "opens many connections to the database, holds them for some seconds and closes them"
     no_test: "Tumult can fill up the connections of PostgreSQL only"
     what_to_do: "For another database, write a load test of the service that uses it"
   - id: connections-lost
@@ -35,10 +31,8 @@ symptoms[19]:
     tests[2]:
       - class: postgres
         function: "tumult-db-postgres::kill-connections"
-        does: "ends the open connections of the database once"
       - class: mysql
         function: "tumult-db-mysql::kill-connections"
-        does: "ends the open connections of the database once"
     no_test: "Tumult can end the connections of PostgreSQL and MySQL only"
     what_to_do: "Write the test yourself. The page Author shows what fits the service"
   - id: slow-queries
@@ -47,7 +41,6 @@ symptoms[19]:
     tests[1]:
       - class: postgres
         function: "tumult-db-postgres::inject-latency"
-        does: "runs one slow query in the database"
     no_test: "Tumult can run a slow query in PostgreSQL only"
     what_to_do: "Write the test yourself. The page Author shows what fits the service"
   - id: locks
@@ -56,10 +49,8 @@ symptoms[19]:
     tests[2]:
       - class: postgres
         function: "tumult-db-postgres::lock-table"
-        does: "locks one table for some seconds, so that every query of it waits"
       - class: mysql
         function: "tumult-db-mysql::lock-table"
-        does: "locks one table for some seconds, so that every query of it waits"
     no_test: "Tumult can lock a table of PostgreSQL and MySQL only"
     what_to_do: "Write the test yourself. The page Author shows what fits the service"
   - id: traffic
@@ -68,7 +59,6 @@ symptoms[19]:
     tests[1]:
       - class: http-service
         function: "load::oha"
-        does: "sends the traffic of the busiest minute again"
     no_test: "Tumult can send traffic to a service that answers HTTP, and this one is not known as one"
     what_to_do: "Register an experiment with the technology http and a check of its address"
   - id: slow
@@ -77,10 +67,8 @@ symptoms[19]:
     tests[2]:
       - class: postgres
         function: "tumult-db-postgres::inject-latency"
-        does: "runs one slow query in the database"
       - class: k8s-workload
         function: "tumult-kubernetes::pod_network_latency"
-        does: "makes the network of one pod slow for some seconds"
     no_test: "The tools that slow a container down leave it slow when a run is broken off, so Tumult does not suggest them"
     what_to_do: "Write the test yourself. The page Author shows what fits the service"
   - id: cpu
@@ -89,7 +77,6 @@ symptoms[19]:
     tests[1]:
       - class: k8s-workload
         function: "tumult-kubernetes::pod_stress"
-        does: "keeps the CPU of one pod busy for some seconds"
     no_test: "The tools that take CPU from a container leave their limit or their load in place when a run is broken off, so Tumult does not suggest them"
     what_to_do: "Write the test yourself. The page Author shows what fits the service"
   - id: memory

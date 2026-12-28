@@ -179,6 +179,8 @@
 //!   the run each was noticed in. See `handlers::alerts`.
 //! * `GET /api/connectors` (Viewer): how far each connector is with the tool
 //!   it reads, such as `SigNoz`. See `handlers::connectors`.
+//! * `GET /api/odd-behaviour?environment=` (Viewer): the services that are
+//!   not as usual or on their way to a limit. See `odd`.
 //! * `GET /api/dora?lei=&profile=&by=entity|org&env=` — DORA coverage per
 //!   article and function of one legal entity, each number with its
 //!   unknown share, the expectation table (expected against actual
@@ -317,6 +319,7 @@ pub mod manual;
 pub mod manual_files;
 pub mod manual_plans;
 pub mod mcp_reads;
+mod odd;
 pub mod registry;
 mod release;
 pub mod runs;
@@ -349,6 +352,7 @@ use handlers::reports::{
 pub use handlers::starmap::RUNNER_SERVICES;
 use handlers::topology::topology;
 use handlers::traces::{trace_detail, trace_durations, traces};
+pub use odd::made_up::{made_up_hours, MADE_UP_SOURCE};
 
 /// Shared handler state: where the store, metric definitions and rendered
 /// reports live, plus the LLM client for `/api/ask`, the org tree for
@@ -892,6 +896,7 @@ fn routes() -> Router<ApiState> {
         )
         .route("/api/alerts", get(handlers::alerts::list))
         .route("/api/connectors", get(handlers::connectors::list))
+        .route("/api/odd-behaviour", get(odd::behaviour))
         .route(
             "/api/alerts/alertmanager",
             post(handlers::alerts::receive)
@@ -950,6 +955,18 @@ fn routes() -> Router<ApiState> {
         .route(
             "/api/incidents/{lei}/{reference}/links",
             post(handlers::incidents::add_link).delete(handlers::incidents::remove_link),
+        )
+        .route(
+            "/api/incidents/{lei}/{reference}/causes",
+            get(handlers::incidents::causes::list)
+                .post(handlers::incidents::causes::confirm)
+                .delete(handlers::incidents::causes::withdraw),
+        )
+        .route(
+            "/api/incidents/{lei}/{reference}/causes/read",
+            post(handlers::incidents::causes::read).layer(DefaultBodyLimit::max(
+                handlers::incidents::causes::READ_MAX_BYTES,
+            )),
         )
         .route("/api/perf/{target}", get(handlers::perf::perf))
         .route("/api/perf/{target}/version", get(handlers::perf::version))

@@ -187,9 +187,9 @@ impl From<RecommendFormat> for tumult_intelligence::OutputFormat {
 
 #[derive(clap::ValueEnum, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum BaselineMode {
-    /// Run hypothesis checks and faults with declared tolerances (default)
+    /// Run the experiment; with a `baseline:` block, measure what is normal first (default)
     Full,
-    /// Run with static tolerances (statistical baseline capture is not integrated)
+    /// Run the experiment and measure no baseline
     Skip,
     /// Measure steady-state probes once; exclude controls, faults, load and rollback
     Only,

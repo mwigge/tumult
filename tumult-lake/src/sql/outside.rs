@@ -359,6 +359,55 @@ ORDER BY min(known.place) ASC, known.service ASC
 LIMIT $3
 ";
 
+/// The hours from `$2` up to `$3` in the environments of the JSON list `$1`,
+/// and in every one when the list is empty, by series and hour.
+pub(crate) const SERIES_HOURS: &str = "
+SELECT
+    environment,
+    service,
+    source,
+    series,
+    hour_ns,
+    mean
+FROM outside_series_hourly
+WHERE
+    hour_ns >= $2
+    AND hour_ns < $3
+    AND (
+        $1 = '[]'
+        OR list_contains(from_json($1, '[\"VARCHAR\"]'), environment)
+    )
+ORDER BY environment ASC, service ASC, source ASC, series ASC, hour_ns ASC
+";
+
+/// The runs that touch the time from `$2` up to `$3` in the environments of
+/// the JSON list `$1`, and in every named one when the list is empty, the one
+/// that started first first. A run longer than a week is not found, and one
+/// that is made up is left out.
+pub(crate) const RUN_TIMES: &str = "
+SELECT
+    experiment_id AS run_id,
+    any_value(experiment_name) AS title,
+    any_value(target_system) AS target,
+    any_value(target_environment) AS environment,
+    min(ts_ns) AS started_ns,
+    max(ts_ns + duration_ns) AS ended_ns
+FROM run_roots
+WHERE
+    experiment_id IS NOT NULL
+    AND target_environment IS NOT NULL
+    AND ts_ns >= $2 - 604800000000000
+    AND ts_ns < $3
+    AND ts_ns + duration_ns > $2
+    AND coalesce(resource_attrs['tumult.synthetic'], '') <> 'true'
+    AND (
+        $1 = '[]'
+        OR list_contains(from_json($1, '[\"VARCHAR\"]'), target_environment)
+    )
+GROUP BY experiment_id
+ORDER BY started_ns ASC, run_id ASC
+";
+
 /// The runs of the environment `$1` that ended since `$2` and that the
 /// connector `$3` has not told its tool of, the one that ended first first,
 /// at most `$4`. A run longer than a week is not found.
@@ -416,6 +465,8 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         INSERT_FEED,
         INSERT_SENT_RUN,
         KNOWN_SERVICES,
+        SERIES_HOURS,
+        RUN_TIMES,
         runs_to_send(),
     ]
 }

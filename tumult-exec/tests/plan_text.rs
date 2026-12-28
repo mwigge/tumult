@@ -102,7 +102,7 @@ Phase 0 \u{2014} Estimate:
   Expected outcome: Recovered
   Expected recovery: 20s
 
-Baseline (declared, a run does not use it):
+Phase 1 — Baseline, measured before the fault:
   Duration: 60s
   Interval: 5s
   Method: Percentile

@@ -10,14 +10,16 @@ use tumult_ingest::approvals::{classify, introspect, TierInput};
 use tumult_plugin::discovery::DiscoveryReport;
 
 use super::alerts::{
-    no_test, not_known, seen_in, tested_since, AlertSuggestion, AlertSuggestions, FromAlerts, Seen,
+    no_test, not_known, seen_in, tested_at_ns, tested_since, AlertSuggestion, AlertSuggestions,
+    FromAlerts, Seen, Symptom,
 };
+use super::causes::{TestOfCause, TestState};
 use super::draft::{draft, Draft, SetArgument, Step};
 use super::fit::{FitEntry, FitTable, MaySet, Property, TargetClass};
 use super::knowledge::{Knowledge, Peak};
 use super::load;
 use super::rules::{
-    alerted_without_test, busiest_minute, fire, peak_without_load_test, Facts, Fired,
+    alerted_without_test, busiest_minute, fire, last_load_on, peak_without_load_test, Facts, Fired,
 };
 use super::summary::Summary;
 use super::target::{Known, Target};
@@ -331,34 +333,174 @@ fn came_of_it(
         ranked_of(target, read, &mut ranked, &mut left_out);
     }
     let not_offered = left_out.not_offered.into_iter();
-    let mut refused: BTreeSet<String> = not_offered.map(|not| not.reason).collect();
-    for test in &seen.symptom.tests {
-        for one in &ranked {
+    let refused = not_offered.map(|not| not.reason).collect();
+    match first_test(seen.symptom, &ranked, refused, read.table, plugins) {
+        Ok(candidate) => FromAlerts::Suggested(Box::new(candidate)),
+        Err(refused) => FromAlerts::NoTest(no_test(seen.symptom, &refused)),
+    }
+}
+
+/// The first test of `symptom` that is in `ranked` and gives a draft. Else
+/// `refused` with why the others give none.
+fn first_test(
+    symptom: &Symptom,
+    ranked: &[Ranked<'_>],
+    mut refused: BTreeSet<String>,
+    table: &FitTable,
+    plugins: &DiscoveryReport,
+) -> Result<Candidate, BTreeSet<String>> {
+    for test in &symptom.tests {
+        for one in ranked {
             if one.acts.function() != test.function {
                 continue;
             }
             let why = one.why.clone();
-            match candidate(
-                one.target,
-                one.acts,
-                read.table,
-                plugins,
-                why,
-                &BTreeMap::new(),
-            ) {
-                Ok(candidate) => {
-                    return FromAlerts::Suggested {
-                        candidate: Box::new(candidate),
-                        does: test.does.clone(),
-                    }
-                }
+            match candidate(one.target, one.acts, table, plugins, why, &BTreeMap::new()) {
+                Ok(candidate) => return Ok(candidate),
                 Err(reason) => {
                     refused.insert(reason);
                 }
             }
         }
     }
-    FromAlerts::NoTest(no_test(seen, &refused))
+    Err(refused)
+}
+
+/// The causes of one incident: the symptoms that a person confirmed, the
+/// services it was about, and when it was over.
+pub(super) struct Confirmed<'a> {
+    pub(super) symptoms: &'a [String],
+    pub(super) services: &'a [String],
+    pub(super) since_ns: i64,
+}
+
+/// The test of each symptom of `confirmed` on each of its services. The
+/// drafts are those of [`generate`], with the same ids, and the reasons why
+/// there is none are those of [`from_alerts`].
+pub(super) fn from_causes(
+    targets: &[Target],
+    table: &FitTable,
+    knowledge: &Knowledge,
+    plugins: &DiscoveryReport,
+    confirmed: &Confirmed<'_>,
+) -> Vec<TestOfCause> {
+    let targets = in_order(targets);
+    let knowledge = knowledge.clone().sorted();
+    let seen = seen_in(table, &knowledge);
+    let read = Read {
+        table,
+        knowledge: &knowledge,
+        seen: &seen,
+    };
+    let of_name = |id: &String| table.symptoms.iter().find(|symptom| symptom.id == *id);
+    let symptoms = confirmed.symptoms.iter().filter_map(of_name);
+    symptoms
+        .flat_map(|symptom| confirmed.services.iter().map(move |on| (symptom, on)))
+        .map(|(symptom, service)| {
+            let label = crate::sanitise::lake_value(service);
+            let its_own: Vec<&Target> = targets.iter().filter(|t| t.label == label).collect();
+            let tested = tested_at_ns(&knowledge, symptom, &label, None);
+            let state = match tested.filter(|at| *at > confirmed.since_ns) {
+                Some(at_ns) => TestState::Tested { at_ns },
+                None => test_of_cause(symptom, &its_own, &read, plugins),
+            };
+            TestOfCause {
+                service: service.clone(),
+                symptom: symptom.id.clone(),
+                says: symptom.says.clone(),
+                state,
+            }
+        })
+        .collect()
+}
+
+/// What to do about `symptom` on `targets`, which are one service, when no
+/// run answered it: one test for each environment that gives a draft.
+fn test_of_cause(
+    symptom: &Symptom,
+    targets: &[&Target],
+    read: &Read<'_>,
+    plugins: &DiscoveryReport,
+) -> TestState {
+    if targets.is_empty() {
+        return TestState::NoTest(not_known());
+    }
+    let mut by_environment: BTreeMap<Option<&str>, Vec<&Target>> = BTreeMap::new();
+    for target in targets {
+        let environment = target.environment.as_deref();
+        by_environment.entry(environment).or_default().push(target);
+    }
+    let mut to_make = Vec::new();
+    let mut refused = BTreeSet::new();
+    for its_own in by_environment.values() {
+        let mut ranked = Vec::new();
+        let mut reasons = BTreeSet::new();
+        for target in its_own {
+            let mut left_out = Generated::default();
+            ranked_of(target, read, &mut ranked, &mut left_out);
+            reasons.extend(reasons_for(symptom, target, read.knowledge, left_out));
+        }
+        match first_test(symptom, &ranked, reasons, read.table, plugins) {
+            Ok(test) => to_make.push(test),
+            Err(why) => refused.extend(why),
+        }
+    }
+    if !to_make.is_empty() {
+        return TestState::Missing(to_make);
+    }
+    if targets
+        .iter()
+        .any(|on| ran_before(symptom, on, read.knowledge))
+    {
+        return TestState::RunAgain;
+    }
+    TestState::NoTest(no_test(symptom, &refused))
+}
+
+/// Of the reasons `left_out` of `target`, those that are about `symptom`. A
+/// load with no traffic to repeat has one only when an alert asks for it, so
+/// this adds it.
+fn reasons_for(
+    symptom: &Symptom,
+    target: &Target,
+    knowledge: &Knowledge,
+    left_out: Generated,
+) -> BTreeSet<String> {
+    let of_no_fault = left_out.not_offered.into_iter();
+    let mut reasons: BTreeSet<String> = of_no_fault
+        .filter(|not| not.function.is_empty())
+        .map(|not| not.reason)
+        .collect();
+    let environment = target.environment.as_deref();
+    let asks_for_a_load = symptom.tests.iter().any(|test| test.function == load::LOAD);
+    if asks_for_a_load
+        && target.classes().contains(&TargetClass::HttpService)
+        && busiest_minute(knowledge, &target.label, environment).is_none()
+    {
+        reasons.insert(no_traffic(target));
+    }
+    reasons
+}
+
+/// Whether a run did a test of `symptom` on `target` and came to a verdict.
+fn ran_before(symptom: &Symptom, target: &Target, knowledge: &Knowledge) -> bool {
+    let environment = target.environment.as_deref();
+    symptom.tests.iter().any(|test| {
+        if test.function == load::LOAD {
+            return last_load_on(knowledge, &target.label, environment).is_some();
+        }
+        let facts = Facts::of(knowledge, &target.label, environment, &test.function);
+        !facts.runs.is_empty()
+    })
+}
+
+/// Why no load is offered on `target`.
+fn no_traffic(target: &Target) -> String {
+    format!(
+        "the telemetry shows no minute of {} with 60 requests or more, so there is no traffic to \
+         repeat",
+        target.label
+    )
 }
 
 /// `targets`, cleaned, sorted and each once.
@@ -436,15 +578,10 @@ fn ranked_of<'a>(
     let mut why = by_alerts(load::LOAD);
     let Some(peak) = busiest_minute(read.knowledge, &target.label, environment) else {
         if !why.is_empty() {
-            let reason = format!(
-                "the telemetry shows no minute of {} with 60 requests or more, so there is no \
-                 traffic to repeat",
-                target.label
-            );
             let load = load::LOAD.to_string();
             generated
                 .not_offered
-                .push(not_offered(target, load, &reason));
+                .push(not_offered(target, load, &no_traffic(target)));
         }
         return;
     };

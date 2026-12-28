@@ -61,6 +61,9 @@ The page of the test says why:
 
 A Viewer reads the same page, without the button.
 
+The page of an incident links to such a test too, once you confirm
+[what went wrong](odd-behaviour.md#read-the-cause-from-a-post-mortem).
+
 ## When an alert leads to a test
 
 | Rule | What to do when it does not hold |

@@ -282,8 +282,8 @@
                                                 </a>
                                                 or
                                                 <a href={suggestionHref(alert.test.suggestion)}>
-                                                    find it on Resilience, to put it away</a
-                                                >.
+                                                    find it on Resilience, to put it away
+                                                </a>.
                                             </dd>
                                         {:else if alert.test}
                                             <dt>No test, why</dt>

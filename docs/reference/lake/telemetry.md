@@ -298,10 +298,10 @@ One row per complete UTC hour of one series of a service that Tumult knows. A co
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
-| `source` | `VARCHAR` | no | The name of the connector in the connectors file. | `signoz-team` |
+| `source` | `VARCHAR` | no | The name of the connector in the connectors file. In a demo also `numbers made up for this demo`. | `signoz-team` |
 | `environment` | `VARCHAR` | no | The environment that file gives the connector. | `staging` |
 | `service` | `VARCHAR` | no | The service. | `checkout` |
-| `series` | `VARCHAR` | no | What was measured: `spans_per_s` or `p99_ns`. | `p99_ns` |
+| `series` | `VARCHAR` | no | What was measured: `p99_ns`, and `spans_per_s` or, from Dynatrace, `requests_per_s`. | `p99_ns` |
 | `hour_ns` | `BIGINT` | no | The start of the hour, in ns since 1970 UTC. | `1794999600000000000` |
 | `low` | `DOUBLE` | no | The smallest value of the hour. | `98000000.0` |
 | `mean` | `DOUBLE` | no | The mean of the values. | `120000000.0` |

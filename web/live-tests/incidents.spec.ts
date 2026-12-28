@@ -51,6 +51,22 @@ method[1]:
       timeout_s: 5.0
 `;
 
+/** It tells Tumult the container of api-worker. No test here starts it. */
+const container = `title: The worker freezes
+target:
+  system: api-worker
+  environment: live
+method[1]:
+  - name: freeze
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-containers
+      function: pause-container
+      arguments:
+        container_id: api-worker
+`;
+
 let daemon: Daemon;
 
 test.describe.configure({ mode: 'serial' });
@@ -138,6 +154,66 @@ test('a passing run of the linked test closes the incident', async ({ page }) =>
 
     await page.goto(`${daemon.base}/incidents/${LEI}/${REFERENCE}`);
     await expect(page.getByTestId('incident-loop')).toHaveText('closed');
+});
+
+test('a post-mortem leads to the missing test once a person confirms, and is not kept', async ({
+    page,
+}) => {
+    await page.goto(`${daemon.base}/incidents/${LEI}/${REFERENCE}`);
+    const causes = page.getByTestId('causes');
+    await expect(causes).toContainText('Nobody confirmed a cause yet.');
+
+    await causes
+        .getByLabel('Post-mortem')
+        .fill('Kim was on call.\n\nRoot cause: the worker was killed.\n');
+    await causes.getByRole('button', { name: 'Read the text' }).click();
+    const proposal = page.getByTestId('proposal');
+    await expect(proposal.locator('blockquote')).toHaveText('Root cause: the worker was killed.');
+    await expect(page.getByTestId('cause')).toHaveCount(0);
+
+    await proposal.getByRole('button', { name: /^Confirm/ }).click();
+    await expect(page.getByTestId('cause')).toContainText('it went down');
+
+    // The demo incident is linked to this service.
+    await expect(page.getByTestId('cause-test').first()).toContainText('api-worker');
+
+    const kept = await fetch(`${daemon.base}/api/incidents/${LEI}/${REFERENCE}/causes`);
+    expect(await kept.text()).not.toContain('Kim');
+});
+
+test('the missing test opens its page in one click, and says why there is none before that', async ({
+    page,
+}, info) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(`${daemon.base}/incidents/${LEI}/${REFERENCE}`);
+    const missing = page.getByTestId('cause-test').first();
+    await expect(missing).toContainText('Tumult does not know this service');
+    await expect(page.getByRole('link', { name: 'See the test' })).toHaveCount(0);
+
+    // The admin lists the container, and somebody registers an experiment.
+    const listed = spawnSync(binary('TUMULT_BIN'), ['tools', 'allow-target', 'api-worker'], {
+        cwd: daemon.home,
+        env: daemon.env(),
+        encoding: 'utf8',
+    });
+    expect(listed.status, listed.stderr).toBe(0);
+    const kept = await fetch(`${daemon.base}/api/runs/validate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ toon: container }),
+    });
+    const said = await kept.text();
+    expect(JSON.parse(said), said).toMatchObject({ valid: true });
+
+    await page.reload();
+    await expect(missing).toContainText('in live. It must be back within');
+    await page.screenshot({ path: info.outputPath('incident-1440.png'), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: info.outputPath('incident-390.png'), fullPage: true });
+
+    await page.getByRole('link', { name: 'See the test' }).click();
+    await expect(page).toHaveURL(/\/drafts\//);
+    await expect(page.getByTestId('draft-why')).toContainText('api-worker');
 });
 
 test('the DORA page shows the incident feed connected and links the incidents', async ({

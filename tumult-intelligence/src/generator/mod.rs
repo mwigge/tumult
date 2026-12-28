@@ -2,12 +2,14 @@
 //! them to suggest and why, and a draft experiment for each suggestion. A
 //! service whose telemetry shows a busy minute gets a load too (`load`).
 //!
-//! An alert of another tool is one more reason for a fault (`alerts`).
+//! An alert of another tool is one more reason for a fault (`alerts`). A cause
+//! of an incident that a person confirmed leads to a test too (`causes`).
 //!
 //! No model takes part. The same targets, catalog and lake give the same
 //! candidates and the same drafts, byte for byte.
 
 mod alerts;
+mod causes;
 mod draft;
 mod fit;
 mod generate;
@@ -22,6 +24,7 @@ mod target;
 pub use alerts::{
     AlertSuggestion, AlertSuggestions, Alerted, FromAlerts, NoTest, PutAway, Symptom, SymptomTest,
 };
+pub use causes::{Causes, Proposal, TestOfCause, TestState};
 pub use draft::{SetArgument, Step, FAULT_TIMEOUT_S, PROBE_TIMEOUT_S};
 pub use fit::{
     ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, MaySet, NeverOffered, Property,

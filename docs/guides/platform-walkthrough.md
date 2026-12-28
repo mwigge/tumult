@@ -14,7 +14,7 @@ run an experiment safely, and daily work. The pictures show the demo data.
 Start [the whole platform](../get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
 and sign in as `admin` with the password `admin`. The demo runs eight
 experiments for real, adds three manual records, runs one GameDay and
-defines three SLOs. It also makes `bob`, who may approve runs. Everyone in
+defines SLOs. It also makes `bob`, who may approve runs. Everyone in
 the demo has
 [the same password](../get-started/see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
 
@@ -72,9 +72,17 @@ that you comply. More in the [DORA score guide](dora-score.md).
 
 ### Performance
 
-Did the new version get slower? Pick a target. Tumult compares two versions
-and gives a verdict: better, worse, the same, or not enough data. More in
-the [performance guide](performance-regression.md).
+Two questions, one page.
+
+**Is a service not as usual?** The panel at the top names each service that
+answered slower than at the same hour of the weeks before, and each one that
+will reach its limit in the next seven days. In the demo these are
+`made-up-shop` and `made-up-search`. Their numbers are made up, and the page
+says so. More in [See odd behaviour early](odd-behaviour.md).
+
+**Did the new version get slower?** Pick a target below. Tumult compares two
+versions and gives a verdict: better, worse, the same, or not enough data. More
+in the [performance guide](performance-regression.md).
 
 ![Performance page with a version verdict](../images/3.0/screenshots/performance.png)
 

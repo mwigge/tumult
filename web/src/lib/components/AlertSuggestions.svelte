@@ -116,8 +116,8 @@
                             <span class="dim">
                                 Suggested by
                                 <a href={alertsHref(one.service, one.environment)}>
-                                    {cameText(one.alerts, one.environment)}</a
-                                >.
+                                    {cameText(one.alerts, one.environment)}
+                                </a>.
                             </span>
                         </p>
                         {#if one.came_back && one.put_away}

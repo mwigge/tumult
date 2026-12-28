@@ -1,6 +1,7 @@
 //! From an alert to a test: which kind of alert leads to which fault. The
 //! table is `symptoms.toon` of this module, and nothing else decides. A
 //! suggestion repeats the symptom of the alert. It never says what caused it.
+//! The causes of an incident read the same table (`causes`).
 //!
 //! The text of an alert is text of others. It picks a row of the table by
 //! the words in its name, it is counted, and it is never part of a sentence
@@ -55,8 +56,6 @@ pub struct SymptomTest {
     pub class: TargetClass,
     /// `plugin::function`, or `load::oha`.
     pub function: String,
-    /// What it does, in plain words.
-    pub does: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -256,7 +255,7 @@ pub(super) fn seen_in<'t>(table: &'t FitTable, knowledge: &Knowledge) -> Vec<See
                 environment: environment.to_string(),
                 alerted: Alerted::of(&alerts),
                 put_away: its_own.max_by_key(|away| away.at_ns).cloned(),
-                tested_at_ns: tested_at_ns(knowledge, symptom, service, environment),
+                tested_at_ns: tested_at_ns(knowledge, symptom, service, Some(environment)),
             }
         })
         .collect();
@@ -264,19 +263,20 @@ pub(super) fn seen_in<'t>(table: &'t FitTable, knowledge: &Knowledge) -> Vec<See
     seen
 }
 
-/// When the last run that repeats `symptom` on `service` passed.
-fn tested_at_ns(
+/// When the last run that repeats `symptom` on `service` in `environment`, or
+/// in any when there is none, passed.
+pub(super) fn tested_at_ns(
     knowledge: &Knowledge,
     symptom: &Symptom,
     service: &str,
-    environment: &str,
+    environment: Option<&str>,
 ) -> Option<i64> {
     let functions: Vec<&str> = symptom.tests.iter().map(|test| &*test.function).collect();
     let load = functions
         .contains(&LOAD)
-        .then(|| last_load_on(knowledge, service, Some(environment)))
+        .then(|| last_load_on(knowledge, service, environment))
         .flatten();
-    last_pass_of(knowledge, service, Some(environment), &functions).max(load)
+    last_pass_of(knowledge, service, environment, &functions).max(load)
 }
 
 impl Alerted {
@@ -324,11 +324,8 @@ impl NoTest {
 /// What came of a kind of alert.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FromAlerts {
-    /// A test that repeats the symptom, and what it does in plain words.
-    Suggested {
-        candidate: Box<Candidate>,
-        does: String,
-    },
+    /// A test that repeats the symptom.
+    Suggested(Box<Candidate>),
     /// A person put it away, and no alert came since.
     PutAway,
     /// There is none.
@@ -431,15 +428,15 @@ impl AlertSuggestions {
     }
 }
 
-/// Why there is no test for `seen` on a target of `classes`, for the reasons
-/// `refused` that the generator gave.
-pub(super) fn no_test(seen: &Seen<'_>, refused: &BTreeSet<String>) -> NoTest {
+/// Why there is no test for `symptom` on a service, for the reasons `refused`
+/// that the generator gave.
+pub(super) fn no_test(symptom: &Symptom, refused: &BTreeSet<String>) -> NoTest {
     if refused.is_empty() {
         let Symptom {
             no_test,
             what_to_do,
             ..
-        } = seen.symptom;
+        } = symptom;
         return NoTest::new(format!("{no_test}."), format!("{what_to_do}."));
     }
     let why: Vec<&str> = refused.iter().map(String::as_str).collect();
@@ -533,7 +530,7 @@ mod tests {
         let row = |class: &str, function: &str| {
             format!(
                 "symptoms[1]:\n  - id: x\n    says: x\n    words[1]: x\n    tests[1]:\n      - \
-                 class: {class}\n        function: \"{function}\"\n        does: x\n    no_test: \
+                 class: {class}\n        function: \"{function}\"\n    no_test: \
                  x\n    what_to_do: x\n"
             )
         };
