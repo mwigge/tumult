@@ -152,12 +152,12 @@ pub fn target_of_definition(
         .find(|check| is_its_address(&target, &check.url));
     // What names no server, such as the name and the namespace of a
     // deployment, comes from one step too: one that names pods, if any does.
-    let names = |of: &'static [Property]| {
+    let step_with = |of: &'static [Property]| {
         steps
             .iter()
             .find(move |step| step.given(of).next().is_some())
     };
-    let named = names(&[Property::Selector]).or_else(|| names(&OF_NO_SERVER));
+    let named = step_with(&[Property::Selector]).or_else(|| step_with(&OF_NO_SERVER));
     for (property, value) in named.iter().flat_map(|step| step.given(&OF_NO_SERVER)) {
         target.set(property, value, source);
     }

@@ -2273,6 +2273,105 @@ WHERE CAST($6 AS VARCHAR) IS NULL OR n.run_id = CAST($6 AS VARCHAR)
 ORDER BY k.started_at_ns DESC, k.id ASC
 LIMIT $8;
 
+-- tumult-lake/src/sql/alerts.rs:ALERTS_BY_NAME
+WITH kept AS (
+    SELECT * FROM alert_events
+    WHERE
+        (
+            $1 IS NULL
+            OR list_contains(
+                from_json(CAST($1 AS VARCHAR), '["VARCHAR"]'), environment
+            )
+        )
+        AND (
+            CAST($2 AS BOOLEAN) IS NULL
+            OR (resolved_at_ns IS NULL) = CAST($2 AS BOOLEAN)
+        )
+        AND (CAST($3 AS VARCHAR) IS NULL OR source = CAST($3 AS VARCHAR))
+        AND (CAST($4 AS VARCHAR) IS NULL OR service = CAST($4 AS VARCHAR))
+        AND (
+            CAST($5 AS BIGINT) IS NULL
+            OR started_at_ns >= CAST($5 AS BIGINT)
+            OR resolved_at_ns IS NULL
+        )
+),
+
+journal_faults AS (
+    SELECT
+        experiment_id,
+        min(started_at_ns) AS at_ns
+    FROM activity_results
+    WHERE phase = 'method' AND activity_type = 'action'
+    GROUP BY experiment_id
+),
+
+trace_faults AS (
+    SELECT
+        trace_id,
+        min(ts_ns) AS at_ns
+    FROM spans
+    WHERE span_name = 'resilience.action'
+    GROUP BY trace_id
+),
+
+tests AS (
+    SELECT
+        r.experiment_id,
+        r.experiment_name,
+        r.target_system,
+        r.target_environment,
+        coalesce(j.at_ns, t.at_ns, r.ts_ns) AS fault_at_ns,
+        r.ts_ns + r.duration_ns AS ended_at_ns
+    FROM run_roots AS r
+    LEFT JOIN journal_faults AS j ON r.experiment_id = j.experiment_id
+    LEFT JOIN trace_faults AS t ON r.trace_id = t.trace_id
+    WHERE r.experiment_id IS NOT NULL AND r.target_system IS NOT NULL
+),
+
+noticed AS (
+    SELECT
+        k.id,
+        t.experiment_id AS run_id,
+        t.experiment_name AS run_name,
+        k.started_at_ns - t.fault_at_ns AS detected_after_ns
+    FROM kept AS k
+    INNER JOIN tests AS t
+        ON
+            k.service = t.target_system
+            AND k.environment = t.target_environment
+            AND k.started_at_ns >= t.fault_at_ns
+            AND k.started_at_ns <= t.ended_at_ns + CAST($7 AS BIGINT)
+    QUALIFY
+        row_number() OVER (
+            PARTITION BY k.id
+            ORDER BY t.fault_at_ns DESC, t.experiment_id ASC
+        ) = 1
+)
+
+SELECT
+    k.environment,
+    k.service,
+    k.name,
+    k.sent_json ->> '$.labels.tumult_symptom' AS symptom,
+    count(*) AS alerts,
+    count(*) FILTER (WHERE k.resolved_at_ns IS NULL) AS open,
+    min(k.started_at_ns) AS first_started_at_ns,
+    max(k.started_at_ns) AS last_started_at_ns,
+    max(k.first_seen_ns) AS newest_seen_ns
+FROM kept AS k
+LEFT JOIN noticed AS n ON k.id = n.id
+WHERE
+    n.id IS NULL
+    AND k.service IS NOT NULL
+    AND k.started_at_ns > (SELECT max(l.started_at_ns) FROM kept AS l) - CAST($6 AS BIGINT)
+GROUP BY k.environment, k.service, k.name, symptom
+QUALIFY
+    row_number() OVER (
+        PARTITION BY k.environment, k.service
+        ORDER BY last_started_at_ns DESC, k.name ASC, symptom ASC
+    ) <= $8
+ORDER BY last_started_at_ns DESC, k.environment ASC, k.service ASC, k.name ASC, symptom ASC;
+
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
 

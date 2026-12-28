@@ -1,38 +1,21 @@
-// From an alert to a running test on a real daemon and lake, in three
-// clicks: make the test, start it, approve it. The daemon runs the real
-// steps of the draft. The container is a stand-in: a small program with the
-// name docker, in a folder that is the whole PATH of the daemon, so no real
-// Docker is ever reached.
+// From an alert to a test on a real daemon and lake: two clicks lead to a run
+// that one more click, the approval, would start. The test never approves
+// it. The steps of a run take their programs from the folders of the system,
+// so an approved run would act on the Docker of this machine.
 import { spawnSync } from 'node:child_process';
-import {
-    chmodSync,
-    mkdirSync,
-    mkdtempSync,
-    readFileSync,
-    symlinkSync,
-    writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-import { startDaemon } from './daemon';
+import { binary, startDaemon } from './daemon';
 import type { Daemon } from './daemon';
 
-const DOCKER = `#!/bin/sh
-state="$(dirname "$0")/state"
-echo "$1" >> "$(dirname "$0")/calls"
-case "$1" in
-    inspect) while read -r now; do echo "$now"; done < "$state" ;;
-    kill) echo exited > "$state" ;;
-    start) echo running > "$state" ;;
-    *) echo "the stand-in knows no $1" >&2; exit 1 ;;
-esac
-`;
+/** A container that no machine has. */
+const SHOP = 'tumult-no-such-shop';
 
 const EXPERIMENT = `title: The shop survives a pause
 target:
-  system: shop
+  system: ${SHOP}
   environment: dev
 method[1]:
   - name: pause
@@ -42,7 +25,7 @@ method[1]:
       plugin: tumult-containers
       function: pause-container
       arguments:
-        container_id: shop
+        container_id: ${SHOP}
 `;
 
 const MESSAGE = readFileSync(
@@ -51,7 +34,6 @@ const MESSAGE = readFileSync(
 );
 
 let daemon: Daemon;
-let bin: string;
 
 async function post(path: string, body: unknown, token?: string): Promise<{ token?: string }> {
     const answer = await fetch(`${daemon.base}${path}`, {
@@ -68,28 +50,26 @@ async function post(path: string, body: unknown, token?: string): Promise<{ toke
 }
 
 test.beforeAll(async () => {
-    bin = join(mkdtempSync(join(tmpdir(), 'tumult-stand-in-')), 'bin');
-    mkdirSync(bin, { mode: 0o755 });
-    for (const tool of ['sh', 'dirname']) {
-        const found = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' });
-        symlinkSync(found.stdout.trim(), join(bin, tool));
-    }
-    writeFileSync(join(bin, 'docker'), DOCKER);
-    chmodSync(join(bin, 'docker'), 0o755);
-    writeFileSync(join(bin, 'state'), 'running\n');
     // A test server: the one who asks for a run may approve it there.
     daemon = await startDaemon(undefined, {
-        PATH: bin,
         TUMULT_ENVIRONMENT: 'dev',
         KRONIKA_BOOTSTRAP_ADMIN_PASSWORD: 'bootstrap-password-1',
     });
+    // The admin of the server lists the container, as for every test of it.
+    const policy = join(daemon.home, '.tumult', 'tools.toon');
+    const listed = spawnSync(
+        binary('TUMULT_BIN'),
+        ['tools', 'allow-target', SHOP, '--policy', policy],
+        { cwd: daemon.home, env: daemon.env(), encoding: 'utf8' },
+    );
+    expect(listed.status, listed.stderr).toBe(0);
 });
 
 test.afterAll(() => {
     daemon?.stop();
 });
 
-test('an alert becomes a running test in three clicks', async ({ page }, info) => {
+test('an alert becomes a run that waits for its approval in two clicks', async ({ page }, info) => {
     test.setTimeout(180_000);
     const send = async (path: string, data: unknown) => {
         const answer = await page.request.post(`${daemon.base}${path}`, {
@@ -104,16 +84,20 @@ test('an alert becomes a running test in three clicks', async ({ page }, info) =
     await send('/api/auth/login', { username: 'admin', password: first });
     await send('/api/auth/change-password', { current_password: first, new_password: chosen });
     await send('/api/auth/login', { username: 'admin', password: chosen });
-    await send('/api/runs/validate', { toon: EXPERIMENT });
+    const kept = await send('/api/runs/validate', { toon: EXPERIMENT });
+    expect(kept, JSON.stringify(kept)).toMatchObject({ valid: true });
     const made = { name: 'alertmanager', kind: 'alerts', environment: 'dev' };
     const { token } = await send('/api/tokens', made);
     const message = JSON.parse(MESSAGE);
-    message.alerts = [{ ...message.alerts[0], labels: { alertname: 'ShopDown', service: 'shop' } }];
+    message.alerts = [{ ...message.alerts[0], labels: { alertname: 'ShopDown', service: SHOP } }];
     await post('/api/alerts/alertmanager', message, token);
 
+    const listed = await page.request.get(`${daemon.base}/api/alerts`);
+    const [alert] = ((await listed.json()) as { alerts: { test: object }[] }).alerts;
+    expect(alert.test, JSON.stringify(alert.test)).toMatchObject({ can_make: true });
     await page.goto(`${daemon.base}/resilience`);
     const suggested = page.getByTestId('alert-suggestions').getByRole('listitem');
-    await expect(suggested).toContainText('shop in dev: it went down');
+    await expect(suggested).toContainText(`${SHOP} in dev: it went down`);
     await page.screenshot({ path: info.outputPath('resilience.png'), fullPage: true });
 
     await page.goto(`${daemon.base}/alerts`);
@@ -127,18 +111,17 @@ test('an alert becomes a running test in three clicks', async ({ page }, info) =
     await page.getByRole('button', { name: 'Start this test' }).click(); // 2
 
     await expect(page.getByText('You may approve it on this page.')).toBeVisible();
-    const calls = () => spawnSync('cat', [join(bin, 'calls')], { encoding: 'utf8' }).stdout;
-    expect(calls(), 'nothing runs before the approval').toBe('');
-    await page.getByRole('button', { name: 'Approve', exact: true }).click(); // 3
-
-    await expect(page.getByRole('main').locator('.badge').first()).toHaveText('passed', {
-        timeout: 90_000,
-    });
+    await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeEnabled(); // 3
+    await expect(page.getByRole('main').locator('.badge').first()).toHaveText('pending_approval');
     await page.screenshot({ path: info.outputPath('run.png'), fullPage: true });
-    expect(calls()).toContain('kill\n');
-    expect(readFileSync(join(bin, 'state'), 'utf8')).toBe('running\n');
 
-    // The run passed, so the alert is answered.
+    // A person puts the suggestion away, and the alert says so.
     await page.goto(`${daemon.base}/resilience`);
-    await expect(page.getByTestId('alert-suggestions')).toContainText('No alert leads to a test');
+    await suggested.getByRole('button', { name: 'Put away', exact: true }).click();
+    await suggested.getByLabel('Reason').fill('planned work');
+    await suggested.getByRole('button', { name: 'Put it away' }).click();
+    await expect(page.getByTestId('alert-suggestions')).toContainText('1 put away');
+    await page.goto(`${daemon.base}/alerts`);
+    await page.getByRole('button', { name: 'ShopDown' }).click();
+    await expect(page.getByTestId('no-test')).toContainText('admin: planned work');
 });

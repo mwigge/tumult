@@ -533,6 +533,9 @@ fn an_alert_on_a_service_or_in_an_environment_tumult_does_not_know_makes_no_test
 
     let found = made.lake().from_alerts();
 
+    let left = made.lake().suggest(10);
+    let of_alerts = |c: &Candidate| c.why.iter().any(|w| w.rule == ALERTED_WITHOUT_TEST);
+    assert!(!left.candidates.iter().any(of_alerts), "{left:#?}");
     assert_eq!(found.all.len(), 2, "an alert of no known kind is in none");
     for one in &found.all {
         assert!(
