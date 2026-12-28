@@ -735,10 +735,11 @@ fn a_cause_of_an_incident_leads_to_the_same_test_or_reason_as_an_alert_of_it() {
                 made.served();
             }
             let causes = made.tests_of(&ids);
-            for (at, symptom) in (0..).zip(&table.symptoms) {
-                let name = format!("Shop {}", symptom.words[0]);
-                made.alerted(&[alert(&name, at)], at);
-            }
+            let named = (0..).zip(&table.symptoms);
+            let came: Vec<AlertNotice> = named
+                .map(|(at, symptom)| alert(&format!("Shop {}", symptom.words[0]), at))
+                .collect();
+            made.alerted(&came, 60);
             let alerts = made.suggestions();
             assert_eq!(alerts.len(), causes.len());
             for (symptom, cause) in table.symptoms.iter().zip(causes) {
