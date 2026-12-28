@@ -115,7 +115,8 @@ Made up by incident-io-stand-in.
 
 ## Cause
 
-A batch job opened a connection for each row. Sam Stand-In stopped it.
+A batch job opened a connection for each row.
+So demo-postgres had too many connections. Sam Stand-In stopped the job.
 """
 
 

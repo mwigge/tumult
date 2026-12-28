@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 
 import type { IncidentList } from '../src/lib/types';
 import { startAgain, startDaemon } from './daemon';
@@ -103,6 +104,14 @@ test.afterAll(() => {
     standIns?.kill();
 });
 
+/** The page as it is on a desk and on a phone. */
+async function shots(page: Page, info: TestInfo, name: string): Promise<void> {
+    for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.screenshot({ path: info.outputPath(`${name}-${width}.png`), fullPage: true });
+    }
+}
+
 test('an incident of a stand-in leads to the missing test, with its post-mortem', async ({
     page,
 }, info) => {
@@ -149,10 +158,27 @@ test('an incident of a stand-in leads to the missing test, with its post-mortem'
         await page.reload();
         await expect(text).toContainText('A batch job opened a connection', { timeout: 2_000 });
     }).toPass({ timeout: 90_000 });
-    await expect(text).toContainText('(a person) stopped it');
+    await expect(text).toContainText('(a person) stopped the job');
     await expect(page.getByRole('main')).not.toContainText('Sam');
     await expect(page.getByTestId('incident-test')).toContainText('connections to demo-postgres');
-    await page.screenshot({ path: info.outputPath('incident.png'), fullPage: true });
+    await shots(page, info, 'incident');
+
+    // One click reads that post-mortem, and one confirmation offers the test.
+    const causes = page.getByTestId('causes');
+    await causes.getByRole('button', { name: 'Read the post-mortem' }).click();
+    const proposal = causes.getByTestId('proposal');
+    await expect(proposal).toHaveCount(1);
+    await expect(proposal.locator('blockquote')).toContainText('too many connections');
+    await shots(page, info, 'proposals');
+    await proposal.getByRole('button', { name: /^Confirm/ }).click();
+    await expect(causes.getByTestId('cause')).toContainText('it has too many connections');
+    const missing = causes.getByTestId('cause-test');
+    await expect(missing).toContainText('connections to demo-postgres');
+    await expect(missing.getByRole('link', { name: 'See the test' })).toHaveAttribute(
+        'href',
+        /\/drafts\/cand-/,
+    );
+    await shots(page, info, 'confirmed');
 
     await page.goto(`${daemon.base}/alerts`);
     for (const name of ['pagerduty-stand-in', 'incident-io-stand-in']) {
