@@ -52,6 +52,9 @@ The suggestion says:
 > 09:14 UTC. What it says of orders-db: it went down, or restarts again and
 > again. This test repeats the symptom. It does not show what caused the alert.
 
+The page of an incident gives you the same button, once you confirm
+[what went wrong](odd-behaviour.md#read-the-cause-from-a-post-mortem).
+
 ## When an alert leads to a test
 
 | Rule | What to do when it does not hold |

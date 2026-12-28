@@ -2,7 +2,7 @@
 title: See odd behaviour early
 parent: Send telemetry
 grand_parent: Guides
-nav_order: 8
+nav_order: 9
 summary: "See which services behave in an odd way or will reach a limit, and read the missing test from a post-mortem"
 ---
 
@@ -29,6 +29,22 @@ flowchart TD
     W --> H{A person says yes?}
     H -->|yes| M[The missing test]
 ```
+
+## See it in the demo
+
+Start [the demo](../get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
+and open **Performance**. You see three made-up services at once:
+
+| Service | What the page says |
+|---|---|
+| `made-up-shop` | It answered slower than usual yesterday, from 14:00 to 17:00 UTC |
+| `made-up-search` | It is expected to reach its limit of 500 ms within days |
+| `made-up-mail` | Nothing. It is as usual, and only in the table of all series |
+
+- `tumultd` writes these numbers. No tool sent them, and the page says so.
+- They count back from today, so they are the same on each day of the demo.
+- The numbers of your own tools never mix with them.
+- Only a demo has them. Your own server shows only what your tools sent.
 
 ## Turn it on
 
@@ -116,8 +132,15 @@ Each value has a range that is made to hold 8 of 10 days.
    press **Read the text**.
 3. Tumult proposes up to five symptoms, each with its sentence. Press **Yes,
    that happened** where it is true. Nothing counts before that.
-4. For each confirmed symptom the page says whether a test of it passed since
-   the incident, which test is missing, or why Tumult has none.
+4. For each confirmed symptom the page says whether a run tested it since the
+   incident, which test is missing, or why there is none.
+5. Press **Make this test**. It opens the draft of the test, as on the page
+   [Alerts](alert-to-test.md). You read it and start it. Nothing starts by
+   itself.
+
+A test needs a registered experiment that has the service as its target: it
+tells Tumult how to reach the service. When a test of the symptom ran before the
+incident was over, the page links to its experiment, so you run it again.
 
 You can also name a symptom without a text.
 
@@ -133,5 +156,6 @@ Words can mislead: a proposal is a question, and you answer it.
 ## Next
 
 - [Connect Tumult to your tools](../operate/connect-your-tools.md)
+- [From an alert to a test](alert-to-test.md): the same table of symptoms
 - [Incident rows](dora-incidents.md): import an incident
 - [Write a test](run-experiments.md)

@@ -433,7 +433,7 @@ flowchart LR
 | `POST /api/alerts/suggestions/{id}/put-away` | operator | Put a suggestion away with a reason. It comes back when the alert fires again. |
 | `POST /api/alerts/alertmanager` | viewer | Take the alerts of Alertmanager or Grafana. Only a [token for alerts](#a-token-for-alerts) opens it. Busy is a 503 with `Retry-After`. |
 | `GET /api/connectors` | viewer | How each [connector](../operate/connect-your-tools.md#watch-a-connector) of your environments is: `file` (`none`, `taken` or `not_taken`), and each connector with its `state` (`unknown`, `degraded`, `up`) and its `feeds`: `read_to_ns`, `last_good_ns`, `next_try_ns`, `facts`, `note`. `problem` says why a feed fails, for Operator and up. No address and no key is in it. |
-| `GET /api/odd-behaviour` | viewer | Which services are [not as usual](../guides/odd-behaviour.md) or on their way to a limit, from the hourly series of the connectors. Query: `environment`. `odd` has hours of the last 7 days with the `value`, the `usual` one, the `spread` and the `runs` of the same time. `ahead` has 7 days of each series with their range, and the `reach` of its `limit`. `too_little` says how many `hours_missing`. `compared` counts what was judged. |
+| `GET /api/odd-behaviour` | viewer | Which services are [not as usual](../guides/odd-behaviour.md) or on their way to a limit, from the hourly series of the connectors. Query: `environment`. `odd` has hours of the last 7 days with the `value`, the `usual` one, the `spread` and the `runs` of the same time. `ahead` has 7 days of each series with their range, and the `reach` of its `limit`. `too_little` says how many `hours_missing`. `compared` counts what was judged. `made_up` marks the numbers that a demo makes up. |
 | `GET /api/dora` | viewer | The DORA score. See [DORA score](../guides/dora-score.md#the-api). |
 | `GET /api/dora/{article}` | viewer | The evidence rows behind one article. |
 | `GET /api/maturity` | viewer | The maturity level, its pillars and gates. |
@@ -475,7 +475,7 @@ Major ICT incidents of a legal entity. Formats:
 | `GET /api/incidents/{lei}/{ref}` | viewer | One incident with its `state` and its `history`: each report, in the order it was sent, with `time_given`. |
 | `POST /api/incidents/{lei}/{ref}/links` | operator | Link an incident to a function, service, workload or test. The answer is `{"added", "warnings"}`. |
 | `DELETE /api/incidents/{lei}/{ref}/links` | operator | Remove a link. Query: `kind`, `target`. The answer is `{"removed"}`. |
-| `GET /api/incidents/{lei}/{ref}/causes` | viewer | The confirmed `causes`, and the `tests` of each on each linked service: `passed`, `missing` or `no_test`. `symptoms` lists the ones to choose from. |
+| `GET /api/incidents/{lei}/{ref}/causes` | viewer | The confirmed `causes`, and the `tests` of each on each linked service: `tested`, `missing`, `run_again` or `no_test`. A missing one has the `candidate` of its draft for `POST /api/drafts`. `symptoms` lists the ones to choose from. |
 | `POST /api/incidents/{lei}/{ref}/causes/read` | operator | Read a text such as a [post-mortem](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem). The answer has `proposals` and the `text_sha256`. Nothing is stored. |
 | `POST /api/incidents/{lei}/{ref}/causes` | operator | Confirm a symptom. The answer is `{"confirmed"}`. |
 | `DELETE /api/incidents/{lei}/{ref}/causes` | operator | Take a symptom back. Query: `symptom`. The answer is `{"withdrawn"}`. |

@@ -125,7 +125,7 @@ verdict is made.
 
 | Part | What it shows | Data from |
 |---|---|---|
-| Odd behaviour and limits | Which services are not as usual or will reach a limit. Not shown when no [connected tool](../operate/connect-your-tools.md) sends hourly numbers. See [See odd behaviour early](../guides/odd-behaviour.md) | `GET /api/odd-behaviour`; `outside_series_hourly` |
+| Odd behaviour and limits | Which services are not as usual or will reach a limit. Not shown when no [connected tool](../operate/connect-your-tools.md) sends hourly numbers. A demo shows [three made-up services](../guides/odd-behaviour.md#see-it-in-the-demo). See [See odd behaviour early](../guides/odd-behaviour.md) | `GET /api/odd-behaviour`; `outside_series_hourly` |
 | Target picker | The targets with runs | `GET /api/perf`; [`run_roots`](../operate/lake-tables.md#the-views) |
 | Verdict | Two versions, the difference at the compared quantile with its confidence interval | `GET /api/perf/{target}`; [`load_results`, `probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence), [`service_version_sightings`](../operate/lake-tables.md#telemetry) |
 | Distribution and tables | The latency of each `service.version` of the target in one environment | `GET /api/perf/{target}` |

@@ -748,10 +748,10 @@ page = "telemetry"
 row = "One row per complete UTC hour of one series of a service that Tumult knows. A connector adds at most 2,400 rows for one day, and a row goes after 400 days."
 
 [outside_series_hourly.columns]
-source = { meaning = "The name of the connector in the connectors file.", example = "signoz-team" }
+source = { meaning = "The name of the connector in the connectors file. In a demo also `numbers made up for this demo`.", example = "signoz-team" }
 environment = { meaning = "The environment that file gives the connector.", example = "staging" }
 service = { meaning = "The service.", example = "checkout" }
-series = { meaning = "What was measured: `spans_per_s` or `p99_ns`.", example = "p99_ns" }
+series = { meaning = "What was measured: `p99_ns`, and `spans_per_s` or, from Dynatrace, `requests_per_s`.", example = "p99_ns" }
 hour_ns = { meaning = "The start of the hour, in ns since 1970 UTC.", example = "1794999600000000000" }
 low = { meaning = "The smallest value of the hour.", example = "98000000.0" }
 mean = { meaning = "The mean of the values.", example = "120000000.0" }
