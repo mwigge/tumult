@@ -368,6 +368,21 @@ const MIXED = [
     { ...risk('r_4', 10, 'low', 'a tabletop is late', 'manual_exercise_overdue'), test: noTest },
 ];
 
+test('of a long list of risks the page shows the first 15, and all of them on request', async ({
+    page,
+}) => {
+    const many = Array.from({ length: 40 }, (_, i) =>
+        risk(`r_${i}`, 90 - i, 'medium', `gap ${i}`, 'discipline_gap'),
+    );
+    const list = await openWithFindings(page, many);
+    await expect(list).toHaveCount(15);
+    await expect(list.first()).toContainText('gap 0');
+    await page.getByRole('button', { name: 'Show all 40 risks' }).click();
+    await expect(list).toHaveCount(40);
+    await page.getByRole('button', { name: 'Show the first 15 risks' }).click();
+    await expect(list).toHaveCount(15);
+});
+
 test('make this test is offered only where Tumult can make one, and else one line says what to do', async ({
     page,
 }) => {

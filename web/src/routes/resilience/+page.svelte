@@ -29,6 +29,7 @@
     import CoverageTable from '#lib/components/CoverageTable.svelte';
     import FanChart from '#lib/components/FanChart.svelte';
     import type { FanSeries } from '#lib/components/FanChart.svelte';
+    import MoreRows, { FIRST_ROWS, isLong } from '#lib/components/MoreRows.svelte';
     import ObjectivesTable from '#lib/components/ObjectivesTable.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
@@ -43,6 +44,7 @@
     let error: string | null = $state(null);
     let me = $state<MeResponse | null>(null);
     let showSuppressed = $state(false);
+    let allRisks = $state(false);
 
     // Suppression form state: which risk, the reason and the expiry.
     let suppressing: string | null = $state(null);
@@ -174,7 +176,7 @@
                 <State kind="empty">No open findings.</State>
             {/if}
             <ol class="risks">
-                {#each report.risks as r (r.id)}
+                {#each allRisks || !isLong(report.risks.length) ? report.risks : report.risks.slice(0, FIRST_ROWS) as r (r.id)}
                     <li>
                         <div class="row">
                             <Badge kind="finding" value={r.severity} />
@@ -269,6 +271,7 @@
                     </li>
                 {/each}
             </ol>
+            <MoreRows total={report.risks.length} what="risks" bind:open={allRisks} />
             {#if showSuppressed && report.suppressed.length > 0}
                 <h2>Accepted for now</h2>
                 <ol class="risks muted">
