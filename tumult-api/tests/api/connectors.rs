@@ -21,6 +21,14 @@ fn connector(name: &str, environment: &str) -> KnownConnector {
     }
 }
 
+/// A file whose one connector `lab` reads the alerts of staging.
+pub(crate) fn lab_reads_alerts() -> ConnectorsFile {
+    ConnectorsFile::Taken(vec![KnownConnector {
+        feeds: vec!["alerts"],
+        ..connector("lab", "staging")
+    }])
+}
+
 /// The feed `feed` of the connector `lab` of staging, tried a minute ago.
 pub(crate) fn feed(feed: &str) -> ConnectorFeed {
     let at = now_ns() - MINUTE;
@@ -220,9 +228,8 @@ async fn what_a_tool_saw_before_the_range_of_the_map_is_not_on_it() {
     assert_eq!(node(&week, "svc:long-gone").unwrap()["label"], "long-gone");
 }
 
-#[tokio::test]
-async fn an_alert_that_a_connector_found_is_in_the_list_with_its_source() {
-    let srv = spawn_server().await;
+/// Keep the open alert `Slow` that `lab` found in its tool.
+async fn found_slow(srv: &TestServer) {
     let found = FoundAlert {
         fingerprint: "20a6f812049aa3ef".into(),
         labels: Some([("alertname".into(), "Slow".into())].into()),
@@ -239,7 +246,13 @@ async fn an_alert_that_a_connector_found_is_in_the_list_with_its_source() {
         ended: Vec::new(),
         every_since_ns: Some(i64::MIN),
     };
-    keep(&srv, feed("alerts"), Some(alerts)).await;
+    keep(srv, feed("alerts"), Some(alerts)).await;
+}
+
+#[tokio::test]
+async fn an_alert_that_a_connector_found_is_in_the_list_with_its_source() {
+    let srv = spawn_server_with_connectors(lab_reads_alerts()).await;
+    found_slow(&srv).await;
 
     let (_, list) = get(&srv.base, "/api/alerts?source=signoz").await;
 
@@ -257,5 +270,68 @@ async fn an_alert_that_a_connector_found_is_in_the_list_with_its_source() {
     for other in ["grafana", "dynatrace"] {
         let (status, none) = get(&srv.base, &format!("/api/alerts?source={other}")).await;
         assert_eq!((status, &none["count"]), (200, &json!(0)), "{none}");
+    }
+}
+
+/// How many alerts `GET /api/alerts` lists with `query`.
+async fn listed(srv: &TestServer, query: &str) -> Value {
+    let (status, list) = get(&srv.base, &format!("/api/alerts{query}")).await;
+    assert_eq!(status, 200, "{list}");
+    list["count"].clone()
+}
+
+#[tokio::test]
+async fn an_alert_that_no_connector_reads_any_more_is_not_open_and_nobody_says_that_it_ended() {
+    let removed = [
+        ("no file", ConnectorsFile::None),
+        ("an empty file", ConnectorsFile::Taken(Vec::new())),
+        (
+            "a file that no longer reads alerts",
+            ConnectorsFile::Taken(vec![connector("lab", "staging")]),
+        ),
+        (
+            "the name in another environment",
+            ConnectorsFile::Taken(vec![KnownConnector {
+                feeds: vec!["alerts"],
+                ..connector("lab", "prod")
+            }]),
+        ),
+    ];
+    for (what, file) in removed {
+        let srv = spawn_server_with_connectors(file).await;
+        found_slow(&srv).await;
+
+        let (_, list) = get(&srv.base, "/api/alerts").await;
+
+        let alert = &list["alerts"][0];
+        assert_eq!(alert["state"], "unknown", "{what}: {list}");
+        assert_eq!(alert["resolved_at_ns"], Value::Null, "{what}");
+        assert!(alert["confirmed_ns"].is_i64(), "{what}");
+        assert_eq!(alert["test"]["can_make"], false, "{what}");
+        let why = alert["test"]["why_not"].as_str().unwrap();
+        assert!(why.contains("can not tell if this alert ended"), "{why}");
+        let to_do = alert["test"]["what_to_do"].as_str().unwrap();
+        assert!(to_do.contains("\"lab\""), "{to_do}");
+        assert_eq!(listed(&srv, "?state=open").await, 0, "{what}");
+        assert_eq!(listed(&srv, "?state=past").await, 1, "{what}");
+        // It started long before today, and only an open one is listed then.
+        assert_eq!(listed(&srv, "?range=24h").await, 0, "{what}");
+    }
+}
+
+#[tokio::test]
+async fn an_alert_stays_open_while_its_connector_reads_and_when_the_file_was_refused() {
+    for (what, file) in [
+        ("a connector that reads", lab_reads_alerts()),
+        ("a refused file", ConnectorsFile::NotTaken),
+    ] {
+        let srv = spawn_server_with_connectors(file).await;
+        found_slow(&srv).await;
+
+        let (_, list) = get(&srv.base, "/api/alerts").await;
+
+        assert_eq!(list["alerts"][0]["state"], "open", "{what}: {list}");
+        assert_eq!(listed(&srv, "?state=open&range=24h").await, 1, "{what}");
+        assert_eq!(listed(&srv, "?state=past").await, 0, "{what}");
     }
 }

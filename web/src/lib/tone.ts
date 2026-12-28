@@ -3,7 +3,7 @@
 
 import type {
     AlertReceiver,
-    AlertState,
+    Alert,
     ApprovalTier,
     DrState,
     DrVerdict,
@@ -190,7 +190,10 @@ export const TONES = {
     /** The band of a posture score. */
     band: { good: 'ok', fair: 'warn', poor: 'fail' },
     /** Whether an alert of another tool is open. */
-    alert: { open: 'warn', past: 'neutral' } satisfies Record<AlertState, Tone>,
+    alert: { open: 'warn', past: 'neutral', unknown: 'neutral' } satisfies Record<
+        Alert['state'],
+        Tone
+    >,
     /** The severity a team gave an alert, by the words teams use. */
     alertlevel: {
         critical: 'fail',

@@ -322,7 +322,15 @@ stand-in", in the line of the connector and in `tumult connector`.
 COMPOSE_PROFILES=dynatrace-stand-in make demo
 ```
 
-Its page, <http://localhost:3302/>, shows the event of each run.
+Its page, <http://localhost:3302/>, shows the event of each run. `.env` keeps the
+choice, so a plain `make demo` starts it again. This line switches it off:
+
+```bash
+COMPOSE_PROFILES= make demo
+```
+
+It takes the container away, and with it every other profile of the demo.
+Krönika keeps what it read.
 
 ## What Tumult reads
 
@@ -356,6 +364,12 @@ with 20,000 calls read every 5 minutes, made the lake 4 MB larger in a day.
   so an alert that began before that ends only when Dynatrace says that its
   problem is closed. When Tumult could not read Dynatrace for 7 days after that,
   it never hears of it, and the alert stays open.
+- **What when I take a connector out of the file?** Its open alerts are then
+  `unknown`: nobody told Tumult that they ended. The page Alerts says when each
+  one was last read. They are not under **open**, and lead to no test. Put the
+  connector back with the same name and environment, and they are open again or
+  end, as the tool says. An alert that also came as a message stays open, since a
+  message can end it. A file that was refused changes no alert.
 - **What is missed?** An alert that starts and ends between two questions is not seen. Send
   the [messages](../guides/receive-alerts.md) too when that matters: an alert of
   SigNoz or Grafana that comes both ways is one alert.

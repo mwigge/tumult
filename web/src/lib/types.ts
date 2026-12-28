@@ -1236,7 +1236,7 @@ export interface CreateUserResponse {
     one_time_password?: string;
 }
 
-/** Whether an alert is open or ended. */
+/** The alerts to list: the open ones, or the others. */
 export type AlertState = 'open' | 'past';
 
 /** What another tool sent of one alert, for Operator and up. */
@@ -1259,6 +1259,8 @@ export interface Alert {
     summary: string | null;
     started_at_ns: number;
     resolved_at_ns: number | null;
+    /** `unknown`: no connector reads it any more, so nobody can tell if it ended. */
+    state: AlertState | 'unknown';
     first_seen_ns: number;
     last_seen_ns: number;
     /** How many messages told of it: 0 when only a connector found it. */

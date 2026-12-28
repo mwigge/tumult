@@ -10,7 +10,7 @@ use axum::extract::State;
 use axum::{Extension, Json};
 use serde_json::{json, Value};
 use tumult_auth::Role;
-use tumult_lake::ConnectorFeed;
+use tumult_lake::{AlertReader, ConnectorFeed};
 
 use crate::auth::Principal;
 use crate::error::ApiError;
@@ -44,6 +44,21 @@ pub enum ConnectorsFile {
     NotTaken,
     /// Its connectors, in its order.
     Taken(Vec<KnownConnector>),
+}
+
+impl ConnectorsFile {
+    /// The connectors that read alerts now, or `None` when a file was
+    /// refused: it says nothing of what the operator set up.
+    pub(crate) fn alert_readers(&self) -> Option<Vec<AlertReader>> {
+        let known: &[KnownConnector] = match self {
+            Self::NotTaken => return None,
+            Self::None => &[],
+            Self::Taken(known) => known,
+        };
+        let reads_alerts = known.iter().filter(|one| one.feeds.contains(&"alerts"));
+        let named = reads_alerts.map(|one| (one.name.clone(), one.environment.clone()));
+        Some(named.collect())
+    }
 }
 
 /// How a feed is at `now_ns`: `unknown` before the first try, `degraded`

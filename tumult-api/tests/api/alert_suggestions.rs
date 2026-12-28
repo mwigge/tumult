@@ -11,7 +11,7 @@ use tumult_lake::{AlertSource, OutsideFacts, RegisteredDefinition};
 
 use crate::alerts::{error_of, one_alert, send, token_for_alerts};
 use crate::common::*;
-use crate::connectors::{feed, keep};
+use crate::connectors::{feed, keep, lab_reads_alerts};
 use crate::drafts::redis;
 use crate::one_approver::{approve, people, People};
 
@@ -21,6 +21,11 @@ const T0: i64 = 1_795_000_000 * NS;
 /// of prod, and a token for the alerts of each.
 async fn lab(daemon: Option<&str>) -> (People, String, String) {
     lab_on(spawn_server_in(daemon).await).await
+}
+
+/// [`lab`], where the connector `lab` reads the alerts of staging.
+async fn lab_with_a_connector() -> (People, String, String) {
+    lab_on(spawn_server_with_connectors(lab_reads_alerts()).await).await
 }
 
 async fn lab_on(srv: TestServer) -> (People, String, String) {
@@ -154,7 +159,7 @@ async fn found_in_signoz(p: &People, message: &Value) {
 /// The names of services in `SigNoz` are in the label `service.name`.
 #[tokio::test]
 async fn an_alert_that_signoz_lists_leads_to_a_test_as_one_of_a_message_does() {
-    let (p, _, prod) = lab(Some("dev")).await;
+    let (p, _, prod) = lab_with_a_connector().await;
     sent(&p, &prod, &alert("CacheDown", 0)).await;
     let mut listed = alert("CacheDown", 0);
     listed["alerts"][0]["labels"] = json!({"alertname": "CacheDown", "service.name": "cache"});
@@ -194,6 +199,34 @@ async fn an_alert_that_came_as_a_message_and_that_signoz_lists_counts_once() {
         let came = &of(&list, "staging")["alerts"];
         assert_eq!((&came["alerts"], &came["open"]), (&json!(1), &json!(1)));
     }
+}
+
+/// Nobody can tell if it is still open. A message can still tell it of one
+/// that also came as a message.
+#[tokio::test]
+async fn an_alert_whose_connector_is_gone_leads_to_a_test_only_when_a_message_told_of_it() {
+    let (p, staging, _) = lab(None).await;
+    found_in_signoz(&p, &alert("CacheDown", 0)).await;
+
+    let list = suggestions(&p, &p.olga).await;
+    assert_eq!(
+        (&list["total"], &list["without_a_test"]),
+        (&json!(0), &json!(0))
+    );
+    let (_, candidates) = get_auth(&p.srv.base, "/api/candidates?limit=50", &p.olga).await;
+    let said = candidates.to_string();
+    assert!(!said.contains("alerted-without-test"), "{said}");
+    assert_eq!(test_of(&p, "CacheDown").await["can_make"], false);
+
+    sent(&p, &staging, &alert("CacheDown", 0)).await;
+
+    let list = suggestions(&p, &p.olga).await;
+    let came = &of(&list, "staging")["alerts"];
+    assert_eq!((&came["alerts"], &came["open"]), (&json!(1), &json!(1)));
+    assert_eq!(test_of(&p, "CacheDown").await["can_make"], true);
+    let (_, open) = get_auth(&p.srv.base, "/api/alerts?state=open", &p.olga).await;
+    assert_eq!(open["alerts"][0]["connector"], "lab", "{open}");
+    assert_eq!(open["alerts"][0]["state"], "open");
 }
 
 /// What `GET /api/alerts` says of the test of the alert `name`.

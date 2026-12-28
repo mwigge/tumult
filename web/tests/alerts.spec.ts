@@ -2,7 +2,16 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 import type { Alert, AlertList, ConnectorList } from '../src/lib/types';
-import { alertList, EVIL, noticed, NO_ALERTS, NO_CONNECTORS, OPEN, SIGNOZ } from './alerts-data';
+import {
+    alertList,
+    EVIL,
+    noticed,
+    NO_ALERTS,
+    NO_CONNECTORS,
+    NOT_READ,
+    OPEN,
+    SIGNOZ,
+} from './alerts-data';
 import { NOW_MS } from './chart-theme-data';
 
 // The route of the alerts is mocked as the API gives it. The API tests of
@@ -259,6 +268,33 @@ test('each connector has a line with its state, and what fails says why', async 
     await expect(page.locator('.page-head')).toContainText(
         'What your tools sent or Tumult read from them',
     );
+});
+
+test('an alert whose connector is gone is not called open, and nobody says that it ended', async ({
+    page,
+}) => {
+    await serve(page, alertList([NOT_READ, OPEN]));
+    await page.goto('/alerts');
+
+    const row = page.getByRole('row', { name: /CartSlow/ });
+    await expect(row).toContainText('unknown');
+    await expect(row).toContainText('open when last read, 3h ago');
+    for (const claim of ['still open', 'past', 'lasted'])
+        await expect(row).not.toContainText(claim);
+    await expect(row.getByRole('button', { name: 'Make this test' })).toHaveCount(0);
+    await row.getByRole('button', { name: 'CartSlow' }).click();
+    const said = page.getByTestId('not-read');
+    await expect(said).toContainText('It was open when Tumult last read it, ');
+    await expect(said).toContainText(
+        'The connector dynatrace-stand-in does not read the alerts of staging any more, so Tumult can not tell if it ended.',
+    );
+    await expect(page.getByTestId('alert-detail')).toContainText(
+        'Look for it in Dynatrace. To let Tumult read it again, put the connector back into the connectors file with alerts in its list read, and start tumultd again.',
+    );
+    await expect(page.getByTestId('no-test')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'CheckoutSlow' }).click();
+    await expect(page.getByTestId('not-read')).toHaveCount(0);
 });
 
 test('with a tool that brings alerts, an empty page asks nobody to connect one', async ({

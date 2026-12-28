@@ -702,7 +702,7 @@ service = { meaning = "The service it is about, from the first label of the sett
 severity = { meaning = "The label `severity`, in small letters. NULL when there is none.", example = "critical" }
 summary = { meaning = "The annotation `summary`, at most 256 characters. Text of the source.", example = "Checkout answers slowly" }
 started_at_ns = { meaning = "When it started, by the clock of the source, in ns since 1970 UTC.", example = "1795000000000000000" }
-resolved_at_ns = { meaning = "When it ended, in ns since 1970 UTC. NULL while it is open.", example = "NULL" }
+resolved_at_ns = { meaning = "When it ended, in ns since 1970 UTC. NULL when nobody told Tumult that it did.", example = "NULL" }
 first_seen_ns = { meaning = "When the first notice came, in ns since 1970 UTC.", example = "1795000030000000000" }
 last_seen_ns = { meaning = "When the last notice came, in ns since 1970 UTC.", example = "1795014430000000000" }
 notices = { meaning = "How many notices came. 0 when only a connector found it.", example = "2" }

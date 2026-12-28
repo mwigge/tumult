@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use tumult_core::types::{holds_a_key, ActivityType, Experiment, LoadTool, Provider};
-use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow, Reader, Store, StoreError};
+use tumult_lake::{
+    AlertReader, AnalyticsError, AnalyticsStore, QueryRow, Reader, Store, StoreError,
+};
 use tumult_plugin::discovery::DiscoveryReport;
 
 use super::alerts::{AlertSuggestions, PutAway};
@@ -351,13 +353,30 @@ pub struct Lake {
 
 impl Lake {
     /// The lake at `path` as one sees it who may see the environments
-    /// `envs`, and every one when there are none in the list.
+    /// `envs`, and every one when there are none in the list. Every alert
+    /// with no end counts as open: who reads only the lake does not know
+    /// which connectors are set up.
     ///
     /// # Errors
     ///
     /// Returns a message when the lake or the fit table can not be read. It
     /// names no path, so a remote caller learns nothing of the server.
     pub fn read(path: &Path, envs: &[String]) -> Result<Self, String> {
+        Self::read_beside(path, envs, None)
+    }
+
+    /// [`Lake::read`] for the daemon, which knows the connectors `readers`
+    /// that read alerts now: an alert that no one reads any more leads to no
+    /// test.
+    ///
+    /// # Errors
+    ///
+    /// As [`Lake::read`].
+    pub fn read_beside(
+        path: &Path,
+        envs: &[String],
+        readers: Option<&[AlertReader]>,
+    ) -> Result<Self, String> {
         let read = |e: AnalyticsError| {
             tracing::warn!(
                 name: "intelligence.generator.lake_unreadable",
@@ -373,7 +392,7 @@ impl Lake {
             FitTable::bundled().map_err(|e| format!("the fit table can not be read: {e}"))?;
         let plugins = tumult_plugin::discovery::bundled();
         let mut knowledge = Knowledge::read_in(&store, envs).map_err(read)?;
-        knowledge.alerts = reader.alerts_by_name(envs).map_err(of_alerts)?;
+        knowledge.alerts = reader.alerts_by_name(envs, readers).map_err(of_alerts)?;
         if !knowledge.alerts.is_empty() {
             knowledge.put_away = put_away_in(&reader).map_err(of_alerts)?;
         }

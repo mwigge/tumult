@@ -11,15 +11,20 @@
 //! * `GET /api/alerts?state=&environment=&service=&source=&range=&run=&limit=`
 //!   (Viewer) lists the alerts in the environments of the caller, the one
 //!   that started last first, each with the run of Tumult it was noticed in
-//!   and the time to detect. `state` is `open` or `past`. `range` keeps the
-//!   alerts that started in it, and every open one. What the source sent is
-//!   for Operator and up (`"view": "full"`). `receiver` says how the
-//!   receiver is. `test` of an alert that came during no run says whether
-//!   Tumult can make a test of it, and else why not
-//!   ([`suggestions`]).
+//!   and the time to detect. `state` is `open` or `past`, which is every
+//!   alert that is not open. `range` keeps the alerts that started in it, and
+//!   every open one. What the source sent is for Operator and up
+//!   (`"view": "full"`). `receiver` says how the receiver is. `test` of an
+//!   alert that came during no run says whether Tumult can make a test of it,
+//!   and else why not ([`suggestions`]).
 //!
 //! An alert that a connector found in its tool is in the same list: it has
 //! the source of the tool, such as `signoz`, and the name of the connector.
+//! When no connector reads it any more, and no message told of it, its `state`
+//! is `unknown`: it was open at `confirmed_ns`, and nobody can tell if it ended.
+//! It is not open then, and leads to no test. This is worked out from the
+//! connectors of this daemon, and not stored: with the connector back it is
+//! open again, or ends. A connectors file that was refused changes no alert.
 //!
 //! A link in an alert is never followed, and an alert is never answered and
 //! never a finding: the text of it is data of others.
@@ -36,7 +41,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_auth::Role;
 use tumult_ingest::daemon_metrics::{self, AlertMessage};
-use tumult_lake::{AlertFilter, AlertNotice, AlertSource, AlertsKept, Reader, StoredAlert, Writer};
+use tumult_lake::{
+    AlertFilter, AlertNotice, AlertReader, AlertSource, AlertsKept, Reader, StoredAlert, Writer,
+};
 
 use crate::auth::{AlertSender, Principal};
 use crate::error::{bad_request, forbidden, unavailable, ApiError};
@@ -193,7 +200,13 @@ pub(crate) struct AlertsQuery {
 
 impl AlertsQuery {
     /// Which alerts to list for `principal` at `now_ns`.
-    fn filter(self, principal: &Principal, now_ns: i64) -> Result<AlertFilter, ApiError> {
+    /// `readers` are the connectors that read alerts now.
+    fn filter(
+        self,
+        principal: &Principal,
+        now_ns: i64,
+        readers: Option<Vec<AlertReader>>,
+    ) -> Result<AlertFilter, ApiError> {
         let open = match self.state.as_deref() {
             None => None,
             Some("open") => Some(true),
@@ -227,6 +240,7 @@ impl AlertsQuery {
             service: self.service,
             from_ns,
             run: self.run,
+            readers,
         })
     }
 }
@@ -250,6 +264,7 @@ fn shown(alert: StoredAlert, full: bool, test: &Value) -> Value {
         "summary": alert.summary,
         "started_at_ns": alert.started_at_ns,
         "resolved_at_ns": alert.resolved_at_ns,
+        "state": alert.state,
         "first_seen_ns": alert.first_seen_ns,
         "last_seen_ns": alert.last_seen_ns,
         "notices": alert.notices,
@@ -287,7 +302,7 @@ pub(crate) async fn list(
     let Query(query) = query.map_err(|e| bad_request(format!("invalid query: {e}")))?;
     let now = now_ns();
     let limit = row_limit(query.limit);
-    let filter = query.filter(&principal, now)?;
+    let filter = query.filter(&principal, now, state.connectors.alert_readers())?;
     let envs = filter.envs.clone();
     let failing = state.alert_gate.is_failing();
     let (mut alerts, receiver) = with_reader(&state.db_path, move |reader| {

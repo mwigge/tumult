@@ -12,12 +12,12 @@
         ALERT_SOURCES,
         ALERT_STATES,
         CONNECT_GUIDE_URL,
-        alertLasted,
-        alertState,
+        alertOpenText,
         alertmanagerConfig,
         connectorLines,
         connectorText,
         detectedText,
+        notReadText,
         receiverText,
         sourceLabel,
         suggestionHref,
@@ -236,7 +236,7 @@
                 <tbody>
                     {#each list.alerts as alert (alert.id)}
                         {@const open = openId === alert.id}
-                        {@const lasted = alertLasted(alert)}
+                        {@const notRead = notReadText(alert)}
                         <tr class="clickable" onclick={onRow(() => toggle(alert))}>
                             <td class="mark">{open ? '▾' : '▸'}</td>
                             <td class="what wide">
@@ -250,7 +250,7 @@
                                 {#if alert.summary}<div class="dim">{alert.summary}</div>{/if}
                             </td>
                             <td>
-                                <Badge kind="alert" value={alertState(alert)} />
+                                <Badge kind="alert" value={alert.state} />
                                 {#if alert.severity}
                                     <Badge kind="alertlevel" value={alert.severity} />
                                 {/if}
@@ -261,9 +261,7 @@
                             </td>
                             <td title={fmtTs(alert.started_at_ns)}>
                                 {fmtAgo(alert.started_at_ns)}
-                                <div class="dim">
-                                    {lasted === null ? 'still open' : `lasted ${lasted}`}
-                                </div>
+                                <div class="dim">{alertOpenText(alert)}</div>
                             </td>
                             <td>
                                 {sourceLabel(alert.source)}
@@ -312,7 +310,12 @@
                             <tr class="detail-row">
                                 <td colspan={8}>
                                     <dl class="facts" data-testid="alert-detail">
-                                        {#if alert.test?.can_make}
+                                        {#if notRead}
+                                            <dt>Open or ended</dt>
+                                            <dd data-testid="not-read">{notRead.why}</dd>
+                                            <dt>What to do</dt>
+                                            <dd>{notRead.toDo}</dd>
+                                        {:else if alert.test?.can_make}
                                             <dt>Suggested test</dt>
                                             <dd>
                                                 The test {alert.test.does}. It repeats the symptom,

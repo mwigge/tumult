@@ -249,7 +249,7 @@ One row per alert that Alertmanager or Grafana sent or that a connector found in
 | `severity` | `VARCHAR` | yes | The label `severity`, in small letters. NULL when there is none. | `critical` |
 | `summary` | `VARCHAR` | yes | The annotation `summary`, at most 256 characters. Text of the source. | `Checkout answers slowly` |
 | `started_at_ns` | `BIGINT` | no | When it started, by the clock of the source, in ns since 1970 UTC. | `1795000000000000000` |
-| `resolved_at_ns` | `BIGINT` | yes | When it ended, in ns since 1970 UTC. NULL while it is open. | `NULL` |
+| `resolved_at_ns` | `BIGINT` | yes | When it ended, in ns since 1970 UTC. NULL when nobody told Tumult that it did. | `NULL` |
 | `first_seen_ns` | `BIGINT` | no | When the first notice came, in ns since 1970 UTC. | `1795000030000000000` |
 | `last_seen_ns` | `BIGINT` | no | When the last notice came, in ns since 1970 UTC. | `1795014430000000000` |
 | `notices` | `BIGINT` | no | How many notices came. 0 when only a connector found it. | `2` |

@@ -3,7 +3,7 @@
 // alert come from another tool. The page shows them as text, and never
 // makes a link of an address that is not on the web.
 
-import { fmtAgo, fmtDuration } from './api';
+import { fmtAgo, fmtDuration, fmtTs } from './api';
 import type {
     Alert,
     AlertReceiver,
@@ -20,7 +20,7 @@ export const ALERTS_GUIDE_URL = 'https://tumult.rs/guides/receive-alerts.html';
 export const ALERTS_OUTLINE_NOTE =
     'Your role reads the names, services and times. An Operator also reads the labels and the description.';
 
-/** What the page lists: the open alerts, the ones that ended, or both. */
+/** What the page lists: the open alerts, the others, or both. */
 export const ALERT_STATES: readonly { value: AlertState | 'all'; label: string }[] = [
     { value: 'all', label: 'all' },
     { value: 'open', label: 'open' },
@@ -86,13 +86,25 @@ export function receiverText(receiver: AlertReceiver): string {
     }
 }
 
-/** Whether an alert is open or ended. */
-export const alertState = (alert: Alert): AlertState =>
-    alert.resolved_at_ns === null ? 'open' : 'past';
+/** When Tumult last found an alert that a connector reads. */
+const lastRead = (alert: Alert): number => alert.confirmed_ns ?? alert.last_seen_ns;
 
-/** How long an alert was open, or `null` while it is. */
-export const alertLasted = (alert: Alert): string | null =>
-    alert.resolved_at_ns === null ? null : fmtDuration(alert.resolved_at_ns - alert.started_at_ns);
+/** How long an alert was open, as far as Tumult knows. */
+export function alertOpenText(alert: Alert): string {
+    if (alert.resolved_at_ns !== null)
+        return `lasted ${fmtDuration(alert.resolved_at_ns - alert.started_at_ns)}`;
+    if (alert.state === 'open') return 'still open';
+    return `open when last read, ${fmtAgo(lastRead(alert))}`;
+}
+
+/** Why nobody can tell if an alert ended, and what to do; `null` for any other alert. */
+export function notReadText(alert: Alert): { why: string; toDo: string } | null {
+    if (alert.state !== 'unknown') return null;
+    return {
+        why: `It was open when Tumult last read it, ${fmtTs(lastRead(alert))}. The connector ${alert.connector} does not read the alerts of ${alert.environment} any more, so Tumult can not tell if it ended.`,
+        toDo: `Look for it in ${sourceLabel(alert.source)}. To let Tumult read it again, put the connector back into the connectors file with alerts in its list read, and start tumultd again.`,
+    };
+}
 
 /** The time to detect, in words: "fired 42.0s after the fault". */
 export const detectedText = (afterNs: number): string =>

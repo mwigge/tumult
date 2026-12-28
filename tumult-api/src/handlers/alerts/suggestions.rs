@@ -20,7 +20,7 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_intelligence::generator::{AlertSuggestion, AlertSuggestions, FromAlerts};
-use tumult_lake::StoredAlert;
+use tumult_lake::{AlertState, StoredAlert};
 
 use crate::auth::Principal;
 use crate::error::{not_found, unprocessable, ApiError};
@@ -71,6 +71,18 @@ fn no_test(why_not: &str, what_to_do: &str) -> Value {
 impl AlertTests {
     /// Whether Tumult can make a test of `alert`, and else why not.
     pub(super) fn of(&self, alert: &StoredAlert) -> Value {
+        if alert.state == AlertState::Unknown {
+            return no_test(
+                "No connector reads this alert any more, so Tumult can not tell if this alert \
+                 ended.",
+                &format!(
+                    "Look for it in its tool. To let Tumult read it again, put the connector \
+                     \"{}\" back into the connectors file with alerts in its list read, and start \
+                     tumultd again.",
+                    alert.connector.as_deref().unwrap_or_default()
+                ),
+            );
+        }
         let sent: Value = serde_json::from_str(&alert.sent_json).unwrap_or(Value::Null);
         let told = sent["labels"]["tumult_symptom"].as_str();
         let service = alert.service.as_deref();

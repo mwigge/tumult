@@ -329,8 +329,9 @@ pub(crate) async fn say_of_each(
     }
     let reads = systems.into_iter().map(|(envs, targets)| {
         let path = state.db_path.as_ref().clone();
+        let readers = state.connectors.alert_readers();
         tokio::task::spawn_blocking(move || {
-            let lake = Lake::read(&path, &envs)?;
+            let lake = Lake::read_beside(&path, &envs, readers.as_deref())?;
             let suggest = |target: String| (target.clone(), lake.suggest_for(&target));
             Ok::<_, String>((envs, targets.into_iter().map(suggest).collect()))
         })

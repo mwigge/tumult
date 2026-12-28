@@ -30,8 +30,9 @@ pub const ALERTS_BY_NAME_WINDOW: Duration = Duration::from_secs(30 * 86_400);
 /// gives.
 pub const ALERT_NAMES_OF_A_SERVICE: u32 = 1000;
 
-/// The first schema with the table of the alerts.
-const FIRST_SCHEMA: i64 = 38;
+/// The first schema that says which connector found an alert. No release has
+/// an older one with alerts.
+const FIRST_SCHEMA: i64 = 40;
 
 /// Which kind of tool an alert is from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +138,22 @@ pub struct AlertRun {
     pub detected_after_ns: i64,
 }
 
+/// What Tumult knows of an alert now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AlertState {
+    /// It is open.
+    Open,
+    /// It ended.
+    Past,
+    /// It was open when a connector last found it, and nothing reads it any
+    /// more: nobody can tell if it ended.
+    Unknown,
+}
+
+/// A connector that reads alerts now: its name, and their environment.
+pub type AlertReader = (String, String);
+
 /// One alert: a row of `alert_events`, with the run it was noticed in.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct StoredAlert {
@@ -158,8 +175,10 @@ pub struct StoredAlert {
     pub summary: Option<String>,
     /// When it started, by the clock of the source.
     pub started_at_ns: i64,
-    /// When it ended, `None` while it is open.
+    /// When it ended, `None` when nobody said that it did.
     pub resolved_at_ns: Option<i64>,
+    /// Whether it is open, by [`AlertFilter::readers`].
+    pub state: AlertState,
     /// When the first notice came.
     pub first_seen_ns: i64,
     /// When the last notice came.
@@ -206,7 +225,7 @@ impl From<AlertRow> for StoredAlert {
 pub struct AlertFilter {
     /// The environments to read. Empty: every environment.
     pub envs: Vec<String>,
-    /// Only the open ones, or only the ones that ended.
+    /// Only the open ones, or only the others.
     pub open: Option<bool>,
     /// The kind of tool that sent them.
     pub source: Option<AlertSource>,
@@ -217,6 +236,10 @@ pub struct AlertFilter {
     pub from_ns: Option<i64>,
     /// The run they were noticed in.
     pub run: Option<String>,
+    /// The connectors that read alerts now. An alert that only another
+    /// connector told of is [`AlertState::Unknown`] until it ends. `None`
+    /// when the caller does not know them: no alert is unknown then.
+    pub readers: Option<Vec<AlertReader>>,
 }
 
 /// The alerts of one name on one service that no run of Tumult was near.
@@ -248,6 +271,14 @@ fn envs_param(envs: &[String]) -> SqlParam {
         return SqlParam::Null;
     }
     SqlParam::text_list(envs)
+}
+
+/// The connectors `readers` as a parameter: NULL when they are not known.
+fn readers_param(readers: Option<&[AlertReader]>) -> Result<SqlParam, StoreError> {
+    let Some(readers) = readers else {
+        return Ok(SqlParam::Null);
+    };
+    Ok(SqlParam::Text(serde_json::to_string(readers)?))
 }
 
 /// `value` as a parameter: NULL when there is none.
@@ -345,6 +376,7 @@ impl Reader {
                 text_param(filter.run.as_deref()),
                 SqlParam::Int(after),
                 SqlParam::Int(i64::from(limit)),
+                readers_param(filter.readers.as_deref())?,
             ],
         )?;
         rows.into_iter()
@@ -355,11 +387,17 @@ impl Reader {
     /// The alerts of `envs` (every environment when empty) that name a
     /// service and were noticed in no run, by service and name, the one that
     /// started last first. They started within [`ALERTS_BY_NAME_WINDOW`] of
-    /// the newest one. A lake of a release without alerts has none.
+    /// the newest one. An alert that is [`AlertState::Unknown`] by `readers`,
+    /// as in [`AlertFilter::readers`], is left out. A lake of a release
+    /// without alerts has none.
     ///
     /// # Errors
     /// Returns an error if the query fails or a row cannot be read.
-    pub fn alerts_by_name(&self, envs: &[String]) -> Result<Vec<AlertsOfAName>, StoreError> {
+    pub fn alerts_by_name(
+        &self,
+        envs: &[String],
+        readers: Option<&[AlertReader]>,
+    ) -> Result<Vec<AlertsOfAName>, StoreError> {
         let version = self.query_json_rows(sql::store::SCHEMA_VERSION_AS_V)?;
         let version = version.first().and_then(|row| row["v"].as_i64());
         if version.is_none_or(|version| version < FIRST_SCHEMA) {
@@ -377,6 +415,7 @@ impl Reader {
                 SqlParam::Int(ns(ALERTS_BY_NAME_WINDOW)),
                 SqlParam::Int(ns(ALERT_AFTER_RUN)),
                 SqlParam::Int(i64::from(ALERT_NAMES_OF_A_SERVICE)),
+                readers_param(readers)?,
             ],
         )?;
         rows.into_iter()

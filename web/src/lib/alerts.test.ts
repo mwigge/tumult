@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
-    alertLasted,
-    alertState,
+    alertOpenText,
     alertmanagerConfig,
     alertsHref,
     cameText,
@@ -11,6 +10,7 @@ import {
     detectedText,
     firstAlert,
     namesText,
+    notReadText,
     receiverText,
     sourceLabel,
     suggestionHref,
@@ -31,6 +31,7 @@ const alert = (over: Partial<Alert> = {}): Alert => ({
     summary: null,
     started_at_ns: 100 * S,
     resolved_at_ns: null,
+    state: 'open',
     first_seen_ns: 101 * S,
     last_seen_ns: 101 * S,
     notices: 1,
@@ -62,12 +63,32 @@ describe('the receiver', () => {
     });
 });
 
-test('an alert is open until it has an end, and then says how long it was open', () => {
-    expect(alertState(alert())).toBe('open');
-    expect(alertLasted(alert())).toBeNull();
-    const ended = alert({ resolved_at_ns: 190 * S });
-    expect(alertState(ended)).toBe('past');
-    expect(alertLasted(ended)).toBe('1m 30s');
+describe('how long an alert was open', () => {
+    beforeEach(() => void vi.useFakeTimers({ now: NOW_MS }));
+    afterEach(() => void vi.useRealTimers());
+
+    const unread = alert({
+        state: 'unknown',
+        source: 'dynatrace',
+        connector: 'dyna',
+        confirmed_ns: (NOW_MS - 180_000) * 1_000_000,
+    });
+
+    test('is said while it is open, when it ended, and when nobody can tell', () => {
+        expect(alertOpenText(alert())).toBe('still open');
+        const ended = alert({ state: 'past', resolved_at_ns: 190 * S });
+        expect(alertOpenText(ended)).toBe('lasted 1m 30s');
+        expect(alertOpenText(unread)).toBe('open when last read, 3m ago');
+    });
+
+    test('has a reason only when no connector reads the alert any more', () => {
+        expect(notReadText(alert())).toBeNull();
+        const said = notReadText(unread);
+        expect(said?.why).toContain(
+            'The connector dyna does not read the alerts of staging any more',
+        );
+        expect(said?.toDo).toContain('Look for it in Dynatrace.');
+    });
 });
 
 test('the alert that fired first after the fault gives the time to detect', () => {

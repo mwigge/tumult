@@ -42,6 +42,7 @@ method[1]:
 let standIn: ChildProcess;
 let standInPage: string;
 let daemon: Daemon;
+let connectorsFile: string;
 
 test.beforeAll(async () => {
     standIn = spawn('python3', ['-B', '-c', START, SERVER], {
@@ -55,7 +56,7 @@ test.beforeAll(async () => {
     standInPage = `http://127.0.0.1:${port}/`;
     const folder = mkdtempSync(join(tmpdir(), 'tumult-stand-in-'));
     const [key, eventsKey] = [join(folder, 'key'), join(folder, 'events-key')];
-    const file = join(folder, 'connectors.toml');
+    connectorsFile = join(folder, 'connectors.toml');
     writeFileSync(key, readToken, { mode: 0o600 });
     writeFileSync(eventsKey, eventsToken, { mode: 0o600 });
     const lines = [
@@ -70,8 +71,8 @@ test.beforeAll(async () => {
         'write_back = true',
         `write_key_file = "${eventsKey}"`,
     ];
-    writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600 });
-    daemon = await startDaemon(undefined, { TUMULT_CONNECTORS_FILE: file });
+    writeFileSync(connectorsFile, `${lines.join('\n')}\n`, { mode: 0o600 });
+    daemon = await startDaemon(undefined, { TUMULT_CONNECTORS_FILE: connectorsFile });
 });
 
 test.afterAll(() => {
@@ -122,4 +123,36 @@ test('a finished run is an event on the page of the stand-in', async ({ page }, 
     await expect(event).toContainText('entityName.equals("demo-app")');
     await expect(page.getByText('This is not Dynatrace.')).toBeVisible();
     await page.screenshot({ path: info.outputPath('stand-in.png') });
+});
+
+/** Stop the daemon, and start one on its lake once it let go of it. */
+async function startAgain(settings: Record<string, string>): Promise<void> {
+    const lake = { TUMULT_LAKE_PATH: join(daemon.home, 'lake.duckdb') };
+    const home = daemon.home;
+    daemon.stop();
+    await expect(async () => {
+        daemon = { ...(await startDaemon(undefined, { ...lake, ...settings })), home };
+    }).toPass({ timeout: 60_000 });
+}
+
+test('an alert is not called open while its connector is out of the file', async ({
+    page,
+}, info) => {
+    test.setTimeout(120_000);
+    const row = page.getByRole('row', { name: /made up by dynatrace-stand-in/ });
+
+    await startAgain({});
+    await page.goto(`${daemon.base}/alerts`);
+    await expect(row).toContainText('open when last read, ');
+    await expect(row).not.toContainText('still open');
+    await expect(page.getByTestId('connector')).toHaveCount(0);
+    await row.getByRole('button').first().click();
+    await expect(page.getByTestId('not-read')).toContainText('can not tell if it ended');
+    await page.screenshot({ path: info.outputPath('alert-not-read.png') });
+    await page.goto(`${daemon.base}/alerts?state=open`);
+    await expect(page.getByText('none of them is open')).toBeVisible();
+
+    await startAgain({ TUMULT_CONNECTORS_FILE: connectorsFile });
+    await page.goto(`${daemon.base}/alerts?state=open`);
+    await expect(row).toContainText('still open');
 });

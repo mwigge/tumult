@@ -428,7 +428,11 @@ fn sql_that_a_caller_wrote_does_not_read_the_alerts() {
 
 fn by_name(store: &Store, envs: &[&str]) -> Vec<AlertsOfAName> {
     let envs: Vec<String> = envs.iter().map(ToString::to_string).collect();
-    store.read_only().unwrap().alerts_by_name(&envs).unwrap()
+    store
+        .read_only()
+        .unwrap()
+        .alerts_by_name(&envs, None)
+        .unwrap()
 }
 
 #[test]
@@ -531,10 +535,10 @@ fn a_lake_of_a_release_without_alerts_has_none_by_name() {
     let (_dir, store) = lake();
     keep(&store, &[firing("a", 0)], 0);
     let set = |sql: &str| store.writer().unwrap().execute(sql, []).unwrap();
-    set("UPDATE schema_meta SET value = 38 WHERE key = 'version'");
+    set("UPDATE schema_meta SET value = 40 WHERE key = 'version'");
     assert_eq!(by_name(&store, &[]).len(), 1, "the first one with alerts");
 
-    set("UPDATE schema_meta SET value = 37 WHERE key = 'version'");
+    set("UPDATE schema_meta SET value = 39 WHERE key = 'version'");
     set("DROP TABLE alert_events");
     assert_eq!(by_name(&store, &[]), []);
 }

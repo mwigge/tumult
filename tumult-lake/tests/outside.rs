@@ -6,9 +6,9 @@
 
 use duckdb::Connection;
 use tumult_lake::{
-    AlertFilter, AlertNotice, AlertSource, ConnectorFeed, OutsideCall, OutsideFacts, OutsideHour,
-    OutsideRead, OutsideService, ServerKind, SpanRow, Store, StoredAlert, Writer, OUTSIDE_CALLS,
-    OUTSIDE_HOURS_A_DAY, OUTSIDE_SERVICES,
+    AlertFilter, AlertNotice, AlertSource, AlertState, AlertsOfAName, ConnectorFeed, OutsideCall,
+    OutsideFacts, OutsideHour, OutsideRead, OutsideService, ServerKind, SpanRow, Store,
+    StoredAlert, Writer, OUTSIDE_CALLS, OUTSIDE_HOURS_A_DAY, OUTSIDE_SERVICES,
 };
 
 const SECOND_NS: i64 = 1_000_000_000;
@@ -405,6 +405,84 @@ fn an_alert_with_another_start_or_other_labels_or_of_another_environment_is_anot
         .keep_alerts(&[message("f1", T0 + 2_000_000)], T0 + 3 * MINUTE_NS)
         .unwrap();
     assert_eq!(lake.alerts().len(), 5);
+}
+
+/// Each alert of `lake` with its state, by who reads alerts now.
+fn states(lake: &Lake, readers: Option<&[(&str, &str)]>) -> Vec<(String, AlertState)> {
+    let owned = |(name, env): &(&str, &str)| (name.to_string(), env.to_string());
+    let filter = AlertFilter {
+        readers: readers.map(|all| all.iter().map(owned).collect()),
+        ..AlertFilter::default()
+    };
+    let all = lake.store.read_only().unwrap().alerts(&filter, 100);
+    let mut all: Vec<_> = all
+        .unwrap()
+        .into_iter()
+        .map(|alert| (alert.fingerprint, alert.state))
+        .collect();
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    all
+}
+
+/// Nothing is written for it, so the same lake says something else when the
+/// connector is back.
+#[test]
+fn an_alert_that_only_a_connector_told_of_is_unknown_while_that_connector_is_gone() {
+    use AlertState::{Open, Past, Unknown};
+    let lake = lake();
+    let writer = lake.writer();
+    let both = [alert("both", T0), alert("ended", T0), alert("read", T0)];
+    keep(&writer, "signoz", T0 + MINUTE_NS, open(&both));
+    let sent = [message("both", T0), message("sent", T0)];
+    writer.keep_alerts(&sent, T0 + 2 * MINUTE_NS).unwrap();
+    let still = [alert("both", T0), alert("read", T0)];
+    keep(&writer, "signoz", T0 + 3 * MINUTE_NS, open(&still));
+    let named = |of_read| {
+        [
+            ("both", Open),
+            ("ended", Past),
+            ("read", of_read),
+            ("sent", Open),
+        ]
+        .map(|(name, state)| (name.to_string(), state))
+    };
+
+    for (readers, of_read) in [
+        (None, Open),
+        (Some(&[("signoz", "staging")][..]), Open),
+        (
+            Some(&[("other", "staging"), ("signoz", "staging")][..]),
+            Open,
+        ),
+        (Some(&[][..]), Unknown),
+        (Some(&[("other", "staging")][..]), Unknown),
+        (Some(&[("signoz", "production")][..]), Unknown),
+    ] {
+        assert_eq!(states(&lake, readers), named(of_read), "{readers:?}");
+    }
+
+    // The connector is back, and its tool lists the alert no more.
+    keep(&writer, "signoz", T0 + 9 * MINUTE_NS, open(&[]));
+    assert_eq!(states(&lake, Some(&[]))[2], ("read".to_string(), Past));
+}
+
+#[test]
+fn an_alert_that_nobody_reads_any_more_does_not_count_by_its_name() {
+    let lake = lake();
+    let writer = lake.writer();
+    // The one that is not read started much later than the one that was sent.
+    let late = alert("read", T0 + 40 * DAY_NS);
+    keep(&writer, "signoz", T0 + 40 * DAY_NS, open(&[late]));
+    writer.keep_alerts(&[message("sent", T0)], T0).unwrap();
+    let starts = |readers: Option<&[(String, String)]>| -> Vec<(i64, i64)> {
+        let reader = lake.store.read_only().unwrap();
+        let rows = reader.alerts_by_name(&[], readers).unwrap();
+        let of = |row: &AlertsOfAName| (row.open, row.last_started_at_ns);
+        rows.iter().map(of).collect()
+    };
+
+    assert_eq!(starts(None), [(1, T0 + 40 * DAY_NS)]);
+    assert_eq!(starts(Some(&[])), [(1, T0 + 345_678)]);
 }
 
 #[test]

@@ -28,6 +28,7 @@ export const OPEN: Alert = {
     summary: 'Checkout answers slowly',
     started_at_ns: NOW_NS - 12 * MINUTE_NS,
     resolved_at_ns: null,
+    state: 'open',
     first_seen_ns: NOW_NS - 11 * MINUTE_NS,
     last_seen_ns: NOW_NS - 2 * MINUTE_NS,
     notices: 3,
@@ -58,10 +59,28 @@ export const noticed = (run: string, seconds: number, over: Partial<Alert> = {})
     severity: 'warning',
     started_at_ns: NOW_NS - 90 * MINUTE_NS,
     resolved_at_ns: NOW_NS - 85 * MINUTE_NS,
+    state: 'past',
     run: { id: run, name: 'pg-failover', detected_after_ns: seconds * 1_000_000_000 },
     test: null,
     ...over,
 });
+
+/** An alert that was open when its connector was taken out of the file. */
+export const NOT_READ: Alert = {
+    ...OPEN,
+    id: 'alert-not-read',
+    name: 'CartSlow',
+    source: 'dynatrace',
+    state: 'unknown',
+    notices: 0,
+    connector: 'dynatrace-stand-in',
+    confirmed_ns: NOW_NS - 180 * MINUTE_NS,
+    test: {
+        can_make: false,
+        why_not: 'Tumult can not tell if this alert ended.',
+        what_to_do: 'Look for it in its tool.',
+    },
+};
 
 export const alertList = (alerts: Alert[], over: Partial<AlertList> = {}): AlertList => ({
     count: alerts.length,

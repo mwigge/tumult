@@ -41,14 +41,36 @@ WHERE
     )
 ";
 
+/// Each alert with its state, `told`: `past` once it ended, and else `open`,
+/// or `unknown` when only a connector told of it and that one is not in `$9`:
+/// the connectors that read alerts now, a JSON list of the name and the
+/// environment of each, or NULL when they are not known. A message can still
+/// end an alert that one came for.
+///
 /// The alerts that the parameters `$1` to `$5` keep, `kept`, and the run
 /// each was noticed in, `noticed`: the first part of [`ALERTS`], which says
 /// what they mean, and of [`ALERTS_BY_NAME`].
 macro_rules! kept_and_noticed {
     () => {
         "
-WITH kept AS (
-    SELECT * FROM alert_events
+WITH told AS (
+    SELECT
+        *,
+        CASE
+            WHEN resolved_at_ns IS NOT NULL THEN 'past'
+            WHEN notices > 0 OR CAST($9 AS VARCHAR) IS NULL THEN 'open'
+            WHEN
+                list_contains(
+                    from_json(CAST($9 AS VARCHAR), '[[\"VARCHAR\"]]'), [connector, environment]
+                )
+                THEN 'open'
+            ELSE 'unknown'
+        END AS state
+    FROM alert_events
+),
+
+kept AS (
+    SELECT * FROM told
     WHERE
         (
             $1 IS NULL
@@ -58,14 +80,14 @@ WITH kept AS (
         )
         AND (
             CAST($2 AS BOOLEAN) IS NULL
-            OR (resolved_at_ns IS NULL) = CAST($2 AS BOOLEAN)
+            OR (state = 'open') = CAST($2 AS BOOLEAN)
         )
         AND (CAST($3 AS VARCHAR) IS NULL OR source = CAST($3 AS VARCHAR))
         AND (CAST($4 AS VARCHAR) IS NULL OR service = CAST($4 AS VARCHAR))
         AND (
             CAST($5 AS BIGINT) IS NULL
             OR started_at_ns >= CAST($5 AS BIGINT)
-            OR resolved_at_ns IS NULL
+            OR state = 'open'
         )
 ),
 
@@ -154,8 +176,8 @@ LIMIT $8
 /// The alerts that were noticed in no run, by what they are about: for each
 /// environment, service, name and label `tumult_symptom`, how many alerts,
 /// how many of them are open, and when the first and the last started. The
-/// parameters `$1` to `$5` and `$7` are those of [`ALERTS`]. Only the ones
-/// that started within `$6` ns before the newest one count, so the answer
+/// parameters `$1` to `$5`, `$7` and `$9` are those of [`ALERTS`]. One that is
+/// `unknown` does not count. Only the ones that started within `$6` ns before the newest one count, so the answer
 /// reads no clock. The one that started last comes first, at most `$8` names
 /// of one service.
 pub(crate) const ALERTS_BY_NAME: &str = concat!(
@@ -167,7 +189,7 @@ SELECT
     k.name,
     k.sent_json ->> '$.labels.tumult_symptom' AS symptom,
     count(*) AS alerts,
-    count(*) FILTER (WHERE k.resolved_at_ns IS NULL) AS open,
+    count(*) FILTER (WHERE k.state = 'open') AS open,
     min(k.started_at_ns) AS first_started_at_ns,
     max(k.started_at_ns) AS last_started_at_ns,
     max(k.first_seen_ns) AS newest_seen_ns
@@ -176,7 +198,11 @@ LEFT JOIN noticed AS n ON k.id = n.id
 WHERE
     n.id IS NULL
     AND k.service IS NOT NULL
-    AND k.started_at_ns > (SELECT max(l.started_at_ns) FROM kept AS l) - CAST($6 AS BIGINT)
+    AND k.state <> 'unknown'
+    AND k.started_at_ns > (
+        SELECT max(l.started_at_ns) FROM kept AS l
+        WHERE l.state <> 'unknown'
+    ) - CAST($6 AS BIGINT)
 GROUP BY k.environment, k.service, k.name, symptom
 QUALIFY
     row_number() OVER (

@@ -246,6 +246,7 @@ const EXPECTED: Record<ToneKind, [string, Tone][]> = {
     alert: [
         ['open', 'warn'],
         ['past', 'neutral'],
+        ['unknown', 'neutral'],
     ],
     alertlevel: [
         ['critical', 'fail'],
