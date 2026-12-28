@@ -106,23 +106,25 @@ See [when no approval can release a run](../architecture/runs-and-approvals.md#w
 ### Draft
 
 Route `/drafts/{id}`, and `?version=` for one version; without it, the one asked
-for last. Who drafted this experiment, why, and what comes next?
+for last. With the id of a candidate it shows a suggested test that has no draft
+yet. What does this test do, why, and how do I start it?
 
 | Part | What it shows | Data from |
 |---|---|---|
-| Who | "Drafted by an agent for olga", and the name the agent gave itself, which nothing checks | `GET /api/drafts/{id}`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
-| What comes next | What a person has to do. **Start this test** asks for the run once the dry run says that it may start (Operator), and a link opens New run with the draft picked | The same; `POST /api/runs` |
-| What came of it | One sentence, each run of each version, and the open risks that rest on them | The same; `runs` |
-| Why this test | Each rule that fired, and what the run would prove | The same |
+| The top | What the test does and when it passes. **Start this test** asks for the run once the dry run says that it may start (Operator). Of a suggested test it makes the draft first. Else the page says why it can not start | `GET /api/drafts/{id}` or `GET /api/candidates/{id}`; `POST /api/drafts`, `POST /api/runs`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
+| What came of it | One sentence, each run of each version, and the open risks that rest on them. Only once a run was asked for | `GET /api/drafts/{id}`; `runs` |
+| Why this test | The reasons, in words | The same |
+| What it does, step by step | What a run does, from the first check to the undo | The same |
 | Planned blast radius | What the plan hits. A viewer reads the words of the draft | `POST /api/runs/dry-run` (Operator) |
-| What it sets | Each argument, its value and where it came from | `GET /api/drafts/{id}` |
-| The experiment, Versions | The text, and the hash of each version. An approval of one is none of the next | The same |
+| For a reviewer | "Drafted by an agent for olga", and the name the agent gave itself, which nothing checks. What a run that passes shows, and the rules that suggest the test | `GET /api/drafts/{id}` |
+| What it sets | Each argument, its value and where it came from | The same |
+| The experiment, Versions | The text, a link that opens New run with the draft picked, and the hash of each version. An approval of one is none of the next | The same |
 
 Only those who see the environment of a draft open its page. The page approves
 nothing: a run that it asks for waits for its approval, as one of New run does.
 
-- **API:** `GET /api/drafts/{id}`, `POST /api/runs/dry-run`, `POST /api/runs`,
-  `GET /api/starmap/dependants`.
+- **API:** `GET /api/drafts/{id}`, `GET /api/candidates/{id}`, `POST /api/drafts`,
+  `POST /api/runs/dry-run`, `POST /api/runs`, `GET /api/starmap/dependants`.
 
 ### Run detail
 

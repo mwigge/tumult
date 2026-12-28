@@ -14,13 +14,13 @@ so you can see whether your service copes next time.
 ```mermaid
 flowchart TD
     accTitle: From an alert to a test
-    accDescr: An alert on a service that a registered experiment names is looked up in a fixed table. A symptom with a fault leads to a suggested test. A person makes the draft, reads it and starts it. An alert that came during a run, or that has no fitting row, leads to no test, and the page says why.
+    accDescr: An alert on a service that a registered experiment names is looked up in a fixed table. A symptom with a fault leads to a suggested test. A person reads the test and starts it. An alert that came during a run, or that has no fitting row, leads to no test, and the page says why.
     A[Alert] --> R{Came during<br/>a run of Tumult?}
     R -->|yes| D[Proof that your<br/>monitoring saw it]
     R -->|no| T{Table: symptom<br/>and kind of service}
     T -->|a fault fits| S[Suggested test]
     T -->|none fits| W[No test, and why]
-    S -->|a person| F[Draft with its reasons]
+    S -->|a person| F[Read what it does<br/>and why]
     F -->|a person| X[Run, by the normal rules]
 ```
 
@@ -35,22 +35,31 @@ repeats the **symptom**. It does not say what caused the alert.
 2. **Register an experiment for the service.** It tells Tumult how to reach
    `orders-db`: here its container.
 3. **An alert comes.** `PostgresqlDown` fires on `orders-db` in `staging`.
-4. **Open Alerts.** The row has the button **Make this test**. The page
-   **Resilience** has the same suggestion, with the count of the alerts.
-5. **Read the draft.** It says why, what the test hits and how it ends. Press
-   **Start this test**.
-6. **Approve the run.** Outside production you may approve your own run. In
+4. **Open Resilience.** The suggestion is two lines:
+
+   > **Stop orders-db without warning, and start it again after 2 seconds**<br/>
+   > It must be back within 10 seconds. Suggested by 3 alerts in staging, the
+   > last 5m ago.
+
+5. **Press See the test.** The page says what the test does step by step, why,
+   and what may feel it. A look keeps nothing and starts nothing. The page
+   **Alerts** has the same link in the row of the alert.
+6. **Press Start this test.** Tumult keeps the test as a draft in your name and
+   asks for its run.
+7. **Approve the run.** Outside production you may approve your own run. In
    production another person does.
 
 The run stops the container, starts it again and checks that the database is
 back in time. When it passes, the suggestion is gone. When the alert fires
 again, it returns.
 
-The suggestion says:
+The page of the test says why:
 
 > 3 alerts came, the first on 2026-11-18 11:06 UTC and the last on 2026-11-20
 > 09:14 UTC. What it says of orders-db: it went down, or restarts again and
 > again. This test repeats the symptom. It does not show what caused the alert.
+
+A Viewer reads the same page, without the button.
 
 ## When an alert leads to a test
 
@@ -114,7 +123,7 @@ and then says who put it away and why.
 ## Agents
 
 `tumult_suggest_experiments` lists these tests with the others, under the rule
-`alerted-without-test`. The names of the alerts are in one field,
+`alerted-without-test`. The field `summary` has the words of the page. The names of the alerts are in one field,
 `alert_names_from_outside`: cut, without hidden characters, and in no sentence
 of Tumult. A draft holds none of them. An agent can not put a suggestion away.
 
@@ -125,7 +134,8 @@ curl -H "Authorization: Bearer $TUMULT_DAEMON_TOKEN" \
   "$TUMULT_DAEMON_URL/api/alerts/suggestions?environment=staging"
 ```
 
-`POST /api/drafts` with the `candidate` of a suggestion makes the draft. See the
+`test.summary` has the two lines of a suggestion. `GET /api/candidates/{id}` with
+its `candidate` gives the whole test, and `POST /api/drafts` makes the draft. See the
 [HTTP API](../reference/http-api.md#star-map-scores-and-risks).
 
 ## What was tested

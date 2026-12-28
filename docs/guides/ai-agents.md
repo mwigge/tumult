@@ -95,9 +95,11 @@ The answers below are real, and shortened.
 
 ```json
 { "id": "cand-4f35203171c0a993",
+  "summary": { "does": "Freeze cache for 5 seconds",
+               "passes": "It must answer again within 15 seconds." },
   "function": "tumult-db-redis::simulate-hang", "fits": ["redis"],
   "why": [{ "rule": "never-tested",
-            "says": "No run tested tumult-db-redis::simulate-hang on cache." }],
+            "says": "No test of this kind ran on cache yet." }],
   "may_set": [{ "name": "duration", "min": 4, "max": 20,
                 "means": "how long the server hangs, in seconds" }] }
 ```
@@ -113,8 +115,8 @@ The answers below are real, and shortened.
 ```
 
 The draft is named `simulate-hang on cache: back within 30 s`: 20 s of hang, 5 s
-to come back and 5 s of margin. Its page in Krönika says "Drafted by an agent
-for olga" and shows the reasons. A user who does not see staging does not see the draft.
+to come back and 5 s of margin. Its page in Krönika starts with "Freeze cache for
+20 seconds", shows the reasons, and says "Drafted by an agent for olga". A user who does not see staging does not see the draft.
 
 **3. The run.** `tumult_dry_run` with `{"draft": "draft-a2114e9b9243041e"}` says
 `allowed: true` and gives the `execution_hash`. Olga says yes, and

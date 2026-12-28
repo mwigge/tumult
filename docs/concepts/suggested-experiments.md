@@ -284,8 +284,14 @@ the undo in its method is a second kind of action, and the tier counts kinds.
 
 ## Make a draft of a suggestion
 
-On the daemon, a suggestion becomes a draft that a person reads. Its page
-in Krönika shows who asked for it, the reasons, the text and what comes next.
+Each suggestion has a `summary`: what the test does, when it passes, and its
+steps. The API, the pages, `tumult recommend` and the tools for agents show the
+same words, made from the values of the test.
+
+On the daemon, a person reads a suggested test on its page, and nothing is kept.
+**Start this test** makes the draft and asks for its run. An agent makes the draft
+first, so that a person can read it. The page of a draft shows the same, and
+further down who asked for it.
 
 A caller may set how hard or how long a fault acts, and nothing else:
 
@@ -370,9 +376,11 @@ No run has paused it, so `never-tested` fires for
 
 ```json
 {
+  "summary": { "does": "Freeze orders-db for 4 seconds",
+               "passes": "It must be back within 10 seconds." },
   "function": "tumult-containers::pause-container",
   "why": [{ "rule": "never-tested", "inputs": { "runs": "0" },
-            "says": "No run tested tumult-containers::pause-container on orders-db." }],
+            "says": "No test of this kind ran on orders-db yet." }],
   "probe": { "function": "tumult-db-postgres::ready" },
   "rollback": { "function": "tumult-containers::unpause-container" },
   "tier": { "now": "T3", "bound": "T2" }
