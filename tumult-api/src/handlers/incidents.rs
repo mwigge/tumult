@@ -38,12 +38,16 @@
 //!   as an import checks it, with the same `warnings`; a removal is not
 //!   checked, so any stored link can go.
 //!
+//! The causes that a person confirms are in [`causes`].
+//!
 //! The text of an incident is confidential. Operator and up read every
 //! field and record (`"view": "full"`). A Viewer reads the ids, stages,
 //! dates and links (`"view": "outline"`). An incident belongs to a legal
 //! entity, not to an environment, so the auth layer refuses a user with
 //! environment scopes, as for the other global resources. The `state` and
 //! the `feed` hold no text, so every role reads them.
+
+pub(crate) mod causes;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};

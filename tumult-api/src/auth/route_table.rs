@@ -60,6 +60,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/alerts", Role::Viewer),
     ("POST", "/api/alerts/alertmanager", Role::Viewer),
     ("GET", "/api/connectors", Role::Viewer),
+    ("GET", "/api/odd-behaviour", Role::Viewer),
     ("GET", "/api/otel/conformance", Role::Viewer),
     ("GET", "/api/perf", Role::Viewer),
     ("GET", "/api/dora", Role::Viewer),
@@ -75,6 +76,8 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     // The handler gives the text of an incident to Operator and up only.
     ("GET", "/api/incidents", Role::Viewer),
     ("GET", "/api/incidents/{lei}/{ref}", Role::Viewer),
+    // A cause is a word of a table of Tumult, never text of the incident.
+    ("GET", "/api/incidents/{lei}/{ref}/causes", Role::Viewer),
     ("GET", "/api/perf/{target}", Role::Viewer),
     ("GET", "/api/perf/{target}/version", Role::Viewer),
     ("POST", "/api/perf/{target}/verdicts", Role::Operator),
@@ -148,6 +151,17 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/incidents/import", Role::Operator),
     ("POST", "/api/incidents/{lei}/{ref}/links", Role::Operator),
     ("DELETE", "/api/incidents/{lei}/{ref}/links", Role::Operator),
+    (
+        "POST",
+        "/api/incidents/{lei}/{ref}/causes/read",
+        Role::Operator,
+    ),
+    ("POST", "/api/incidents/{lei}/{ref}/causes", Role::Operator),
+    (
+        "DELETE",
+        "/api/incidents/{lei}/{ref}/causes",
+        Role::Operator,
+    ),
     ("POST", "/api/roi/imports", Role::Operator),
     ("DELETE", "/api/roi/imports/{id}", Role::Operator),
     ("POST", "/api/manual/experiments", Role::Operator),
@@ -350,6 +364,7 @@ mod tests {
         // The alerts of other tools are a read too.
         assert_eq!(required_role("GET", "/api/alerts"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/connectors"), Role::Viewer);
+        assert_eq!(required_role("GET", "/api/odd-behaviour"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/gate/payments-api"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/perf"), Role::Viewer);
         assert_eq!(required_role("GET", "/api/perf/payments-api"), Role::Viewer);
@@ -469,6 +484,12 @@ mod tests {
             required_role("DELETE", "/api/incidents/x/INC-1/links"),
             Role::Operator
         );
+        let causes = "/api/incidents/x/INC-1/causes";
+        assert_eq!(required_role("GET", causes), Role::Viewer);
+        assert_eq!(required_role("POST", causes), Role::Operator);
+        assert_eq!(required_role("DELETE", causes), Role::Operator);
+        let read = "/api/incidents/x/INC-1/causes/read";
+        assert_eq!(required_role("POST", read), Role::Operator);
         assert_eq!(
             required_role("DELETE", "/api/incidents/x/INC-1"),
             Role::Admin
