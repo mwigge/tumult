@@ -32,7 +32,9 @@ pub use generate::{
     DEFAULT_LIMIT, MAX_LIMIT, NOT_OFFERED_MAX,
 };
 pub use knowledge::{FaultRun, Knowledge, Loaded, Peak, SloOn};
-pub use registered::{registered_targets, suggest, target_of_definition, Lake, Registered};
+pub use registered::{
+    registered_targets, suggest, target_of_definition, Lake, Readers, Registered,
+};
 pub use rules::{
     Fired, ALERTED_WITHOUT_TEST, DEPENDENCY_WITHOUT_FALLBACK, FINDING_WITHOUT_RETEST, NEVER_TESTED,
     PEAK_WITHOUT_LOAD_TEST, RULES, SLO_WITHOUT_EXPERIMENT, TESTED_LONG_AGO,

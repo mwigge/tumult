@@ -2,13 +2,19 @@
 //! `PagerDuty`, for the routes of the incidents. They have the name of their
 //! connector where another incident has the LEI of its legal entity, and no
 //! report, so the DORA score says nothing of them.
+//!
+//! An open one that no connector reads any more has the `status` `unknown`:
+//! nobody can tell if it ended. That is worked out from the connectors of
+//! this daemon and not stored, as for an alert
+//! ([`crate::handlers::alerts`]).
 
 use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 use tumult_core::compliance::incidents::LinkKind;
 use tumult_lake::{
-    connector_of, IncidentLink, IncidentSource, IncidentStatus, Reader, StoredToolIncident,
+    connector_of, AlertReader, IncidentLink, IncidentSource, IncidentStatus, Reader,
+    StoredToolIncident,
 };
 
 use super::{link_json, time, View};
@@ -29,6 +35,10 @@ pub(super) fn is_a_tool(owner: &str) -> bool {
 struct Linked {
     incident: StoredToolIncident,
     links: Vec<IncidentLink>,
+    /// Whether a connector reads it now.
+    is_read: bool,
+    /// When its connector last read the incidents of its tool.
+    last_read_ns: Option<i64>,
 }
 
 impl Linked {
@@ -39,6 +49,11 @@ impl Linked {
             .iter()
             .filter(|link| link.kind == LinkKind::Service);
         services.map(|link| link.target.as_str())
+    }
+
+    /// Whether it was open when it was last read, and nothing reads it now.
+    fn is_unknown(&self) -> bool {
+        self.incident.status == IncidentStatus::Open && !self.is_read
     }
 
     /// The test that the incident leads to, or why there is none. With
@@ -52,11 +67,24 @@ impl Linked {
         } = &self.incident;
         if *status == IncidentStatus::Withdrawn {
             return no_test(
-                "Its tool says that it was no incident: it is declined, cancelled, merged into \
-                 another one or private now.",
+                "Its tool took it back or no longer shows it to Tumult: it is declined, cancelled, \
+                 merged into another one, private or deleted.",
                 "Nothing.",
             );
         }
+        if self.is_unknown() {
+            return no_test(
+                "No connector reads this incident any more, so Tumult can not tell if this \
+                 incident ended.",
+                &format!(
+                    "Look for it in its tool. To let Tumult read it again, put the connector \
+                     \"{}\" back into the connectors file with incidents in its list read, and \
+                     start tumultd again.",
+                    self.incident.connector
+                ),
+            );
+        }
+        let title = title.as_deref().unwrap_or_default();
         let of_each: Vec<Value> = self
             .services()
             .map(|service| tests.of_incident(title, service, environment))
@@ -76,15 +104,22 @@ impl Linked {
     fn shown(&self, view: View, tests: &AlertTests) -> Value {
         let one = &self.incident;
         let links: Vec<Value> = self.links.iter().map(link_json).collect();
+        let status = if self.is_unknown() {
+            json!("unknown")
+        } else {
+            json!(one.status)
+        };
         json!({
             "lei": one.owner,
             "connector": one.connector,
             "tool": tool_name(one.source),
             "reference": one.reference,
             "environment": one.environment,
-            "status": one.status,
+            "status": status,
+            "is_read": self.is_read,
+            "last_read_at": self.last_read_ns.map(time),
             "severity": one.severity,
-            "title": (view == View::Full).then_some(&one.title),
+            "title": one.title.as_ref().filter(|_| view == View::Full),
             "link": one.link,
             "started_at": time(one.started_at_ns),
             "ended_at": one.ended_at_ns.map(time),
@@ -104,8 +139,30 @@ fn tool_name(source: IncidentSource) -> &'static str {
     }
 }
 
-/// `incidents` with the links of each.
-fn linked(reader: &Reader, incidents: Vec<StoredToolIncident>) -> Result<Vec<Linked>, String> {
+/// `incidents` with the links of each. `readers` are the connectors that
+/// read incidents now, or `None` when they are not known.
+fn linked(
+    reader: &Reader,
+    incidents: Vec<StoredToolIncident>,
+    readers: Option<&[AlertReader]>,
+) -> Result<Vec<Linked>, String> {
+    if incidents.is_empty() {
+        return Ok(Vec::new());
+    }
+    let feeds = reader.connector_feeds().map_err(|e| e.to_string())?;
+    let last_read = |incident: &StoredToolIncident| {
+        let its_own = feeds.iter().find(|feed| {
+            (&*feed.feed, &feed.connector, &feed.environment)
+                == ("incidents", &incident.connector, &incident.environment)
+        });
+        its_own.and_then(|feed| feed.last_good_ns)
+    };
+    let is_read = |incident: &StoredToolIncident| {
+        let reads_it = |(name, environment): &AlertReader| {
+            (name, environment) == (&incident.connector, &incident.environment)
+        };
+        readers.is_none_or(|readers| readers.iter().any(reads_it))
+    };
     let mut links: BTreeMap<String, Vec<IncidentLink>> = BTreeMap::new();
     for incident in &incidents {
         if !links.contains_key(&incident.owner) {
@@ -118,6 +175,8 @@ fn linked(reader: &Reader, incidents: Vec<StoredToolIncident>) -> Result<Vec<Lin
         let its_own = of_owner.filter(|link| link.reference == incident.reference);
         Linked {
             links: its_own.cloned().collect(),
+            is_read: is_read(&incident),
+            last_read_ns: last_read(&incident),
             incident,
         }
     };
@@ -126,11 +185,13 @@ fn linked(reader: &Reader, incidents: Vec<StoredToolIncident>) -> Result<Vec<Lin
 
 /// The incidents of every tool, the newest first, and whether there are more.
 pub(super) async fn list(state: &ApiState, view: View) -> Result<Value, ApiError> {
-    let mut found = with_reader(&state.db_path, |reader| {
+    let readers = state.connectors.incident_readers();
+    let mut found = with_reader(&state.db_path, move |reader| {
         let most = u32::try_from(MOST_IN_LIST + 1).unwrap_or(u32::MAX);
         linked(
             reader,
             reader.tool_incidents(most).map_err(|e| e.to_string())?,
+            readers.as_deref(),
         )
     })
     .await?;
@@ -156,10 +217,11 @@ pub(super) async fn detail(
         "no incident '{reference}' of the connector {}",
         connector_of(&owner).unwrap_or_default()
     );
+    let readers = state.connectors.incident_readers();
     let found = with_reader(&state.db_path, move |reader| {
         let found = reader.tool_incident(&owner, &reference);
         let found = found.map_err(|e| e.to_string())?;
-        linked(reader, found.into_iter().collect())
+        linked(reader, found.into_iter().collect(), readers.as_deref())
     })
     .await?;
     let Some(one) = found.first() else {

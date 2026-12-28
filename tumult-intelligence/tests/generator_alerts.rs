@@ -10,8 +10,8 @@ use tumult_core::types::{
     Activity, ActivityType, Experiment, ExperimentStatus, ExperimentTarget, Provider,
 };
 use tumult_intelligence::generator::{
-    AlertSuggestion, Candidate, FitTable, FromAlerts, Lake, TargetClass, ALERTED_WITHOUT_TEST,
-    FINDING_WITHOUT_RETEST, NEVER_TESTED,
+    AlertSuggestion, Candidate, FitTable, FromAlerts, Lake, Readers, TargetClass,
+    ALERTED_WITHOUT_TEST, FINDING_WITHOUT_RETEST, NEVER_TESTED,
 };
 use tumult_lake::{
     AlertNotice, AlertSource, AnalyticsStore, ConnectorFeed, IncidentSource, IncidentStatus,
@@ -730,6 +730,7 @@ impl Made {
             facts: OutsideFacts::Incidents {
                 source: IncidentSource::PagerDuty,
                 seen: seen.to_vec(),
+                every: None,
                 asked: Vec::new(),
             },
         };
@@ -783,6 +784,34 @@ fn an_incident_leads_to_the_test_of_its_symptom_with_an_incident_as_the_reason()
     assert!(came.names.is_empty());
     assert_eq!(came.incidents_named[0].owner, "tool:pager");
     assert_eq!(came.incidents_named[0].reference, "P1");
+}
+
+/// Nobody can tell if it ended.
+#[test]
+fn an_open_incident_that_no_connector_reads_leads_to_no_test() {
+    let made = Made::new(&[shop(TargetClass::Container, "staging")]);
+    let open = ToolIncident {
+        status: IncidentStatus::Open,
+        ..incident("P1", "Shop is down", 0)
+    };
+    made.had(&[open], 5);
+    let pager = ("pager".to_string(), "staging".to_string());
+    let found = |incidents: Vec<(String, String)>| {
+        let readers = Readers {
+            alerts: vec![pager.clone()],
+            incidents,
+        };
+        let lake = Lake::read_beside(&made.path, &[], Some(&readers)).unwrap();
+        lake.from_alerts().all.len()
+    };
+
+    assert_eq!(found(vec![pager.clone()]), 1);
+    assert_eq!(found(Vec::new()), 0);
+    assert_eq!(found(vec![("pager".into(), "prod".into())]), 0);
+
+    // One that is over still says what went wrong.
+    made.had(&[incident("P1", "Shop is down", 0)], 6);
+    assert_eq!(found(Vec::new()), 1);
 }
 
 #[test]

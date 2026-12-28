@@ -4,9 +4,10 @@
 //! in a temp dir.
 
 use serde_json::{json, Value};
+use tumult_api::{ConnectorsFile, KnownConnector};
 use tumult_lake::{
-    IncidentSource, IncidentStatus, OutsideFacts, OutsideRead, PostMortem, RegisteredDefinition,
-    ToolIncident,
+    ConnectorFeed, IncidentSource, IncidentStatus, OutsideFacts, OutsideRead, PostMortem,
+    RegisteredDefinition, ToolIncident,
 };
 
 use crate::alerts::{one_alert, send, token_for_alerts};
@@ -33,11 +34,23 @@ fn incident(reference: &str, title: &str) -> ToolIncident {
     }
 }
 
-/// Keep `seen` as the connector `pager` of staging read them.
-async fn read(srv: &TestServer, seen: Vec<ToolIncident>) {
+/// Keep an incident with the text `text` in the lake at `db`.
+pub(crate) fn keep_at(db: &std::path::Path, text: &str) {
+    let one = ToolIncident {
+        post_mortem: PostMortem::Text(text.into()),
+        ..incident("P1", text)
+    };
+    let (feed, read) = as_read(vec![one]);
+    let writer = tumult_lake::Store::at(db).writer().unwrap();
+    writer.keep_outside(&feed, Some(&read)).unwrap();
+}
+
+/// `seen` as the connector `pager` of staging read them.
+fn as_read(seen: Vec<ToolIncident>) -> (ConnectorFeed, OutsideRead) {
     let facts = OutsideFacts::Incidents {
         source: IncidentSource::PagerDuty,
         seen,
+        every: None,
         asked: Vec::new(),
     };
     let read = OutsideRead {
@@ -47,6 +60,13 @@ async fn read(srv: &TestServer, seen: Vec<ToolIncident>) {
     };
     let mut feed = feed("incidents");
     feed.connector = "pager".into();
+    feed.last_good_ns = Some(T0 + 120 * NS);
+    (feed, read)
+}
+
+/// Keep `seen` as the connector `pager` of staging read them.
+async fn read(srv: &TestServer, seen: Vec<ToolIncident>) {
+    let (feed, read) = as_read(seen);
     exec_write(srv, move |writer| {
         writer
             .keep_outside(&feed, Some(&read))
@@ -55,10 +75,26 @@ async fn read(srv: &TestServer, seen: Vec<ToolIncident>) {
     .await;
 }
 
+/// A connectors file whose connector `pager` of `environment` does `feeds`.
+fn pager(environment: &str, feeds: Vec<&'static str>) -> ConnectorsFile {
+    ConnectorsFile::Taken(vec![KnownConnector {
+        name: "pager".into(),
+        kind: "PagerDuty",
+        environment: environment.into(),
+        feeds,
+    }])
+}
+
 /// A server that knows the Redis server `cache` of staging, with a token of
-/// an admin, an operator and a viewer.
+/// an admin, an operator and a viewer. Its connector `pager` reads the
+/// incidents of staging.
 async fn lab() -> (TestServer, String, String, String) {
-    let srv = spawn_server_in(Some("dev")).await;
+    lab_with(pager("staging", vec!["incidents"])).await
+}
+
+/// [`lab`] with another connectors file.
+async fn lab_with(file: ConnectorsFile) -> (TestServer, String, String, String) {
+    let srv = spawn_server_with_connectors(file).await;
     let toon = redis("staging");
     let hash = tumult_lake::definition_hash(&toon);
     let definition = RegisteredDefinition {
@@ -258,7 +294,13 @@ async fn an_incident_that_leads_to_no_test_says_why_and_what_to_do() {
     assert!(why("ELSEWHERE")
         .await
         .contains("does not know this service"));
-    assert!(why("BACK").await.contains("says that it was no incident"));
+    assert!(why("BACK").await.contains("no longer shows it to Tumult"));
+    let back = get(&srv, &format!("{PAGER}/BACK"), &operator).await;
+    let back = &back["tool_incident"];
+    assert_eq!(
+        (&back["title"], &back["post_mortem"]),
+        (&Value::Null, &Value::Null)
+    );
 }
 
 #[tokio::test]
@@ -303,4 +345,80 @@ async fn the_list_has_the_two_hundred_newest_incidents_of_tools() {
     );
     assert_eq!(found[0]["reference"], "P200");
     assert_eq!(found[0]["ended_at"], Value::Null);
+}
+
+/// An incident that somebody still works on.
+fn open(reference: &str, title: &str) -> ToolIncident {
+    ToolIncident {
+        status: IncidentStatus::Open,
+        ended_at_ns: None,
+        post_mortem: PostMortem::NotRead,
+        ..incident(reference, title)
+    }
+}
+
+#[tokio::test]
+async fn an_open_incident_that_no_connector_reads_any_more_is_not_called_open() {
+    let gone = [
+        ("no file", ConnectorsFile::None),
+        ("an empty file", ConnectorsFile::Taken(Vec::new())),
+        ("another feed", pager("staging", vec!["alerts"])),
+        ("another environment", pager("prod", vec!["incidents"])),
+    ];
+    for (what, file) in gone {
+        let (srv, _, operator, _) = lab_with(file).await;
+        read(&srv, vec![open("P1", "Cache is down")]).await;
+
+        let list = get(&srv, "/api/incidents", &operator).await;
+
+        let one = &list["from_tools"]["incidents"][0];
+        assert_eq!(one["status"], "unknown", "{what}: {one}");
+        assert_eq!(one["is_read"], false, "{what}");
+        assert_eq!(one["last_read_at"], "2026-11-18T11:08:40Z", "{what}");
+        assert_eq!(one["ended_at"], Value::Null, "{what}");
+        let test = &one["test"];
+        assert_eq!(test["can_make"], false, "{what}");
+        let why = test["why_not"].as_str().unwrap();
+        assert!(why.contains("can not tell if this incident ended"), "{why}");
+        let to_do = test["what_to_do"].as_str().unwrap();
+        assert!(
+            to_do.contains("\"pager\" back into the connectors file with incidents"),
+            "{to_do}"
+        );
+        let suggestions = get(&srv, "/api/alerts/suggestions", &operator).await;
+        assert_eq!(suggestions["total"], 0, "{what}: {suggestions}");
+    }
+}
+
+#[tokio::test]
+async fn an_incident_that_ended_stays_so_and_leads_to_its_test_without_its_connector() {
+    let (srv, _, operator, _) = lab_with(ConnectorsFile::None).await;
+    read(&srv, vec![incident("P1", "Cache is down")]).await;
+
+    let one = get(&srv, &format!("{PAGER}/P1"), &operator).await["tool_incident"].clone();
+
+    assert_eq!(
+        (&one["status"], &one["is_read"]),
+        (&json!("over"), &json!(false))
+    );
+    assert_eq!(one["test"]["can_make"], true, "{one}");
+}
+
+#[tokio::test]
+async fn an_open_incident_stays_open_while_it_is_read_and_when_the_file_was_refused() {
+    let known = [
+        pager("staging", vec!["incidents"]),
+        ConnectorsFile::NotTaken,
+    ];
+    for file in known {
+        let what = format!("{file:?}");
+        let (srv, _, operator, _) = lab_with(file).await;
+        read(&srv, vec![open("P1", "Cache is down")]).await;
+
+        let one = get(&srv, &format!("{PAGER}/P1"), &operator).await["tool_incident"].clone();
+
+        assert_eq!(one["status"], "open", "{what}: {one}");
+        assert_eq!(one["is_read"], true, "{what}");
+        assert_eq!(one["test"]["can_make"], true, "{what}: {one}");
+    }
 }

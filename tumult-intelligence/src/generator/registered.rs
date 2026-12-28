@@ -341,6 +341,16 @@ fn put_away_in(reader: &Reader) -> Result<Vec<PutAway>, StoreError> {
         .collect())
 }
 
+/// The connectors of the daemon that read something now, each with its name
+/// and its environment.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Readers {
+    /// Those that read alerts.
+    pub alerts: Vec<AlertReader>,
+    /// Those that read incidents.
+    pub incidents: Vec<AlertReader>,
+}
+
 /// What the generator reads of a lake, for the environments of one caller.
 #[derive(Debug)]
 pub struct Lake {
@@ -353,9 +363,9 @@ pub struct Lake {
 
 impl Lake {
     /// The lake at `path` as one sees it who may see the environments
-    /// `envs`, and every one when there are none in the list. Every alert
-    /// with no end counts as open: who reads only the lake does not know
-    /// which connectors are set up.
+    /// `envs`, and every one when there are none in the list. Every alert and
+    /// every incident with no end counts as open: who reads only the lake does
+    /// not know which connectors are set up.
     ///
     /// # Errors
     ///
@@ -365,9 +375,8 @@ impl Lake {
         Self::read_beside(path, envs, None)
     }
 
-    /// [`Lake::read`] for the daemon, which knows the connectors `readers`
-    /// that read alerts now: an alert that no one reads any more leads to no
-    /// test.
+    /// [`Lake::read`] for the daemon, which knows the connectors `readers`:
+    /// an open alert or incident that no one reads any more leads to no test.
     ///
     /// # Errors
     ///
@@ -375,7 +384,7 @@ impl Lake {
     pub fn read_beside(
         path: &Path,
         envs: &[String],
-        readers: Option<&[AlertReader]>,
+        readers: Option<&Readers>,
     ) -> Result<Self, String> {
         let read = |e: AnalyticsError| {
             tracing::warn!(
@@ -392,8 +401,12 @@ impl Lake {
             FitTable::bundled().map_err(|e| format!("the fit table can not be read: {e}"))?;
         let plugins = tumult_plugin::discovery::bundled();
         let mut knowledge = Knowledge::read_in(&store, envs).map_err(read)?;
-        knowledge.alerts = reader.alerts_by_name(envs, readers).map_err(of_alerts)?;
-        knowledge.incidents = reader.incidents_by_service(envs).map_err(of_alerts)?;
+        knowledge.alerts = reader
+            .alerts_by_name(envs, readers.map(|all| &*all.alerts))
+            .map_err(of_alerts)?;
+        knowledge.incidents = reader
+            .incidents_by_service(envs, readers.map(|all| &*all.incidents))
+            .map_err(of_alerts)?;
         if !(knowledge.alerts.is_empty() && knowledge.incidents.is_empty()) {
             knowledge.put_away = put_away_in(&reader).map_err(of_alerts)?;
         }
