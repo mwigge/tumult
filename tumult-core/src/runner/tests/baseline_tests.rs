@@ -194,8 +194,8 @@ fn skip_takes_no_baseline() {
 #[test]
 fn a_stop_ends_the_baseline_and_no_fault_runs() {
     let exp = experiment(BaselineConfig {
-        duration_s: 600.0,
-        interval_s: 300.0,
+        duration_s: 12.0,
+        interval_s: 6.0,
         ..baseline(BaselineMethod::MeanStddev)
     });
     let reads = Reads::new(&["10"]);
@@ -215,7 +215,7 @@ fn a_stop_ends_the_baseline_and_no_fault_runs() {
     let journal = run_with(&exp, &reads, &config);
 
     stopper.join().unwrap();
-    assert!(started.elapsed() < Duration::from_secs(60));
+    assert!(started.elapsed() < Duration::from_secs(6));
     assert_eq!(journal.status, ExperimentStatus::Interrupted);
     assert!(journal.method_results.is_empty());
 }

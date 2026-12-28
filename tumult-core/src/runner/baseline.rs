@@ -145,14 +145,16 @@ fn watch(
     mut round: impl FnMut(),
 ) -> bool {
     let end = Instant::now() + window;
-    while !left_until(end).is_zero() {
+    loop {
+        if left_until(end).is_zero() {
+            return true;
+        }
         let next = Instant::now() + interval;
         round();
         if !wait_until(next.min(end), stop) {
             return false;
         }
     }
-    true
 }
 
 fn left_until(end: Instant) -> Duration {
