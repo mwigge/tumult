@@ -30,6 +30,7 @@
         RiskReport,
         ScoreTree,
     } from '#lib/types.js';
+    import AlertSuggestions from '#lib/components/AlertSuggestions.svelte';
     import Badge from '#lib/components/Badge.svelte';
     import ChartLegend from '#lib/components/ChartLegend.svelte';
     import EChart from '#lib/components/EChart.svelte';
@@ -341,6 +342,8 @@
         <span class="muted">scanned {fmtAgo(report.as_of_ns)}</span>
     {/if}
 </PageHeader>
+
+<AlertSuggestions canAct={canSuppress} {authOpen} />
 
 {#if error}
     <State kind="error">{error}</State>

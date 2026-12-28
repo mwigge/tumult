@@ -16,11 +16,14 @@
         detectedText,
         receiverText,
         sourceLabel,
+        suggestionHref,
     } from '#lib/alerts.js';
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
+    import { draftOf } from '#lib/make-draft.js';
+    import { errorText } from '#lib/manual.js';
     import { RANGES } from '#lib/ranges.js';
     import { onRow } from '#lib/rows.js';
-    import type { Alert, AlertList, AlertState } from '#lib/types.js';
+    import type { Alert, AlertList, AlertState, MeResponse } from '#lib/types.js';
     import { oneOf, withParam } from '#lib/tabs.js';
     import { webLink } from '#lib/web-link.js';
     import Badge from '#lib/components/Badge.svelte';
@@ -45,6 +48,17 @@
     let list = $state<AlertList | null>(null);
     let error = $state<string | null>(null);
     let openId = $state<string | null>(null);
+    let me = $state<MeResponse | null>(null);
+    // The alert that a test is being made for, and why none was made.
+    let making = $state<string | null>(null);
+    let notMade = $state<{ id: string; why: string } | null>(null);
+    const canMake = $derived(me ? !me.auth_required || (!!me.role && me.role !== 'viewer') : false);
+
+    $effect(() => {
+        api.me()
+            .then((answer) => (me = answer))
+            .catch(() => (me = null));
+    });
 
     $effect(() => {
         const query = {
@@ -73,6 +87,20 @@
         });
     }
 
+    /** One click from an alert to the draft of the test that repeats it. */
+    async function makeTest(alert: Alert, candidate: string) {
+        if (making) return;
+        making = alert.id;
+        notMade = null;
+        try {
+            await goto(await draftOf(candidate));
+        } catch (e) {
+            notMade = { id: alert.id, why: errorText(e) };
+        } finally {
+            making = null;
+        }
+    }
+
     const toggle = (alert: Alert) => (openId = openId === alert.id ? null : alert.id);
     const links = (alert: Alert): [string, string][] =>
         [
@@ -83,7 +111,7 @@
 
 <PageHeader
     title="Alerts"
-    sub="What Alertmanager and Grafana sent, and the test runs they came during"
+    sub="What Alertmanager and Grafana sent, the test runs they came during, and the tests they lead to"
 />
 
 <div class="filters">
@@ -160,7 +188,7 @@
                     <tr>
                         <th></th><th>Alert</th><th>State</th><th>Severity</th><th>Service</th>
                         <th>Environment</th><th>Started</th><th>Lasted</th><th>From</th>
-                        <th>During the run</th>
+                        <th>During the run</th><th>Suggested test</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -201,11 +229,58 @@
                                     </div>
                                 {/if}
                             </td>
+                            <td>
+                                {#if alert.test?.can_make}
+                                    {@const test = alert.test}
+                                    {#if canMake}
+                                        <button
+                                            class="btn"
+                                            disabled={making !== null}
+                                            title="The test {test.does}"
+                                            onclick={(event) => {
+                                                event.stopPropagation();
+                                                void makeTest(alert, test.candidate);
+                                            }}
+                                        >
+                                            {making === alert.id ? 'Making it…' : 'Make this test'}
+                                        </button>
+                                    {/if}
+                                    <a href={suggestionHref(test.suggestion)}>why</a>
+                                {:else if alert.test}
+                                    <span class="dim">
+                                        {alert.test.put_away ? 'put away' : 'none, see why'}
+                                    </span>
+                                {/if}
+                                {#if notMade?.id === alert.id}
+                                    <State kind="error">{notMade.why}</State>
+                                {/if}
+                            </td>
                         </tr>
                         {#if open}
                             <tr class="detail-row">
-                                <td colspan={10}>
+                                <td colspan={11}>
                                     <dl class="facts" data-testid="alert-detail">
+                                        {#if alert.test?.can_make}
+                                            <dt>Suggested test</dt>
+                                            <dd>
+                                                The test {alert.test.does}. It repeats the symptom,
+                                                not the cause.
+                                                <a href={suggestionHref(alert.test.suggestion)}>
+                                                    See the suggestion
+                                                </a>
+                                            </dd>
+                                        {:else if alert.test}
+                                            <dt>No test, why</dt>
+                                            <dd data-testid="no-test">
+                                                {alert.test.why_not}
+                                                {#if alert.test.put_away}
+                                                    {alert.test.put_away.actor}: {alert.test
+                                                        .put_away.reason}
+                                                {/if}
+                                            </dd>
+                                            <dt>What to do</dt>
+                                            <dd>{alert.test.what_to_do}</dd>
+                                        {/if}
                                         <dt>First notice</dt>
                                         <dd>{fmtTs(alert.first_seen_ns)}</dd>
                                         <dt>Last notice</dt>

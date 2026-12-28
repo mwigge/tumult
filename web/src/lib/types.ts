@@ -1243,7 +1243,67 @@ export interface Alert {
     notices: number;
     /** The run it was noticed in, with the time from the fault to the alert. */
     run: { id: string; name: string | null; detected_after_ns: number } | null;
+    /** The test it leads to. `null` for one that came during a run. */
+    test: AlertTest | null;
     sent: AlertSent | null;
+}
+
+/** Whether Tumult can make a test of an alert, and else why not. */
+export type AlertTest =
+    | { can_make: true; suggestion: string; candidate: string; does: string }
+    | {
+          can_make: false;
+          why_not: string;
+          what_to_do: string;
+          suggestion?: string;
+          put_away?: PutAway;
+      };
+
+/** That a person put a suggestion away, and why. */
+export interface PutAway {
+    reason: string;
+    actor: string;
+    at_ns: number;
+}
+
+/** One kind of alert on one service, and the test that repeats it. */
+export interface AlertSuggestion {
+    id: string;
+    service: string;
+    environment: string;
+    symptom: string;
+    /** What the alerts say of the service, such as "it went down". */
+    says: string;
+    alerts: {
+        alerts: number;
+        open: number;
+        first_started_at_ns: number;
+        last_started_at_ns: number;
+        /** Text of others, the newest first. */
+        names: string[];
+        more_names: number;
+    };
+    /** Put away before, and an alert came since. */
+    came_back: boolean;
+    put_away: PutAway | null;
+    /** Absent for one that is put away. */
+    test?: {
+        candidate: string;
+        function: string;
+        does: string;
+        shows: string;
+        blast_radius: string;
+        on_a_service: string | null;
+    };
+}
+
+/** `GET /api/alerts/suggestions`. */
+export interface AlertSuggestions {
+    suggestions: AlertSuggestion[];
+    total: number;
+    put_away: AlertSuggestion[];
+    /** How many kinds of alert lead to no test. */
+    without_a_test: number;
 }
 
 /** How the receiver of alerts is: `off` with no token, `unknown` before the first alert. */
@@ -1612,6 +1672,9 @@ export interface DraftDetail extends DraftVersion {
     newest_version: number;
     came_of_it: DraftOutcome;
 }
+
+/** `POST /api/drafts`: the draft, or why the daemon would not run it. */
+export type MadeDraft = ({ valid: true } & DraftDetail) | { valid: false; error: string };
 
 /** What came of a draft: its runs, the open risks that rest on them, and the
     re-test of the last run that broke something. */

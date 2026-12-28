@@ -1,7 +1,13 @@
 // The answers of `GET /api/alerts` for the mocked tests and the style
 // snapshots: an open alert, one that a run caused, and texts that try to be
 // more than text.
-import type { Alert, AlertList, AlertReceiver } from '../src/lib/types';
+import type {
+    Alert,
+    AlertList,
+    AlertReceiver,
+    AlertSuggestion,
+    AlertSuggestions,
+} from '../src/lib/types';
 import { NOW_NS } from './chart-theme-data';
 
 const MINUTE_NS = 60_000_000_000;
@@ -25,6 +31,12 @@ export const OPEN: Alert = {
     last_seen_ns: NOW_NS - 2 * MINUTE_NS,
     notices: 3,
     run: null,
+    test: {
+        can_make: true,
+        suggestion: 'sug-1',
+        candidate: 'cand-1',
+        does: 'freezes the container for some seconds, and wakes it up again',
+    },
     sent: {
         labels: { alertname: 'CheckoutSlow', service: 'checkout', severity: 'critical' },
         description: 'The 95th percentile is over 2 s for 5 minutes.',
@@ -44,6 +56,7 @@ export const noticed = (run: string, seconds: number, over: Partial<Alert> = {})
     started_at_ns: NOW_NS - 90 * MINUTE_NS,
     resolved_at_ns: NOW_NS - 85 * MINUTE_NS,
     run: { id: run, name: 'pg-failover', detected_after_ns: seconds * 1_000_000_000 },
+    test: null,
     ...over,
 });
 
@@ -59,4 +72,52 @@ export const alertList = (alerts: Alert[], over: Partial<AlertList> = {}): Alert
 /** The answer of a Tumult that no tool sends alerts to. */
 export const NO_ALERTS: AlertList = alertList([], {
     receiver: { state: 'off', last_notice_ns: null },
+});
+
+/** The suggestion that the alert [`OPEN`] leads to. */
+export const SUGGESTION: AlertSuggestion = {
+    id: 'sug-1',
+    service: 'checkout',
+    environment: 'staging',
+    symptom: 'hangs',
+    says: 'it does not answer, or is not healthy',
+    alerts: {
+        alerts: 3,
+        open: 1,
+        first_started_at_ns: NOW_NS - 300 * MINUTE_NS,
+        last_started_at_ns: NOW_NS - 12 * MINUTE_NS,
+        names: ['CheckoutNotReady', 'CheckoutTimeout'],
+        more_names: 0,
+    },
+    came_back: false,
+    put_away: null,
+    test: {
+        candidate: 'cand-1',
+        function: 'tumult-containers::pause-container',
+        does: 'freezes the container for some seconds, and wakes it up again',
+        shows: 'checkout is healthy again, back within 10 seconds of the start of tumult-containers::pause-container, which takes it down for 4 seconds.',
+        blast_radius: 'One container, checkout, in staging.',
+        on_a_service: null,
+    },
+};
+
+/** One that a person put away. */
+export const PUT_AWAY: AlertSuggestion = {
+    ...SUGGESTION,
+    id: 'sug-2',
+    symptom: 'down',
+    says: 'it went down, or restarts again and again',
+    put_away: { reason: 'planned work', actor: 'olga', at_ns: NOW_NS - 60 * MINUTE_NS },
+    test: undefined,
+};
+
+export const suggestionList = (
+    suggestions: AlertSuggestion[],
+    over: Partial<AlertSuggestions> = {},
+): AlertSuggestions => ({
+    suggestions,
+    total: suggestions.length,
+    put_away: [],
+    without_a_test: 0,
+    ...over,
 });

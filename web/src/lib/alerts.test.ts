@@ -4,12 +4,16 @@ import {
     alertLasted,
     alertState,
     alertmanagerConfig,
+    alertsHref,
+    cameText,
     detectedText,
     firstAlert,
+    namesText,
     receiverText,
     sourceLabel,
+    suggestionHref,
 } from './alerts';
-import type { Alert } from './types';
+import type { Alert, AlertSuggestion } from './types';
 
 const S = 1_000_000_000;
 const NOW_MS = 1_795_000_000_000;
@@ -29,6 +33,7 @@ const alert = (over: Partial<Alert> = {}): Alert => ({
     last_seen_ns: 101 * S,
     notices: 1,
     run: null,
+    test: null,
     sent: null,
     ...over,
 });
@@ -78,4 +83,39 @@ test('the lines for Alertmanager name the address of this Tumult', () => {
 test('a source has the name of its tool', () => {
     expect(sourceLabel('grafana')).toBe('Grafana');
     expect(sourceLabel('alertmanager')).toBe('Alertmanager');
+});
+
+describe('a suggestion from alerts', () => {
+    const came = (over: Partial<AlertSuggestion['alerts']> = {}): AlertSuggestion['alerts'] => ({
+        alerts: 3,
+        open: 0,
+        first_started_at_ns: (NOW_MS - 600_000) * 1_000_000,
+        last_started_at_ns: (NOW_MS - 120_000) * 1_000_000,
+        names: ['PaymentsDown'],
+        more_names: 0,
+        ...over,
+    });
+
+    beforeEach(() => void vi.useFakeTimers({ now: NOW_MS }));
+    afterEach(() => void vi.useRealTimers());
+
+    test('says how many alerts came, when, and by which names', () => {
+        expect(cameText(came())).toBe('3 alerts, the last 2m ago');
+        expect(cameText(came({ alerts: 1 }))).toBe('1 alert, 2m ago');
+        expect(namesText(came())).toBe('“PaymentsDown”');
+        expect(namesText(came({ names: ['A', 'B'], more_names: 1 }))).toBe(
+            '“A”, “B” and 1 more name',
+        );
+        expect(namesText(came({ more_names: 7 }))).toBe('“PaymentsDown” and 7 more names');
+    });
+
+    test('is linked from its alerts and back, whatever the names hold', () => {
+        expect(suggestionHref('sug-1')).toBe('/resilience#sug-1');
+        const href = new URL(alertsHref('a&b=c', 'the lab'), 'http://x');
+        expect(Object.fromEntries(href.searchParams)).toEqual({
+            range: '30d',
+            service: 'a&b=c',
+            environment: 'the lab',
+        });
+    });
 });

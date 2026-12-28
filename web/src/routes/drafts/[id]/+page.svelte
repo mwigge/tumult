@@ -2,10 +2,13 @@
     // A draft of an experiment, for a person to read before a run: who asked
     // for it, why the fault is worth a run, what it would hit, its text, and
     // what comes next. Names in it come from outside and show as text.
+    import { goto } from '$app/navigation';
     import { page } from '$app/state';
+    import { alertsHref } from '#lib/alerts.js';
     import { api, fmtAgo, fmtTs, shortId } from '#lib/api.js';
+    import { dryRunBlocked, whoApproves } from '#lib/approval.js';
     import { draftedBy, draftHref, newRunHref } from '#lib/drafts.js';
-    import type { DraftDetail, DryRunScope } from '#lib/types.js';
+    import type { DraftDetail, DryRunResponse, MeResponse } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import MetaRow from '#lib/components/MetaRow.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
@@ -20,9 +23,49 @@
 
     let draft = $state<DraftDetail | null>(null);
     let error = $state<string | null>(null);
-    // The planned blast radius, from a dry run, which starts nothing. It needs
-    // an operator: a viewer reads the words of the draft alone.
-    let scope = $state<DryRunScope | null>(null);
+    // A dry run, which starts nothing: the planned blast radius, and whether
+    // the run may start. It needs an operator: a viewer reads the words of
+    // the draft alone.
+    let dry = $state<DryRunResponse | null>(null);
+    let me = $state<MeResponse | null>(null);
+    let starting = $state(false);
+    let startError = $state<string | null>(null);
+
+    const scope = $derived(dry?.valid ? dry.plan.scope : null);
+    const mayStart = $derived(!!dry?.valid && dry.allowed && !dryRunBlocked(dry));
+    const role = $derived(me && !me.auth_required ? 'admin' : me?.role);
+    const approves = $derived(whoApproves(dry, role));
+    const ofAlerts = $derived(
+        draft?.reasons.why.some((why) => why.rule === 'alerted-without-test') ?? false,
+    );
+
+    $effect(() => {
+        api.me()
+            .then((answer) => (me = answer))
+            .catch(() => (me = null));
+    });
+
+    /** Ask for the run that the dry run is of, by the rules of any run. */
+    async function start() {
+        if (!draft || !dry?.valid || starting) return;
+        starting = true;
+        startError = null;
+        try {
+            const run = await api.startRun(
+                draft.registry_id,
+                {},
+                draft.environment,
+                draft.target ?? undefined,
+                dry.execution_hash,
+            );
+            const waits = run.state === 'pending_approval' ? `?awaiting=${run.tier ?? ''}` : '';
+            await goto(`/runs/${run.run_id}${waits}`);
+        } catch (e) {
+            startError = String(e);
+        } finally {
+            starting = false;
+        }
+    }
 
     $effect(() => {
         const draftId = id;
@@ -30,20 +73,21 @@
         let stale = false;
         draft = null;
         error = null;
-        scope = null;
+        dry = null;
+        startError = null;
         void (async () => {
             try {
                 const read = await api.draft(draftId, wanted);
                 if (stale) return;
                 draft = read;
                 try {
-                    const dry = await api.dryRun(
+                    const answer = await api.dryRun(
                         read.registry_id,
                         {},
                         read.environment,
                         read.target ?? undefined,
                     );
-                    if (!stale && dry.valid) scope = dry.plan.scope;
+                    if (!stale) dry = answer;
                 } catch {
                     // The words of the draft stay.
                 }
@@ -103,6 +147,17 @@
         <ol>
             {#each draft.next as step, i (i)}<li>{step}</li>{/each}
         </ol>
+        {#if mayStart}
+            <p data-testid="draft-start">
+                <button class="primary" disabled={starting} onclick={start}>
+                    {starting ? 'Asking…' : 'Start this test'}
+                </button>
+                {#if approves}<span class="hint">{approves}</span>{/if}
+            </p>
+        {/if}
+        {#if startError}
+            <State kind="error">Failed to start the run: {startError}</State>
+        {/if}
         <a href={newRunHref(draft)}>open it in New run →</a>
     </Panel>
 
@@ -149,6 +204,9 @@
             {/each}
         </ul>
         <p>{draft.reasons.proves.hypothesis}</p>
+        {#if ofAlerts && draft.target}
+            <a href={alertsHref(draft.target, draft.environment)}>see the alerts</a>
+        {/if}
     </Panel>
 
     <Panel title="Planned blast radius" style="margin-bottom: var(--space-4)">

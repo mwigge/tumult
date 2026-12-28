@@ -27,7 +27,8 @@ test('the page of a draft says who it is for, why, and what a person has to do',
         '/runs/run-1',
     );
     await expect(outcome).toContainText('latest_run_failed');
-    // Nothing on the page approves, binds or starts.
+    // Nothing on the page approves or binds, and a run that a dry run does
+    // not allow can not be started here.
     await expect(page.locator('main').getByRole('button')).toHaveCount(0);
     // The address starts with /dr, the page of Disaster recovery.
     await expect(page.locator('nav [aria-current=page]')).toHaveCount(0);
@@ -42,6 +43,72 @@ test('a name from outside shows as text and a draft of a person names no agent',
 
     await expect(page.locator('main img')).toHaveCount(0);
     await expect(page.getByTestId('drafted-by')).toHaveText('Drafted by olga');
+});
+
+test('a draft that a dry run allows starts with one click, by its hash', async ({ page }) => {
+    const base = targetOf('draft').api['/api/runs/dry-run'] as { plan: unknown };
+    const dry = {
+        ...base,
+        allowed: true,
+        refusals: [],
+        execution_hash: 'sha256:abc',
+        execution_context: { env: 'staging', tier: 'T3', needs_another_person: true },
+    };
+    let asked: unknown = null;
+    const api = {
+        '/api/runs/dry-run': dry,
+        '/api/runs': (_url: URL, method: string) =>
+            method === 'POST'
+                ? { run_id: 'run-9', state: 'pending_approval', tier: 'T3' }
+                : { count: 0, runs: [] },
+    };
+    page.on('request', (request) => {
+        const isRun = new URL(request.url()).pathname === '/api/runs';
+        if (isRun && request.method() === 'POST') asked = request.postDataJSON();
+    });
+    await show(page, targetOf('draft', { api }));
+
+    const start = page.getByTestId('draft-start');
+    await expect(start).toContainText('Another person has to approve this run');
+    expect(asked, 'the page starts nothing by itself').toBeNull();
+    await start.getByRole('button', { name: 'Start this test' }).click();
+
+    await expect(page).toHaveURL(/\/runs\/run-9\?awaiting=T3$/);
+    expect(asked).toEqual({
+        registry_id: 'reg-draft-2',
+        vars: {},
+        env: 'staging',
+        target: 'cache',
+        execution_hash: 'sha256:abc',
+    });
+});
+
+test('a draft that no one could approve has no button to start it', async ({ page }) => {
+    const base = targetOf('draft').api['/api/runs/dry-run'] as { plan: unknown };
+    const cannot_approve = { reason: 'x', hint: 'no one' };
+    const api = {
+        '/api/runs/dry-run': {
+            ...base,
+            allowed: true,
+            refusals: [],
+            execution_context: { env: 'staging', tier: 'T3', cannot_approve },
+        },
+    };
+    await show(page, targetOf('draft', { api }));
+    await expect(page.getByTestId('draft-why')).toBeVisible();
+    await expect(page.getByTestId('draft-start')).toHaveCount(0);
+});
+
+test('a draft from an alert leads back to the alerts', async ({ page }) => {
+    const reasons = draft.reasons as { why: unknown[] };
+    const why = [{ rule: 'alerted-without-test', says: 'An alert came.', inputs: {} }];
+    const api = { '/api/drafts/draft-1': { ...draft, reasons: { ...reasons, why } } };
+    await show(page, targetOf('draft', { api }));
+
+    await expect(page.getByRole('link', { name: 'see the alerts' })).toHaveAttribute(
+        'href',
+        '/alerts?range=30d&service=cache&environment=staging',
+    );
 });
 
 test('New run opens with the draft, its environment and its target', async ({ page }) => {
