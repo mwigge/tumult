@@ -1250,7 +1250,7 @@ export interface AlertSent {
 /** An alert of another tool. Its texts come from outside. */
 export interface Alert {
     id: string;
-    source: 'alertmanager' | 'grafana' | 'signoz';
+    source: 'alertmanager' | 'grafana' | 'signoz' | 'dynatrace';
     environment: string;
     fingerprint: string;
     name: string;
