@@ -446,8 +446,8 @@ fn a_list_that_is_older_than_a_message_changes_nothing_the_message_said() {
     let before = lake.rows("alert_events");
 
     // Asked before the messages came, and stored after them.
-    let late = T0 + 2 * MINUTE_NS + 1;
-    keep(&writer, "signoz", late, open(&[alert("f1", T0)]));
+    let asked_before = T0 + 2 * MINUTE_NS + 1;
+    keep(&writer, "signoz", asked_before, open(&[alert("f1", T0)]));
 
     assert_eq!(lake.rows("alert_events"), before);
 }

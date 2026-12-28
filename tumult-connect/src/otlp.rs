@@ -52,7 +52,6 @@ fn kept(answer: &Value) -> Result<(), Problem> {
 /// id of the run, so a run that is sent twice is one trace.
 fn spans_of(run: &RunMark, kronika: Option<&Url>) -> Value {
     let hash = Sha256::digest(format!("tumult.run\0{}", run.run_id));
-    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
     let link = kronika.map(|base| page_of(base, &run.run_id));
     let attributes = [
         ("resilience.experiment.id", Some(run.run_id.as_str())),
@@ -90,6 +89,16 @@ fn spans_of(run: &RunMark, kronika: Option<&Url>) -> Value {
             }],
         }],
     }]})
+}
+
+/// `bytes` in lower-case hex.
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes.iter().fold(String::new(), |mut text, byte| {
+        // Writing to a String can not fail.
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
 }
 
 fn attribute(name: &str, value: &str) -> Value {

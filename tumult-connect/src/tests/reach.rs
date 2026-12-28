@@ -1,7 +1,6 @@
 //! Where a request goes, and what it does with the key.
 
 use std::os::unix::fs::PermissionsExt;
-use std::sync::Arc;
 
 use tumult_core::tool_policy::AddressKind;
 use tumult_test_utils::{Reply, StandIn, TestCa};
@@ -14,7 +13,7 @@ async fn refused(url: &str, addresses: &[&str], more: &str) -> Problem {
     let operator = Operator::new();
     let more = format!("read = [\"alerts\"]\n{more}");
     let connector = operator.connector(url, &more);
-    let names = Arc::new(Names::with("tool.test", addresses));
+    let names = Names::with("tool.test", addresses);
     open_with(&connector, quick(), names)
         .check()
         .await
@@ -79,7 +78,7 @@ async fn a_server_is_reached_by_its_name_below_the_path_of_the_url() {
     let operator = Operator::new();
     let url = format!("http://tool.test:{}/tools/", server.port());
     let connector = operator.connector(&url, "private_address = true\nread = [\"alerts\"]");
-    let names = Arc::new(Names::with("tool.test", &["127.0.0.1"]));
+    let names = Names::with("tool.test", &["127.0.0.1"]);
 
     let checked = open_with(&connector, quick(), names).check().await;
 

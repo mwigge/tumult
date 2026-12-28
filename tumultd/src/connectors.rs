@@ -210,7 +210,7 @@ impl ConnectorJob {
     /// another environment now starts new.
     async fn stored_progress(&self) -> Result<Progress> {
         let stored = self
-            .from_the_lake(|reader| reader.connector_feeds())
+            .ask_the_lake(|reader| reader.connector_feeds())
             .await
             .context("read how far the connectors are")?;
         let mut progress = Progress::new();
@@ -230,7 +230,7 @@ impl ConnectorJob {
         Ok(progress)
     }
 
-    async fn from_the_lake<T: Send + 'static>(
+    async fn ask_the_lake<T: Send + 'static>(
         &self,
         read: impl FnOnce(&tumult_lake::Reader) -> Result<T, tumult_lake::StoreError> + Send + 'static,
     ) -> Result<T> {
@@ -318,7 +318,7 @@ impl ConnectorJob {
             return Ok(Vec::new());
         }
         let environment = connector.environment.clone();
-        self.from_the_lake(move |reader| {
+        self.ask_the_lake(move |reader| {
             reader.known_services(&environment, now - KNOWN_FOR_NS, SERVICES_WITH_SERIES)
         })
         .await
@@ -381,7 +381,7 @@ impl ConnectorJob {
         let since = before.read_to_ns.unwrap_or(now - DAY_NS);
         let runs = {
             let (name, environment) = (name.clone(), environment.clone());
-            self.from_the_lake(move |reader| {
+            self.ask_the_lake(move |reader| {
                 reader.runs_to_send(&name, &environment, since, RUNS_A_TURN)
             })
             .await

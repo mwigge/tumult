@@ -74,8 +74,8 @@ async fn a_daemon_with_a_connectors_file_that_is_not_valid_says_why_and_serves()
 /// The node `id` of the Star Map that `reader` sees.
 async fn star(daemon: &Daemon, reader: &str, id: &str) -> Option<Value> {
     let map = daemon.get("/api/starmap?range=24h", reader).await;
-    let nodes = map["nodes"].as_array().expect("the nodes").iter();
-    nodes.filter(|node| node["id"] == id).cloned().next()
+    let mut nodes = map["nodes"].as_array().expect("the nodes").iter();
+    nodes.find(|node| node["id"] == id).cloned()
 }
 
 #[tokio::test(flavor = "multi_thread")]

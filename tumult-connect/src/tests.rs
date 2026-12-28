@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use tumult_http::Resolve;
@@ -97,7 +96,7 @@ impl Operator {
     fn source_that_reads(&self, server: &StandIn, limits: Limits, read: &str) -> Box<dyn Source> {
         let more = format!("private_address = true\n{read}");
         let connector = self.connector(&server.url(""), &more);
-        open_with(&connector, limits, Arc::new(Names::default()))
+        open_with(&connector, limits, Names::default())
     }
 }
 

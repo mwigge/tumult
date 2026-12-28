@@ -95,10 +95,10 @@ pub(crate) struct Signoz {
 }
 
 impl Signoz {
-    pub(crate) fn new(connector: &Connector, limits: Limits, resolver: Arc<dyn Resolve>) -> Self {
+    pub(crate) fn new(connector: &Connector, limits: Limits, resolver: &Arc<dyn Resolve>) -> Self {
         let client = |url: &Url, key| {
             let private = connector.private_address;
-            Client::new(url.clone(), private, key, limits, Arc::clone(&resolver))
+            Client::new(url.clone(), private, key, limits, Arc::clone(resolver))
         };
         let read_key = KeyOf {
             header: KEY_HEADER,

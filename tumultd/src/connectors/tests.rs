@@ -4,7 +4,6 @@
 use std::cell::Cell;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::{json, Value};
@@ -59,7 +58,7 @@ impl Lab {
             tries: 1,
             ..Limits::default()
         };
-        let source = open_with(&connector, limits, Arc::new(SystemResolver));
+        let source = open_with(&connector, limits, SystemResolver);
         let job = ConnectorJob {
             db_path,
             tools: vec![Tool { connector, source }],

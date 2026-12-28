@@ -229,7 +229,7 @@ pub trait Source: Send + Sync {
 /// The source of `connector`. It sends nothing before it is asked.
 #[must_use]
 pub fn open(connector: &Connector) -> Box<dyn Source> {
-    open_with(connector, Limits::default(), Arc::new(SystemResolver))
+    open_with(connector, Limits::default(), SystemResolver)
 }
 
 /// [`open`], with bounds and a resolver of the caller.
@@ -237,9 +237,10 @@ pub fn open(connector: &Connector) -> Box<dyn Source> {
 pub fn open_with(
     connector: &Connector,
     limits: Limits,
-    resolver: Arc<dyn Resolve>,
+    resolver: impl Resolve + 'static,
 ) -> Box<dyn Source> {
+    let resolver: Arc<dyn Resolve> = Arc::new(resolver);
     match connector.kind {
-        Kind::Signoz => Box::new(Signoz::new(connector, limits, resolver)),
+        Kind::Signoz => Box::new(Signoz::new(connector, limits, &resolver)),
     }
 }

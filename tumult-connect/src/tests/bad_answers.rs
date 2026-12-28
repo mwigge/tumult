@@ -114,7 +114,7 @@ async fn a_server_that_is_not_there_is_not_reached() {
         &format!("http://{}", closed.addr()),
         "private_address = true\nread = [\"alerts\"]",
     );
-    let names = std::sync::Arc::new(super::Names::default());
+    let names = super::Names::default();
 
     let problem = crate::open_with(&connector, quick(), names)
         .check()
