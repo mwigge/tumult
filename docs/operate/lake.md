@@ -45,7 +45,7 @@ Every table, what one row is, and a run traced through them:
 | In: register of information | `tumult roi import <path>`, `POST /api/roi/imports` | `roi_imports` and the four `roi_*` tables | [Import the register of information](../guides/dora-register.md#import-the-register-of-information) |
 | In: manual records | `tumult manual create`, `POST /api/manual/import` | `manual_experiments` and its child tables | [DR exercise by hand](../guides/dr-exercise-by-hand.md) |
 | In: alerts | [Alertmanager or Grafana](../guides/receive-alerts.md) | `alert_events` | [Receive alerts](../guides/receive-alerts.md) |
-| In: connectors | [SigNoz](connect-your-tools.md), read by `tumultd` | `outside_services`, `outside_calls`, `outside_series_hourly`, `alert_events` | [What Tumult reads](connect-your-tools.md#what-tumult-reads) |
+| In: connectors | [SigNoz and Grafana](connect-your-tools.md), read by `tumultd` | `outside_services`, `outside_calls`, `outside_series_hourly`, `alert_events` | [What Tumult reads](connect-your-tools.md#what-tumult-reads) |
 | In: changes | `tumult change record` | `service_changes` | [Record each deploy](../guides/retest-after-change.md#2-record-each-deploy) |
 | Out: query | `tumult analyze --query "<SELECT>"`, read-only | Any table or view | [SQL analytics](../guides/analytics-guide.md) |
 | Out: full backup | `tumult store backup --output <dir>`, then `tumult store restore` | The whole lake, with credentials and attachment files | [Full backup and restore](../guides/data-portability.md#full-backup-and-restore) |

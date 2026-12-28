@@ -110,7 +110,7 @@ The API tests send these client spans, with `peer.service` set to
   `resilience.target.component`, `resilience.target.environment`,
   `ict.entity.id`). Without them it is matched to a system by its name or
   its `app` label.
-- A tool that Tumult reads, such as SigNoz, adds the services and the calls it
+- A tool that Tumult reads, SigNoz or Grafana, adds the services and the calls it
   saw in the range of the map. `seen_by` on the node or the edge says which
   tool, when it saw it first and last, and what it measured. These numbers
   stand beside those of your telemetry and are never added to them. Nothing

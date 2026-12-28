@@ -29,7 +29,7 @@ next to other vocabularies is in
 | Spans and client spans of your services | services, systems, components, entities, external peers, `implements`, `calls`, tier, owner | [Star Map from telemetry](star-map-telemetry.md) |
 | Entity events, when they are on | workloads, hosts, pods and other entities with their liveness, `runs_on` | [Star Map from telemetry](star-map-telemetry.md#deployments-and-hosts-from-entity-events) |
 | `org.yaml`, manifests, a topology file | org units, functions, workloads, `owns`, `depends_on` | [Star Map from files](star-map-files.md) |
-| A connected tool, such as SigNoz | services and `calls` that the tool saw, and `seen_by` | [Connect Tumult to your tools](../operate/connect-your-tools.md) |
+| A connected tool, SigNoz or Grafana | services and `calls` that the tool saw, and `seen_by` | [Connect Tumult to your tools](../operate/connect-your-tools.md) |
 | Runs, manual records, risk suppressions | `tested_by`, `broke`, evidence counts, risks | [Star Map from runs and records](star-map-evidence.md) |
 | The SLOs of the lake | `slo` nodes and `measures` | [SLIs and SLOs](slis-and-slos.md) |
 
@@ -102,7 +102,8 @@ that a connected tool saw has the list **Seen by**.
 
 SigNoz names a database by its kind, such as `postgresql`. When your telemetry
 shows one database of that kind that the service calls, the call is on that
-one. Else the map has an external peer with the name of the kind.
+one. Else the map has an external peer with the name of the kind. Grafana names a
+database by its address, or by its name when the span has no address.
 
 ## Ask the API
 

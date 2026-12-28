@@ -19,7 +19,7 @@ Run Tumult for real.
 | Upgrade the lake, or fix an upgrade that failed | [The lake and its upgrades](lake.md) |
 | Know what is in the lake before you query it | [What the lake holds](lake-tables.md) |
 | Allow a test in an environment, so that its runs start at once outside production | [Execution bindings](../guides/execution-bindings.md) |
-| Let Tumult reach SigNoz, and check that it can read it | [Connect Tumult to your tools](connect-your-tools.md) |
+| Let Tumult read SigNoz or Grafana, and tell it of your runs | [Connect Tumult to your tools](connect-your-tools.md) |
 | Back up, restore, export or move the lake | [Data portability and recovery](../guides/data-portability.md) |
 | Read the logs | [Logging](../guides/logging.md) |
 | Upgrade from 3.1.3 | [Upgrade from 3.1.3 to 3.1.4](../security/upgrade-to-3-1-4.md) |
