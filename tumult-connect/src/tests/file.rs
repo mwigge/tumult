@@ -305,7 +305,7 @@ fn a_grafana_takes_its_runs_at_its_own_address_with_a_key_of_their_own() {
 
     let grafana = &connectors.all()[0];
     assert_eq!(grafana.kind, Kind::Grafana);
-    assert_eq!(grafana.kind.title(), "Grafana");
+    assert_eq!(grafana.title(), "Grafana");
     let role = Kind::Grafana.least_role();
     assert!(role.starts_with("Viewer to read, Editor to write back"));
     assert_eq!(Kind::Signoz.least_role(), "signoz-viewer to read");
@@ -326,6 +326,20 @@ fn a_grafana_takes_its_runs_at_its_own_address_with_a_key_of_their_own() {
 
     let off = GRAFANA.replace("write_back = true", "write_back = false");
     assert_eq!(read(&off).unwrap().all()[0].write_back, None);
+}
+
+#[test]
+fn each_kind_says_its_least_role_why_an_answer_is_a_part_and_how_far_back_it_looks() {
+    let week = Duration::from_secs(604_800);
+    for (kind, role, why, looks_back) in [
+        (Kind::Signoz, "signoz-viewer", "One of its stores", None),
+        (Kind::Grafana, "Viewer", "The Prometheus or the Mimir", None),
+        (Kind::Dynatrace, "storage:events:read", "1 GB", Some(week)),
+    ] {
+        assert!(kind.least_role().contains(role), "{kind:?}");
+        assert!(kind.why_a_part().contains(why), "{kind:?}");
+        assert_eq!(kind.looks_back_for_alerts(), looks_back, "{kind:?}");
+    }
 }
 
 #[test]

@@ -816,7 +816,7 @@ fn an_entry_reads_each_quarter_of_an_hour_and_sends_events_to_the_same_environme
     let connectors = file(&format!("{ENTRY}{back}")).unwrap();
 
     let connector = &connectors.all()[0];
-    assert_eq!(connector.kind.title(), "Dynatrace");
+    assert_eq!(connector.title(), "Dynatrace");
     assert_eq!(connector.every, Duration::from_secs(15 * 60));
     let back = connector.write_back.as_ref().unwrap();
     assert_eq!(back.url.as_str(), "https://abc12345.live.dynatrace.com/");
@@ -853,6 +853,8 @@ fn a_token_goes_only_to_an_environment_of_dynatrace_or_into_your_own_network() {
     .unwrap();
     let back = own.all()[0].write_back.as_ref().unwrap();
     assert_eq!(back.url.as_str(), "https://stand-in:8443/");
+    // Only Dynatrace is called so.
+    assert_eq!(own.all()[0].title(), "Dynatrace stand-in");
 }
 
 #[test]
