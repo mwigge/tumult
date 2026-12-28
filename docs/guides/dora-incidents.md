@@ -26,7 +26,14 @@ and how it reads each report.
 An incident that Tumult read from [PagerDuty or
 incident.io](../operate/connect-your-tools.md#from-an-incident-to-a-test) is in
 these tables too, under the name of its connector. No DORA row and no pillar reads
-it, since your authority got no report of it.
+it, since your authority got no report of it. Its title and its post-mortem are in
+`incident_texts`, which [no SQL of a user
+reads](../operate/connect-your-tools.md#who-reads-the-text).
+
+SQL that a Viewer or the agent of a Viewer sends to `tumult_analyze_store` reads
+every column of `incident_versions` but `fields_json` and `records_json`: they are
+the text of your reports, for an Operator and up, as on the pages. The view
+`incident_latest` reads both, so a Viewer uses the table.
 
 A field of a report is named by its number in the template of ITS (EU)
 2025/302. The fields the score reads:

@@ -470,7 +470,7 @@ Major ICT incidents of a legal entity. Formats:
 | Route | Role | What it does |
 |---|---|---|
 | `POST /api/incidents/import` | operator | Import a file of incident reports. The answer says per incident `created`, `updated` or `duplicate`, and has `warnings`. |
-| `GET /api/incidents` | viewer | The incidents of a legal entity, each as its newest reports give it, with its links and its `state`, and the incident `feed`. `from_tools` has the 200 newest [incidents of your tools](../operate/connect-your-tools.md#from-an-incident-to-a-test), each with its `test`. Query: `lei`, by default the first legal entity of the register. |
+| `GET /api/incidents` | viewer | The incidents of a legal entity, each as its newest reports give it, with its links and its `state`, and the incident `feed`. `from_tools` has the 200 newest [incidents of your tools](../operate/connect-your-tools.md#from-an-incident-to-a-test), each with its `test` and its `status`: `open`, `over`, `withdrawn`, or `unknown` when no connector reads it any more (`is_read`, `last_read_at`). Query: `lei`, by default the first legal entity of the register. |
 | `GET /api/incidents/{lei}/{ref}` | viewer | One incident with its `state` and its `history`: each report, in the order it was sent, with `time_given`. For an incident of a tool `{lei}` is `tool:<connector>`, and the answer has `tool_incident`, with its `post_mortem`. |
 | `POST /api/incidents/{lei}/{ref}/links` | operator | Link an incident to a function, service, workload or test. The answer is `{"added", "warnings"}`. |
 | `DELETE /api/incidents/{lei}/{ref}/links` | operator | Remove a link. Query: `kind`, `target`. The answer is `{"removed"}`. |

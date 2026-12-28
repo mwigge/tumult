@@ -388,8 +388,8 @@ read = ["incidents"]
 ### Where incident.io has it from
 
 The service of an incident comes from a custom field with the name **Service**,
-**Services**, **Affected services** or **Impacted services**. The text of a
-private incident is not kept.
+**Services**, **Affected services** or **Impacted services**. Tumult keeps
+[no text of a private incident](#when-the-text-goes).
 
 ## What is not proven for the incident tools
 
@@ -441,14 +441,35 @@ grave it is for DORA.
 | Its id, title, state, severity, service and times | Who opened it, who took it, who acknowledged it, and every role |
 | The post-mortem of one that is over, 32,000 characters at most | Notes, messages, calls and follow-ups |
 | | Names that the tool gives for the incident, and e-mail addresses: they are taken out of the title and the post-mortem |
+| | The title and the post-mortem of one that is private, declined, merged or deleted in the tool |
 
 **A name that only stands in the text stays**, such as "Kim restarted it". Tumult can
 not know that it is a person. Write roles in a post-mortem, not names.
 
-On the pages and in `GET /api/incidents` the title and the post-mortem are for an
-Operator and up. A Viewer reads the ids, times, services and links there. SQL that a
-user may write on the lake reads the text too, as it does for the reports of a legal
-entity.
+### Who reads the text
+
+The title and the post-mortem are for an Operator and up.
+
+| Way | Viewer | Operator and up |
+|---|---|---|
+| Page **Incidents**, `GET /api/incidents`, `tumult incident` | Ids, state, severity, times, services and links | The text too |
+| Suggested tests | The id of the incident, and what kind of trouble it was | The same |
+| SQL of a user or an agent: `tumult_analyze_store`, `POST /api/ask` | No text | No text |
+| The [portable archive](../guides/data-portability.md#portable-archive) | No text in it | No text in it |
+| A copy of the lake file, such as `tumult store backup` | Who holds the file reads all of it | The same |
+
+### When the text goes
+
+Tumult takes the title and the post-mortem out of the lake at the next read after
+an incident became private, was declined, cancelled or merged, or is no longer
+shown to the key. The incident stays with its id and its times, as **taken back**.
+
+- An incident that did not change for 30 days is looked for once a day.
+- Tumult needs the whole list for this. With more than 1,000 incidents in it, it
+  can not tell what is missing, and the page Alerts has a note.
+- A backup that you made before still has the text.
+- Without its connector in the file Tumult hears of no change, so the text that is
+  there stays.
 
 ## What Tumult reads
 
@@ -491,6 +512,8 @@ with 20,000 calls read every 5 minutes, made the lake 4 MB larger in a day.
   connector back with the same name and environment, and they are open again or
   end, as the tool says. An alert that also came as a message stays open, since a
   message can end it. A file that was refused changes no alert.
+- **And its incidents?** One that was open is then `unknown` too. It leads to no
+  test, and its page says when it was last read. One that is over stays as it is.
 - **What is missed?** An alert that starts and ends between two questions is not seen. Send
   the [messages](../guides/receive-alerts.md) too when that matters: an alert of
   SigNoz or Grafana that comes both ways is one alert.

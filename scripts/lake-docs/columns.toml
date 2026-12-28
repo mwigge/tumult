@@ -927,7 +927,7 @@ incident_count = { meaning = "How many incidents the file held.", example = "1" 
 
 [incident_versions]
 page = "dora"
-row = "One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident. An incident that a [connector](../../operate/connect-your-tools.md#from-an-incident-to-a-test) read from an incident tool is one row too, which changes when the tool changes it."
+row = "One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident. An incident that a [connector](../../operate/connect-your-tools.md#from-an-incident-to-a-test) read from an incident tool is one row too, which changes when the tool changes it. Its title and post-mortem are in `incident_texts`."
 
 [incident_versions.columns]
 lei = { meaning = "The legal entity of the incident. `tool:` and the name of the connector for one of a tool.", example = "529900T8BM49AURSDO55" }
@@ -936,7 +936,7 @@ authority_ref = { meaning = "The reference the competent authority gave: field 3
 stage = { meaning = "The stage of the report: `initial`, `intermediate`, `final` or `reclassified` (a major incident reclassified as non-major). `none` for an incident of a tool, which is no report.", example = "initial" }
 submitted_at_ns = { meaning = "When the report was sent, in nanoseconds since 1970 UTC. When the file gives no time, the latest time it was sent by.", example = "1772454600000000000" }
 content_sha256 = { meaning = "The SHA-256 of the JSON of the report, in lower-case hex. The same report sent again adds no version.", example = "5d0a...c3f2" }
-fields_json = { meaning = "The fields of the report by ITS field number, as JSON. For an incident of a tool: its id 2.1, start 2.2, title 2.4, post-mortem 4.5 and end 4.8.", example = "{\"2.1\":\"INC-1\",\"2.4\":\"payments were down\",...}" }
+fields_json = { meaning = "The fields of the report by ITS field number, as JSON. For an incident of a tool: its id 2.1, start 2.2 and end 4.8.", example = "{\"2.1\":\"INC-1\",\"2.4\":\"payments were down\",...}" }
 records_json = { meaning = "The records of activities of the report, each with `at` and `text`, as JSON.", example = "[{\"at\":\"2026-03-02T08:20:00Z\",\"text\":\"failed over\"}]" }
 source = { meaning = "Where the version came from: `dora-its`, a report to an authority, or `pagerduty` or `incident_io`.", example = "dora-its" }
 import_id = { meaning = "The import that added the version. Links to `incident_imports.import_id`.", example = "imp-1" }
@@ -945,6 +945,16 @@ submitted_at_given = { meaning = "True when the file gives the time the report w
 environment = { meaning = "The environment of the connector that read the incident. NULL for a report.", example = "staging" }
 tool_json = { meaning = "What the tool says of the incident beside its text, as JSON: `status` (`open`, `over` or `withdrawn`), `severity`, `link`, `services`, `started_at_ns` and `ended_at_ns`. NULL for a report.", example = "{\"status\":\"over\",\"severity\":\"P1\",...}" }
 text_asked_ns = { meaning = "When Tumult last asked the tool for the post-mortem, in nanoseconds since 1970 UTC. NULL before the first time and for a report.", example = "1772440200000000000" }
+
+[incident_texts]
+page = "dora"
+row = "One row per incident of a tool that has a text. The row goes when the tool takes the incident back or no longer shows it. No SQL of a caller reads this table, and no snapshot of the lake has it."
+
+[incident_texts.columns]
+lei = { meaning = "`tool:` and the name of the connector.", example = "tool:pagerduty-team" }
+incident_ref = { meaning = "The incident: what its tool calls it. Links to `incident_versions.incident_ref`.", example = "PT4KHLK" }
+title = { meaning = "Its title. Text of the tool.", example = "orders-db is down" }
+post_mortem = { meaning = "Its post-mortem, at most 32,000 characters. Text of the tool. NULL before Tumult read one.", example = "A lock on orders..." }
 
 [incident_links]
 page = "dora"

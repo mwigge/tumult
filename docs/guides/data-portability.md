@@ -149,7 +149,7 @@ An example, cut to one table:
   "fingerprints": { "experiments": "<fingerprint>" },
   "snapshots": { "experiments": "snapshots/experiments/<fingerprint>.parquet" },
   "file_checksums": { "experiments": "<sha256 of the file>" },
-  "excluded_tables": ["users", "sessions", "tokens", "user_env_scopes", "webhooks", "run_recovery_plans", "run_execution_pins", "sightings_backfill", "schema_meta", "schema_ledger"],
+  "excluded_tables": ["users", "sessions", "tokens", "user_env_scopes", "webhooks", "run_recovery_plans", "run_execution_pins", "incident_texts", "sightings_backfill", "schema_meta", "schema_ledger"],
   "attachments": {}
 }
 ```
@@ -161,7 +161,7 @@ the snapshot was written, not proof that every earlier event had arrived.
 The answer of `POST /api/lake/export` calls it `watermark_ns`, and
 `GET /api/lake/status` calls the map `watermarks`.
 
-What the archive holds (70 tables) and leaves out (10):
+What the archive holds (70 tables) and leaves out (11):
 
 | Holds | Leaves out |
 |---|---|
@@ -169,7 +169,7 @@ What the archive holds (70 tables) and leaves out (10):
 | Runs, their steps, load results, probe samples, verdicts, forecasts | Webhook settings |
 | Manual records, their audit trails, plans, sign-offs and files | Recovery plans and execution pins of runs |
 | Approvals, schedules, drafts of experiments, the graph, the declared topology by source, autopilot and agentic runs | The schema tables and the sightings backfill cursor |
-| The function register, daily DORA history, SLOs, incidents, imported registers | |
+| The function register, daily DORA history, SLOs, incidents, imported registers | The titles and post-mortems of the incidents of your [incident tools](../operate/connect-your-tools.md#who-reads-the-text) |
 
 ![The folder of a portable archive after POST /api/lake/export on the demo: _meta.json, snapshots and attachments](../images/3.1.2/screenshots/lake-archive-folder.png)
 

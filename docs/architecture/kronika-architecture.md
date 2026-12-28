@@ -101,7 +101,7 @@ disk. More: [the lake and its upgrades](../operate/lake.md) and
 | Function register | `ict_legal_entities`, `ict_functions`, `ict_function_services`, `ict_register_history` |
 | Scores and findings | `requirement_status_daily`, `maturity_daily`, `house_params_history`, `risk_suppressions`, `perf_verdicts`, `forecasts` |
 | Service level objectives | `slo_definitions`, `slo_daily`, `run_slo_impacts` |
-| Incidents | `incident_imports`, `incident_versions`, `incident_links` |
+| Incidents | `incident_imports`, `incident_versions`, `incident_links`, `incident_texts` |
 | Service changes | `service_changes`, recorded by a person or a CI job through `POST /api/changes` |
 | Register of information | `roi_imports`, `roi_functions`, `roi_providers`, `roi_service_links`, `roi_assessments` |
 | Entities and versions | `entity_versions`, written only with `KRONIKA_ENTITY_EVENTS` set; `service_version_sightings`, `sightings_backfill` |

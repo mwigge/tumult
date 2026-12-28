@@ -83,7 +83,7 @@ the [incident file format](../schemas/incidents.md).
 
 | Part | What it shows | Data from |
 |---|---|---|
-| From your tools | One row per incident that a [connector](../operate/connect-your-tools.md#from-an-incident-to-a-test) read: its state, service, start, how long it lasted and the test it leads to | `GET /api/incidents`, `from_tools` |
+| From your tools | One row per incident that a [connector](../operate/connect-your-tools.md#from-an-incident-to-a-test) read: its state (`unknown` when [no connector reads it any more](../operate/connect-your-tools.md#what-tumult-reads)), service, start, how long it lasted and the test it leads to | `GET /api/incidents`, `from_tools` |
 | Feed | Whether the DORA score reads the incidents, and the last import | `GET /api/incidents`; [`incident_imports`](../operate/lake-tables.md#the-register-the-score-and-dora) |
 | Incident list | One row per incident: reference, stage, when it occurred, when its last report was sent, its loop (`closed`, `open` or `not scored`), late reports and links | `GET /api/incidents`; the view [`incident_latest`](../operate/lake-tables.md#the-views), [`incident_versions`, `incident_links`](../operate/lake-tables.md#the-register-the-score-and-dora) |
 | Empty list | Whether no file was imported yet, or the last import said there was no incident in its period | `GET /api/incidents` |

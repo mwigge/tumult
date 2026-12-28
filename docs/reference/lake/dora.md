@@ -215,7 +215,7 @@ One row per import of an incident file, and one per read of an incident tool tha
 
 ## `incident_versions`
 
-One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident. An incident that a [connector](../../operate/connect-your-tools.md#from-an-incident-to-a-test) read from an incident tool is one row too, which changes when the tool changes it.
+One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident. An incident that a [connector](../../operate/connect-your-tools.md#from-an-incident-to-a-test) read from an incident tool is one row too, which changes when the tool changes it. Its title and post-mortem are in `incident_texts`.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
@@ -225,7 +225,7 @@ One row per report of an incident: one version. An import adds only the reports 
 | `stage` | `VARCHAR` | no | The stage of the report: `initial`, `intermediate`, `final` or `reclassified` (a major incident reclassified as non-major). `none` for an incident of a tool, which is no report. | `initial` |
 | `submitted_at_ns` | `BIGINT` | no | When the report was sent, in nanoseconds since 1970 UTC. When the file gives no time, the latest time it was sent by. | `1772454600000000000` |
 | `content_sha256` | `VARCHAR` | no | The SHA-256 of the JSON of the report, in lower-case hex. The same report sent again adds no version. | `5d0a...c3f2` |
-| `fields_json` | `VARCHAR` | no | The fields of the report by ITS field number, as JSON. For an incident of a tool: its id 2.1, start 2.2, title 2.4, post-mortem 4.5 and end 4.8. | `{"2.1":"INC-1","2.4":"payments were down",...}` |
+| `fields_json` | `VARCHAR` | no | The fields of the report by ITS field number, as JSON. For an incident of a tool: its id 2.1, start 2.2 and end 4.8. | `{"2.1":"INC-1","2.4":"payments were down",...}` |
 | `records_json` | `VARCHAR` | no | The records of activities of the report, each with `at` and `text`, as JSON. | `[{"at":"2026-03-02T08:20:00Z","text":"failed over"}]` |
 | `source` | `VARCHAR` | no | Where the version came from: `dora-its`, a report to an authority, or `pagerduty` or `incident_io`. | `dora-its` |
 | `import_id` | `VARCHAR` | no | The import that added the version. Links to `incident_imports.import_id`. | `imp-1` |
@@ -234,6 +234,17 @@ One row per report of an incident: one version. An import adds only the reports 
 | `environment` | `VARCHAR` | yes | The environment of the connector that read the incident. NULL for a report. | `staging` |
 | `tool_json` | `VARCHAR` | yes | What the tool says of the incident beside its text, as JSON: `status` (`open`, `over` or `withdrawn`), `severity`, `link`, `services`, `started_at_ns` and `ended_at_ns`. NULL for a report. | `{"status":"over","severity":"P1",...}` |
 | `text_asked_ns` | `BIGINT` | yes | When Tumult last asked the tool for the post-mortem, in nanoseconds since 1970 UTC. NULL before the first time and for a report. | `1772440200000000000` |
+
+## `incident_texts`
+
+One row per incident of a tool that has a text. The row goes when the tool takes the incident back or no longer shows it. No SQL of a caller reads this table, and no snapshot of the lake has it.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `lei` | `VARCHAR` | no | `tool:` and the name of the connector. | `tool:pagerduty-team` |
+| `incident_ref` | `VARCHAR` | no | The incident: what its tool calls it. Links to `incident_versions.incident_ref`. | `PT4KHLK` |
+| `title` | `VARCHAR` | no | Its title. Text of the tool. | `orders-db is down` |
+| `post_mortem` | `VARCHAR` | yes | Its post-mortem, at most 32,000 characters. Text of the tool. NULL before Tumult read one. | `A lock on orders...` |
 
 ## `incident_links`
 

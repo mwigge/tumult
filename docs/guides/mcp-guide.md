@@ -929,8 +929,9 @@ each of them, by name:
 | `tumult_analyze_store` | For every role |
 |---|---|
 | Reads | Only the evidence tables of the lake and the views over them: runs, telemetry, experiments, manual records, DORA, SLOs, incidents and changes |
-| Refuses | SQL that reads a table of sign-in or webhooks (`users`, `sessions`, `tokens`, `user_env_scopes`, `webhooks`), the catalog (`duckdb_tables()`, `information_schema`) or a file |
+| Refuses | SQL that reads a table of sign-in or webhooks (`users`, `sessions`, `tokens`, `user_env_scopes`, `webhooks`), what other tools told Tumult (`alert_events`, `incident_texts` and the `outside_` tables), the catalog (`duckdb_tables()`, `information_schema`) or a file |
 | Refuses too | `PIVOT`, more than one statement, and table functions that pick a table as the query runs (`query`, `query_table`, `histogram_values`) |
+| Refuses for a viewer | The text of the reports to an authority: `fields_json` and `records_json` of `incident_versions`, also through the view `incident_latest`. The other columns are there |
 | Takes | `range`, `generate_series` and `unnest` |
 | How it checks | Tumult checks the plan of each query before it runs, so a view, a CTE or a subquery cannot hide a table, and the error names what it refused |
 

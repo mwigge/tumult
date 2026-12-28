@@ -45,7 +45,7 @@ Every table, what one row is, and a run traced through them:
 | In: register of information | `tumult roi import <path>`, `POST /api/roi/imports` | `roi_imports` and the four `roi_*` tables | [Import the register of information](../guides/dora-register.md#import-the-register-of-information) |
 | In: manual records | `tumult manual create`, `POST /api/manual/import` | `manual_experiments` and its child tables | [DR exercise by hand](../guides/dr-exercise-by-hand.md) |
 | In: alerts | [Alertmanager or Grafana](../guides/receive-alerts.md) | `alert_events` | [Receive alerts](../guides/receive-alerts.md) |
-| In: connectors | [SigNoz, Grafana, PagerDuty and incident.io](connect-your-tools.md), read by `tumultd` | `outside_services`, `outside_calls`, `outside_series_hourly`, `alert_events`, and the three `incident_*` tables | [What Tumult reads](connect-your-tools.md#what-tumult-reads) |
+| In: connectors | [SigNoz, Grafana, Dynatrace, PagerDuty and incident.io](connect-your-tools.md), read by `tumultd` | `outside_services`, `outside_calls`, `outside_series_hourly`, `alert_events`, and the four `incident_*` tables | [What Tumult reads](connect-your-tools.md#what-tumult-reads) |
 | In: changes | `tumult change record` | `service_changes` | [Record each deploy](../guides/retest-after-change.md#2-record-each-deploy) |
 | Out: query | `tumult analyze --query "<SELECT>"`, read-only | Any table or view | [SQL analytics](../guides/analytics-guide.md) |
 | Out: full backup | `tumult store backup --output <dir>`, then `tumult store restore` | The whole lake, with credentials and attachment files | [Full backup and restore](../guides/data-portability.md#full-backup-and-restore) |
@@ -113,7 +113,7 @@ each step the ledger does not list, in order.
 | 37 | experiment drafts | Keeps each version of a draft of an experiment: who asked for it, through which client, for which environment and why. No row is changed or deleted. |
 | 39 | topology by source | Keeps what each source of the declared topology declares: its services, their owners and tiers, their dependencies and when it was imported. What an older lake declared goes to the source `file`, with no time. The Star Map stays as it was. |
 | 40 | outside facts | Adds the tables of what a [connector](connect-your-tools.md) reads from a tool of yours: `outside_services`, `outside_calls`, `outside_series_hourly`, `connector_feeds` and `connector_runs`. `alert_events` gets the columns `connector` and `confirmed_ns`, NULL on the alerts of before. |
-| 42 | tool incidents | Keeps the incidents of a [connected incident tool](connect-your-tools.md#from-an-incident-to-a-test) in `incident_versions` too, with the columns `environment`, `tool_json` and `text_asked_ns`, NULL on a report to an authority. The view `incident_latest` reads the reports only. |
+| 42 | tool incidents | Keeps the incidents of a [connected incident tool](connect-your-tools.md#from-an-incident-to-a-test) in `incident_versions` too, with the columns `environment`, `tool_json` and `text_asked_ns`, NULL on a report to an authority. Their titles and post-mortems are in `incident_texts`. The view `incident_latest` reads the reports only. |
 
 A new lake runs the same steps from 26 on, so it cannot differ from an
 upgraded one.
