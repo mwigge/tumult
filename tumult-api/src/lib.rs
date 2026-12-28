@@ -897,6 +897,14 @@ fn routes() -> Router<ApiState> {
             post(handlers::alerts::receive)
                 .layer(DefaultBodyLimit::max(handlers::alerts::MESSAGE_MAX_BYTES)),
         )
+        .route(
+            "/api/alerts/suggestions",
+            get(handlers::alerts::suggestions::list),
+        )
+        .route(
+            "/api/alerts/suggestions/{id}/put-away",
+            post(handlers::alerts::suggestions::put_away),
+        )
         .route("/api/forecast", get(forecast::forecast))
         .route("/api/runs/{id}/impact", get(forecast::run_impact))
         .route(

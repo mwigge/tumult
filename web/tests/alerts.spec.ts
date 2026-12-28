@@ -114,6 +114,7 @@ test('hostile text of an alert stays text and a bad address is no link', async (
         service: EVIL,
         severity: EVIL,
         summary: EVIL,
+        test: null,
         sent: {
             labels: { [EVIL]: EVIL },
             description: EVIL,

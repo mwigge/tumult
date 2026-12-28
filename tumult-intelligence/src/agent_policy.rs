@@ -73,12 +73,8 @@ const REHEARSAL: &str = "tumult-rehearsal::";
 /// Faults that end by themselves and that the fit table does not hold, as
 /// the generator never offers them: each takes a duration, or runs a pack
 /// to its end. Pumba ends its faults too, unless its step is killed midway.
-const ENDS_BY_ITSELF: [&str; 19] = [
-    "tumult-db-mysql::lock-table",
-    "tumult-db-postgres::lock-table",
+const ENDS_BY_ITSELF: [&str; 15] = [
     "tumult-db-redis::simulate-failover",
-    "tumult-kubernetes::pod_network_latency",
-    "tumult-kubernetes::pod_stress",
     "tumult-pumba::iptables-loss",
     "tumult-pumba::netem-corrupt",
     "tumult-pumba::netem-delay",

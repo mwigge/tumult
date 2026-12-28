@@ -41,18 +41,12 @@ WHERE
     )
 ";
 
-/// The alerts, the one that started last first, at most `$8` of them, each
-/// with the run it was noticed in. A NULL parameter keeps every alert: the
-/// environments `$1` (a JSON list), whether it is open `$2`, the source
-/// `$3`, the service `$4`, the time `$5` it started at or after unless it
-/// is open, and the run `$6`.
-///
-/// An alert was noticed in a run on its service, in its environment, when
-/// it started after the fault of the run and no more than `$7` ns after the
-/// end of the run. Of two such runs it is the one whose fault came last.
-/// The fault is the first action of the method, by the journal of the run
-/// or else by its trace, and the start of the run when neither says.
-pub(crate) const ALERTS: &str = "
+/// The alerts that the parameters `$1` to `$5` keep, `kept`, and the run
+/// each was noticed in, `noticed`: the first part of [`ALERTS`], which says
+/// what they mean, and of [`ALERTS_BY_NAME`].
+macro_rules! kept_and_noticed {
+    () => {
+        "
 WITH kept AS (
     SELECT * FROM alert_events
     WHERE
@@ -126,7 +120,24 @@ noticed AS (
             ORDER BY t.fault_at_ns DESC, t.experiment_id ASC
         ) = 1
 )
+"
+    };
+}
 
+/// The alerts, the one that started last first, at most `$8` of them, each
+/// with the run it was noticed in. A NULL parameter keeps every alert: the
+/// environments `$1` (a JSON list), whether it is open `$2`, the source
+/// `$3`, the service `$4`, the time `$5` it started at or after unless it
+/// is open, and the run `$6`.
+///
+/// An alert was noticed in a run on its service, in its environment, when
+/// it started after the fault of the run and no more than `$7` ns after the
+/// end of the run. Of two such runs it is the one whose fault came last.
+/// The fault is the first action of the method, by the journal of the run
+/// or else by its trace, and the start of the run when neither says.
+pub(crate) const ALERTS: &str = concat!(
+    kept_and_noticed!(),
+    "
 SELECT
     k.*,
     n.run_id,
@@ -137,10 +148,53 @@ LEFT JOIN noticed AS n ON k.id = n.id
 WHERE CAST($6 AS VARCHAR) IS NULL OR n.run_id = CAST($6 AS VARCHAR)
 ORDER BY k.started_at_ns DESC, k.id ASC
 LIMIT $8
-";
+"
+);
+
+/// The alerts that were noticed in no run, by what they are about: for each
+/// environment, service, name and label `tumult_symptom`, how many alerts,
+/// how many of them are open, and when the first and the last started. The
+/// parameters `$1` to `$5` and `$7` are those of [`ALERTS`]. Only the ones
+/// that started within `$6` ns before the newest one count, so the answer
+/// reads no clock. The one that started last comes first, at most `$8` names
+/// of one service.
+pub(crate) const ALERTS_BY_NAME: &str = concat!(
+    kept_and_noticed!(),
+    "
+SELECT
+    k.environment,
+    k.service,
+    k.name,
+    k.sent_json ->> '$.labels.tumult_symptom' AS symptom,
+    count(*) AS alerts,
+    count(*) FILTER (WHERE k.resolved_at_ns IS NULL) AS open,
+    min(k.started_at_ns) AS first_started_at_ns,
+    max(k.started_at_ns) AS last_started_at_ns,
+    max(k.first_seen_ns) AS newest_seen_ns
+FROM kept AS k
+LEFT JOIN noticed AS n ON k.id = n.id
+WHERE
+    n.id IS NULL
+    AND k.service IS NOT NULL
+    AND k.started_at_ns > (SELECT max(l.started_at_ns) FROM kept AS l) - CAST($6 AS BIGINT)
+GROUP BY k.environment, k.service, k.name, symptom
+QUALIFY
+    row_number() OVER (
+        PARTITION BY k.environment, k.service
+        ORDER BY last_started_at_ns DESC, k.name ASC, symptom ASC
+    ) <= $8
+ORDER BY last_started_at_ns DESC, k.environment ASC, k.service ASC, k.name ASC, symptom ASC
+"
+);
 
 /// The statements of this module, for the SQL corpus.
 #[cfg(test)]
 pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
-    tumult_test_utils::sql_statements![NOTE_ALERT, INSERT_ALERT, LAST_NOTICE, ALERTS]
+    tumult_test_utils::sql_statements![
+        NOTE_ALERT,
+        INSERT_ALERT,
+        LAST_NOTICE,
+        ALERTS,
+        ALERTS_BY_NAME
+    ]
 }

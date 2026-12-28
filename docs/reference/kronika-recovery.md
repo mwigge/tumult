@@ -115,8 +115,8 @@ loop closed?
 
 ### Alerts
 
-Route `/alerts`. Which alerts did my monitoring send, and which did a test
-cause?
+Route `/alerts`. Which alerts did my monitoring send, which came during a
+test, and which test do they lead to?
 
 | Part | What it shows | Data from |
 |---|---|---|
@@ -124,6 +124,7 @@ cause?
 | Connector | One line for each tool that Tumult reads: how it is, what it does, when it last worked, and why something fails (Operator) | `GET /api/connectors`; [`connector_feeds`](../operate/lake-tables.md#telemetry) |
 | Alerts | One row per alert: open or past, severity, service, environment, start, how long, and its source. Open a row for its notices and, as an Operator, its labels, description and links | `GET /api/alerts`; `alert_events` |
 | During the run | The run on the same service whose fault came before it, with the time from the fault to the alert | `GET /api/alerts`; `alert_events`, [`run_roots`](../operate/lake-tables.md#the-views) |
+| Suggested test | **Make this test** drafts the [test that repeats the alert](../guides/alert-to-test.md) (Operator), and **why** opens its suggestion. Else open the row: it says why there is none and what to do | `GET /api/alerts`, `POST /api/drafts`; [`run_registry`](../operate/lake-tables.md#runs-the-daemon-starts), `alert_events` |
 | Filters | Open or past, source, time, service and environment, kept in the URL. An open alert shows whenever it started | `GET /api/alerts` |
 | Connect Alertmanager | While no alert ever came: the lines to copy into `alertmanager.yml` | This page |
 
@@ -131,7 +132,7 @@ An alert is no [incident](#incidents): an incident is a report a legal entity
 files. How to connect a sender, and when an alert counts as noticed in a run,
 is in [Receive alerts](../guides/receive-alerts.md).
 
-- **API:** `GET /api/alerts`, `GET /api/connectors`.
+- **API:** `GET /api/alerts`, `GET /api/connectors`, `POST /api/drafts`.
 
 ### SLOs
 

@@ -22,6 +22,17 @@ use crate::{Reader, SqlParam, Writer};
 /// noticed in it: a rule of Prometheus waits for its `for:` before it fires.
 pub const ALERT_AFTER_RUN: Duration = Duration::from_secs(5 * 60);
 
+/// How long before the newest alert an alert may have started and still count
+/// in [`Reader::alerts_by_name`]: 30 days.
+pub const ALERTS_BY_NAME_WINDOW: Duration = Duration::from_secs(30 * 86_400);
+
+/// The most names of alerts on one service that [`Reader::alerts_by_name`]
+/// gives.
+pub const ALERT_NAMES_OF_A_SERVICE: u32 = 1000;
+
+/// The first schema with the table of the alerts.
+const FIRST_SCHEMA: i64 = 38;
+
 /// Which kind of tool an alert is from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -205,6 +216,29 @@ pub struct AlertFilter {
     pub run: Option<String>,
 }
 
+/// The alerts of one name on one service that no run of Tumult was near.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct AlertsOfAName {
+    /// The environment of the token they came with.
+    pub environment: String,
+    /// The service they are about.
+    pub service: String,
+    /// The name of the alerts.
+    pub name: String,
+    /// The value of their label `tumult_symptom`, when they have one.
+    pub symptom: Option<String>,
+    /// How many alerts: each start is one.
+    pub alerts: i64,
+    /// How many of them are open.
+    pub open: i64,
+    /// When the first of them started, by the clock of the source.
+    pub first_started_at_ns: i64,
+    /// When the last of them started, by the clock of the source.
+    pub last_started_at_ns: i64,
+    /// When Tumult first saw the newest of them.
+    pub newest_seen_ns: i64,
+}
+
 /// The environments `envs` as a parameter: NULL for every one.
 fn envs_param(envs: &[String]) -> SqlParam {
     if envs.is_empty() {
@@ -312,6 +346,38 @@ impl Reader {
         )?;
         rows.into_iter()
             .map(|row| Ok(serde_json::from_value::<AlertRow>(row)?.into()))
+            .collect()
+    }
+
+    /// The alerts of `envs` (every environment when empty) that name a
+    /// service and were noticed in no run, by service and name, the one that
+    /// started last first. They started within [`ALERTS_BY_NAME_WINDOW`] of
+    /// the newest one. A lake of a release without alerts has none.
+    ///
+    /// # Errors
+    /// Returns an error if the query fails or a row cannot be read.
+    pub fn alerts_by_name(&self, envs: &[String]) -> Result<Vec<AlertsOfAName>, StoreError> {
+        let version = self.query_json_rows(sql::store::SCHEMA_VERSION_AS_V)?;
+        let version = version.first().and_then(|row| row["v"].as_i64());
+        if version.is_none_or(|version| version < FIRST_SCHEMA) {
+            return Ok(Vec::new());
+        }
+        let ns = |time: Duration| i64::try_from(time.as_nanos()).unwrap_or(i64::MAX);
+        let rows = self.query_json_rows_bound(
+            sql::alerts::ALERTS_BY_NAME,
+            &[
+                envs_param(envs),
+                SqlParam::Null,
+                SqlParam::Null,
+                SqlParam::Null,
+                SqlParam::Null,
+                SqlParam::Int(ns(ALERTS_BY_NAME_WINDOW)),
+                SqlParam::Int(ns(ALERT_AFTER_RUN)),
+                SqlParam::Int(i64::from(ALERT_NAMES_OF_A_SERVICE)),
+            ],
+        )?;
+        rows.into_iter()
+            .map(|row| Ok(serde_json::from_value(row)?))
             .collect()
     }
 

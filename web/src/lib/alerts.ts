@@ -4,7 +4,14 @@
 // makes a link of an address that is not on the web.
 
 import { fmtAgo, fmtDuration } from './api';
-import type { Alert, AlertReceiver, AlertState, Connector, ConnectorFeed } from './types';
+import type {
+    Alert,
+    AlertReceiver,
+    AlertState,
+    AlertSuggestion,
+    Connector,
+    ConnectorFeed,
+} from './types';
 
 /** The guide that connects Alertmanager and Grafana. */
 export const ALERTS_GUIDE_URL = 'https://tumult.rs/guides/receive-alerts.html';
@@ -116,3 +123,31 @@ receivers:
             type: Bearer
             credentials_file: /etc/alertmanager/tumult-token
 `;
+
+/** The guide from an alert to a test. */
+export const ALERT_TESTS_GUIDE_URL = 'https://tumult.rs/guides/alert-to-test.html';
+
+/** What a person reads where no alert led to a test. */
+export const NO_SUGGESTIONS =
+    'No alert leads to a test yet. Tumult suggests one when an alert names a service that a registered experiment has as its target.';
+
+/** The alerts of a suggestion on the page Alerts. */
+export function alertsHref(service: string, environment: string): string {
+    return `/alerts?${new URLSearchParams({ range: '30d', service, environment })}`;
+}
+
+/** The suggestion `id` on the page Resilience. */
+export const suggestionHref = (id: string): string => `/resilience#${encodeURIComponent(id)}`;
+
+/** How many alerts came and when: "3 alerts, the last 5m ago". */
+export function cameText(came: AlertSuggestion['alerts']): string {
+    const last = fmtAgo(came.last_started_at_ns);
+    return came.alerts === 1 ? `1 alert, ${last}` : `${came.alerts} alerts, the last ${last}`;
+}
+
+/** The names of the alerts, as text: `"PaymentsDown" and 2 more names`. */
+export function namesText({ names, more_names }: AlertSuggestion['alerts']): string {
+    const quoted = names.map((name) => `“${name}”`).join(', ');
+    if (more_names === 0) return quoted;
+    return `${quoted} and ${more_names} more ${more_names === 1 ? 'name' : 'names'}`;
+}

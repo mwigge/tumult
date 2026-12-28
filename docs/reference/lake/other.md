@@ -117,12 +117,12 @@ One row per change of a service the autopilot was told of, such as a deploy. The
 
 ## `risk_suppressions`
 
-One row per time an operator accepted a finding of the passive scan, for a while or for good. Rows are only added, and each holds the hash of the row before it for the same finding.
+One row per time an operator accepted a finding of the passive scan, for a while or for good, or put a suggested test from alerts away. Rows are only added, and each holds the hash of the row before it for the same finding.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
 | `id` | `VARCHAR` | no | The id of the row. | `s1` |
-| `risk_id` | `VARCHAR` | no | The id the scanner gives the finding. | `r_abc` |
+| `risk_id` | `VARCHAR` | no | The id the scanner gives the finding, or the one of a suggestion, which starts with `sug-`. | `r_abc` |
 | `reason` | `VARCHAR` | no | Why the operator accepted it. | `accepted until Q1` |
 | `actor` | `VARCHAR` | no | The user who accepted it. | `op` |
 | `at_ns` | `BIGINT` | no | When, in ns since 1970 UTC. | `1767225600000000000` |

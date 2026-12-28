@@ -33,6 +33,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - An alert on the service of a run, after its fault, is marked as noticed in that run. The page of the run shows the time to detect. Such an alert is no finding.
 - The page Alerts in Krönika lists open and past alerts with the run each belongs to. While there are none, it shows the lines to copy into `alertmanager.yml`. `GET /api/alerts` gives the same list.
 - `KRONIKA_ALERT_SERVICE_LABELS` and `KRONIKA_ALERT_ENVIRONMENT_LABELS` say which labels name the service and the environment of an alert.
+- An alert leads to a suggested test that repeats what it saw. The pages Resilience and Alerts show it with the count of the alerts, what the test does and what it shows. One click makes the draft. An alert with no test says why, and what to do. A fixed table decides, a suggestion never starts by itself, and it never says what caused the alert. See [From an alert to a test](docs/guides/alert-to-test.md).
+- A person can put such a suggestion away with a reason. It comes back when the alert fires again.
+- `GET /api/alerts/suggestions` and `POST /api/alerts/suggestions/{id}/put-away` do the same. Each alert in `GET /api/alerts` has `test`. `tumult recommend`, `GET /api/candidates` and `tumult_suggest_experiments` have the rule `alerted-without-test`.
+- Tumult suggests four more faults: a locked table in PostgreSQL and MySQL, and a slow network and a busy CPU in a pod of Kubernetes.
+- The page of a draft has a button that starts the test, once its dry run says that it may start. An approval is asked for as before.
 - The metrics `tumultd_alert_messages_total` and `tumultd_alerts_not_kept_total` say how the receiver does.
 - The list of allowed tests says with which values each one is allowed, on the page Approvals and as `vars` in `GET /api/bindings`.
 - `GET /api/runs` says who asked for each run (`requested_by`).

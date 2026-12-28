@@ -68,6 +68,9 @@ pub struct Target {
     /// The health check of the application that the definition has.
     #[serde(skip)]
     pub(super) check: Option<Check>,
+    /// The table that a step of the definition names, with its database.
+    #[serde(skip)]
+    pub(super) table: Option<Table>,
     /// The secrets that the registered steps give to get in.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub secrets: BTreeSet<Secret>,
@@ -103,6 +106,14 @@ pub(super) enum Tie {
 pub(super) struct Check {
     pub(super) url: String,
     pub(super) arguments: String,
+    pub(super) source: String,
+}
+
+/// A table of a database, as one step names both.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Table {
+    pub(super) database: String,
+    pub(super) name: String,
     pub(super) source: String,
 }
 
@@ -176,6 +187,7 @@ impl Target {
             works_in: BTreeMap::new(),
             reached: None,
             check: None,
+            table: None,
             secrets: BTreeSet::new(),
             source: "the node".to_string(),
             unclean: BTreeSet::new(),
@@ -197,6 +209,20 @@ impl Target {
                 source: source.to_string(),
             },
         );
+    }
+
+    /// Aim at the table the definition names, while the node still has the
+    /// database that the same step names with it.
+    pub(super) fn keep_its_table(&mut self) {
+        self.properties.remove(&Property::Table);
+        let database = self.properties.get(&Property::Database);
+        let its_own = self
+            .table
+            .clone()
+            .filter(|table| database.is_some_and(|known| known.value == table.database));
+        if let Some(table) = its_own {
+            self.set(Property::Table, &table.name, &table.source);
+        }
     }
 
     /// The node with each text cleaned as lake text is: control

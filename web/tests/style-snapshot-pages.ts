@@ -23,7 +23,17 @@ import type {
     Webhook,
 } from '../src/lib/types';
 import { bodies, HOUR_NS, NOW_MS, NOW_NS } from './chart-theme-data';
-import { alertList, noticed, NO_ALERTS, NO_CONNECTORS, OPEN, SIGNOZ } from './alerts-data';
+import {
+    alertList,
+    NO_ALERTS,
+    NO_CONNECTORS,
+    noticed,
+    OPEN,
+    PUT_AWAY,
+    SIGNOZ,
+    SUGGESTION,
+    suggestionList,
+} from './alerts-data';
 import { answerOf, fullLake } from './dr-data';
 import { article24SloCost, dora, maturity, tree } from './dora-data';
 import {
@@ -702,6 +712,7 @@ export const PAGES: SnapshotPage[] = [
         heading: 'Resilience',
         api: {
             ...charts('/api/posture', '/api/risks', '/api/scores/tree'),
+            '/api/alerts/suggestions': suggestionList([SUGGESTION], { put_away: [PUT_AWAY] }),
             '/api/otel/conformance': conformance,
         },
     },
@@ -1319,7 +1330,11 @@ export async function serve(
 ): Promise<string[]> {
     const missing: string[] = [];
     // The page of a run asks for its alerts: no tool sends any here.
-    const table: Record<string, Answer> = { '/api/me': me, '/api/alerts': NO_ALERTS, ...page.api };
+    const table: Record<string, Answer> = {
+        '/api/me': me,
+        '/api/alerts': NO_ALERTS,
+        ...page.api,
+    };
     await browser.route('**/api/**', async (route) => {
         const url = new URL(route.request().url());
         const answer = table[url.pathname];

@@ -52,6 +52,9 @@ such as its container or its database host. A fault that acts on the
 machine that runs Tumult is never offered. Neither is a fault with no way
 back. The probe of a draft aims at the same thing as its fault.
 
+`lock-table` needs a step of the definition that names the table and its
+database. The faults of a pod need one that names its labels, `label_selector`.
+
 Some functions are never offered, each with a reason: an undo, a load
 test, a step of a drill, a step that needs a value no node records, or a
 step that a person must decide on.
@@ -61,11 +64,11 @@ This table is made from the manifests. A test fails when they differ.
 <!-- fit-table:start -->
 | Kind of target | Faults | Probe of health |
 |---|---|---|
-| postgres | `tumult-db-postgres::exhaust-connections`, `tumult-db-postgres::inject-latency`, `tumult-db-postgres::kill-connections` | `tumult-db-postgres::connection-count`, `tumult-db-postgres::query-scalar` |
-| mysql | `tumult-db-mysql::kill-connections` | `tumult-db-mysql::connection-count` |
+| postgres | `tumult-db-postgres::exhaust-connections`, `tumult-db-postgres::inject-latency`, `tumult-db-postgres::kill-connections`, `tumult-db-postgres::lock-table` | `tumult-db-postgres::connection-count`, `tumult-db-postgres::query-scalar` |
+| mysql | `tumult-db-mysql::kill-connections`, `tumult-db-mysql::lock-table` | `tumult-db-mysql::connection-count` |
 | redis | `tumult-db-redis::block-clients`, `tumult-db-redis::simulate-hang` | `tumult-db-redis::redis-ping` |
 | kafka-broker | none | `tumult-kafka::broker-count`, `tumult-kafka::under-replicated` |
-| k8s-workload | none | `tumult-kubernetes::deployment_is_ready` |
+| k8s-workload | `tumult-kubernetes::pod_network_latency`, `tumult-kubernetes::pod_stress` | `tumult-kubernetes::all_pods_ready`, `tumult-kubernetes::deployment_is_ready` |
 | http-service | none | `tumult-http::check` |
 | container | `tumult-containers::kill-container`, `tumult-containers::pause-container` | `tumult-containers::container-status`, `tumult-pumba::container-running` |
 | host | none | `tumult-network::ping-latency`, `tumult-timewarp::clock-offset`, `tumult-timewarp::entropy-available` |
@@ -93,11 +96,15 @@ shows it under the rollbacks.
 | `tumult-containers::kill-container` | by the undo of the method and the rollback, `start-container` | the rollback undoes it after a halt or a stop, by the default strategy |
 | `tumult-containers::pause-container` | by the undo of the method and the rollback, `unpause-container` | the rollback undoes it after a halt or a stop, by the default strategy |
 | `tumult-db-mysql::kill-connections` | by itself, at once: the server ends the connections, and clients connect again | one shot: each KILL ends a connection at once, so nothing is left to undo |
+| `tumult-db-mysql::lock-table` | by itself, after its duration, 10 s by default | the server ends the SLEEP after the duration, and the lock ends with the connection |
 | `tumult-db-postgres::exhaust-connections` | by itself, after its duration, 30 s by default | the server ends each pg_sleep after the duration |
 | `tumult-db-postgres::inject-latency` | by itself, when its one slow query ends, after latency_ms, 100 ms by default | the server ends the one pg_sleep after latency_ms |
 | `tumult-db-postgres::kill-connections` | by itself, at once: the server ends the connections, and clients connect again | one shot: pg_terminate_backend ends a connection at once, so nothing is left to undo |
+| `tumult-db-postgres::lock-table` | by itself, after its duration, 10 s by default | the server ends the pg_sleep after the duration, and the lock ends with its transaction |
 | `tumult-db-redis::block-clients` | by itself, after its duration, 5000 ms by default | the server lifts CLIENT PAUSE on its own timer |
 | `tumult-db-redis::simulate-hang` | by itself, after its duration, 5 s by default | the server ends DEBUG SLEEP on its own timer |
+| `tumult-kubernetes::pod_network_latency` | by itself, after 30 s. It slows one pod of the selector | a container in the pod holds the fault, and ends it on its own timer |
+| `tumult-kubernetes::pod_stress` | by itself, after 30 s. It keeps the CPU of one pod of the selector busy | a container in the pod holds the fault, and ends it on its own timer |
 <!-- ends-table:end -->
 
 ## A fault that takes the target down
@@ -130,6 +137,10 @@ say that the target stays healthy. It says that the target is back in time:
   database, a person writes the test with the time it needs.
 - **It is no DR test.** The limit is of the guard, not a recovery target, so
   the run does not count for the DR tests that are due.
+
+Two faults go on after their step: `pod_network_latency` and `pod_stress` hold
+one pod of a Kubernetes workload for 30 s. Their draft waits for 35 s before it
+checks the workload once more.
 
 Redis 7 refuses `DEBUG` unless its configuration has `enable-debug-command`.
 Then the step of `simulate-hang` fails and says so. `block-clients` works
@@ -204,12 +215,13 @@ values of two steps together.
 
 ## Why a fault is worth a run
 
-Six rules read the lake and the graph. A suggestion lists each rule that
+Seven rules read the lake and the graph. A suggestion lists each rule that
 fired, with its inputs. The most urgent rule comes first.
 
 | Rule | It fires when | Inputs it shows |
 |---|---|---|
 | `finding-without-retest` | The last judged run of the fault on the target failed, and no run passed since. | `last_status`, `last_started_at_ns` |
+| `alerted-without-test` | [Alerts of another tool](../guides/alert-to-test.md) showed a symptom on the target that this fault repeats, and no such run passed since. | `symptom`, `alerts`, `open`, `first_started_at_ns`, `last_started_at_ns`, `alert_names_from_outside` |
 | `slo-without-experiment` | The target has an SLO in use that no run has measured. | `slos` |
 | `dependency-without-fallback` | Other services depend on the target, and no run on it has passed. | `dependents` |
 | `peak-without-load-test` | The telemetry shows a busy minute of an HTTP service, 60 requests or more, and no run put a load on it. | `requests_in_a_minute`, `minute_at_ns`, `latency_p95_ms` |
@@ -282,6 +294,7 @@ A caller may set how hard or how long a fault acts, and nothing else:
 | `tumult-db-postgres::exhaust-connections` | `connection_count` | 1 to 500 |
 | `tumult-db-postgres::exhaust-connections` | `duration` | 1 to 60 s |
 | `tumult-db-postgres::inject-latency` | `latency_ms` | 1 to 60000 ms |
+| `lock-table` of PostgreSQL and MySQL | `duration` | 1 to 60 s |
 | `tumult-db-redis::block-clients` | `duration` | 4000 to 20000 ms |
 | `tumult-db-redis::simulate-hang` | `duration` | 4 to 20 s |
 | `kill-connections` of PostgreSQL and MySQL | `only_idle` | `true` or `false` |

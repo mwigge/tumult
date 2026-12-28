@@ -6,8 +6,8 @@
 
 use tumult_lake::lake::{committed_file, export, LakeConfig};
 use tumult_lake::{
-    AlertFilter, AlertNotice, AlertRun, AlertSource, AlertsKept, SpanRow, Store, StoredAlert,
-    ALERT_AFTER_RUN,
+    AlertFilter, AlertNotice, AlertRun, AlertSource, AlertsKept, AlertsOfAName, SpanRow, Store,
+    StoredAlert, ALERTS_BY_NAME_WINDOW, ALERT_AFTER_RUN, ALERT_NAMES_OF_A_SERVICE,
 };
 
 const SECOND_NS: i64 = 1_000_000_000;
@@ -424,4 +424,117 @@ fn sql_that_a_caller_wrote_does_not_read_the_alerts() {
     let said = refused.unwrap_err().to_string();
     assert!(said.contains("alert_events"), "{said}");
     assert!(said.contains("not evidence"), "{said}");
+}
+
+fn by_name(store: &Store, envs: &[&str]) -> Vec<AlertsOfAName> {
+    let envs: Vec<String> = envs.iter().map(ToString::to_string).collect();
+    store.read_only().unwrap().alerts_by_name(&envs).unwrap()
+}
+
+#[test]
+fn the_alerts_of_one_name_on_one_service_are_one_row_with_their_count() {
+    let (_dir, store) = lake();
+    let first = firing("a", 0);
+    keep(&store, &[resolved(&first, 60)], 10);
+    // The same alert again, on another pod, and one with the label.
+    keep(&store, &[firing("a", 100), firing("b", 200)], 210);
+    let said = AlertNotice {
+        sent_json: r#"{"labels":{"tumult_symptom":"down"}}"#.into(),
+        ..firing("c", 50)
+    };
+    let no_service = AlertNotice {
+        service: None,
+        ..firing("d", 300)
+    };
+    let elsewhere = AlertNotice {
+        environment: "prod".into(),
+        ..firing("e", 400)
+    };
+    keep(&store, &[said, no_service, elsewhere], 500);
+
+    let rows = by_name(&store, &["staging"]);
+
+    let slow = AlertsOfAName {
+        environment: "staging".into(),
+        service: "checkout".into(),
+        name: "CheckoutSlow".into(),
+        symptom: None,
+        alerts: 3,
+        open: 2,
+        first_started_at_ns: T0,
+        last_started_at_ns: T0 + 200 * SECOND_NS,
+        newest_seen_ns: T0 + 210 * SECOND_NS,
+    };
+    let down = AlertsOfAName {
+        symptom: Some("down".into()),
+        alerts: 1,
+        open: 1,
+        first_started_at_ns: T0 + 50 * SECOND_NS,
+        last_started_at_ns: T0 + 50 * SECOND_NS,
+        newest_seen_ns: T0 + 500 * SECOND_NS,
+        ..slow.clone()
+    };
+    assert_eq!(rows, [slow, down]);
+    let of_every_one = by_name(&store, &[]);
+    assert_eq!(of_every_one.len(), 3);
+    assert_eq!(of_every_one[0].environment, "prod", "it started last");
+}
+
+#[test]
+fn an_alert_noticed_in_a_run_and_an_old_one_are_not_counted_by_name() {
+    let (_dir, store) = lake();
+    let window = i64::try_from(ALERTS_BY_NAME_WINDOW.as_secs()).unwrap();
+    assert_eq!(window, 2_592_000, "30 days");
+    let writer = store.writer().unwrap();
+    writer.insert_spans(&run("run-1", 0, 60, Some(10))).unwrap();
+    drop(writer);
+    keep(&store, &[firing("during", 20)], 20);
+    assert_eq!(by_name(&store, &[]), []);
+
+    keep(&store, &[firing("before", 5)], 25);
+    assert_eq!(by_name(&store, &[])[0].alerts, 1);
+
+    // The newest one says which are old: no clock is read.
+    keep(&store, &[firing("much-later", 5 + window - 1)], 30);
+    assert_eq!(by_name(&store, &[])[0].alerts, 2);
+    keep(&store, &[firing("later-still", 5 + window)], 40);
+    assert_eq!(by_name(&store, &[])[0].alerts, 2, "the first one is old");
+}
+
+#[test]
+fn a_flood_of_names_on_one_service_leaves_the_names_of_the_others() {
+    let (_dir, store) = lake();
+    let most = usize::try_from(ALERT_NAMES_OF_A_SERVICE).unwrap();
+    let named = |n: usize| AlertNotice {
+        name: format!("Made up {n}"),
+        ..firing(&format!("f{n}"), 1_000 + i64::try_from(n).unwrap())
+    };
+    let flood: Vec<AlertNotice> = (0..most + 5).map(named).collect();
+    let other = AlertNotice {
+        service: Some("ledger".into()),
+        ..firing("x", 0)
+    };
+    keep(&store, &flood, 2_000);
+    keep(&store, &[other], 2_000);
+
+    let rows = by_name(&store, &[]);
+
+    assert_eq!(rows.len(), most + 1);
+    assert_eq!(rows[0].name, format!("Made up {}", most + 4), "the newest");
+    assert_eq!(rows[most].service, "ledger");
+}
+
+/// A command that only reads can open a lake of an older release, which has
+/// no table for alerts.
+#[test]
+fn a_lake_of_a_release_without_alerts_has_none_by_name() {
+    let (_dir, store) = lake();
+    keep(&store, &[firing("a", 0)], 0);
+    let set = |sql: &str| store.writer().unwrap().execute(sql, []).unwrap();
+    set("UPDATE schema_meta SET value = 38 WHERE key = 'version'");
+    assert_eq!(by_name(&store, &[]).len(), 1, "the first one with alerts");
+
+    set("UPDATE schema_meta SET value = 37 WHERE key = 'version'");
+    set("DROP TABLE alert_events");
+    assert_eq!(by_name(&store, &[]), []);
 }

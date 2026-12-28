@@ -65,7 +65,7 @@ const TECHNOLOGIES: [Option<&str>; 8] = [
 const KINDS: [&str; 4] = ["ext", "service", "workload", "host"];
 
 /// A value of each property, of the form its arguments take.
-const VALUES: [(Property, &str); 10] = [
+const VALUES: [(Property, &str); 12] = [
     (Property::Host, "db.lab.test"),
     (Property::Port, "5432"),
     (Property::HostPort, "db.lab.test:9092"),
@@ -76,11 +76,13 @@ const VALUES: [(Property, &str); 10] = [
     (Property::Namespace, "shop"),
     (Property::Database, "orders"),
     (Property::Name, "web"),
+    (Property::Selector, "app=web"),
+    (Property::Table, "lines"),
 ];
 
 /// The sets of properties a generated node holds, by their place in
 /// [`VALUES`].
-const BUNDLES: [&[usize]; 9] = [
+const BUNDLES: [&[usize]; 10] = [
     &[],
     &[5],
     &[0, 1],
@@ -89,7 +91,8 @@ const BUNDLES: [&[usize]; 9] = [
     &[2],
     &[6],
     &[7, 9],
-    &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    &[7, 10],
+    &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
 ];
 
 /// Every node of the generated graph.

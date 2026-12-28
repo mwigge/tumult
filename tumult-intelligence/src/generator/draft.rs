@@ -217,6 +217,11 @@ fn value_of(
         return Ok(Some(set(argument, value, "a rule of the fit table")));
     }
     if let Some(property) = argument.from {
+        // Another table is not what a probe or a fault that asks for none
+        // is about.
+        if property == Property::Table && !argument.required {
+            return Ok(None);
+        }
         let inside = argument
             .declared
             .as_ref()
@@ -510,6 +515,7 @@ fn undo_of(
         native: entry.native,
         ending: None,
         outage: None,
+        goes_on_for_s: None,
     };
     let step = Step {
         function: undo_entry.id(),
@@ -517,6 +523,17 @@ fn undo_of(
     };
     let provider = provider(&undo_entry, &arguments, FAULT_TIMEOUT_S);
     Ok(Some((activity(undo, ActivityType::Action, provider), step)))
+}
+
+/// The table of `target` that `entry` acts on, when it acts on one.
+fn table_of<'t>(entry: &FitEntry, target: &'t Target) -> Option<&'t str> {
+    let takes_one = |a: &ArgumentSource| a.required && a.from == Some(Property::Table);
+    let known = target.properties.get(&Property::Table)?;
+    entry
+        .arguments
+        .iter()
+        .any(takes_one)
+        .then_some(known.value.as_str())
 }
 
 /// The words of the blast radius of `entry` on `target` in `environment`:
@@ -541,6 +558,7 @@ pub(crate) fn blast_radius(
         .get(&Property::Container)
         .filter(|known| known.value != *label && entry.fits.contains(&TargetClass::Container))
         .map(|known| format!(" (the container {})", known.value))
+        .or_else(|| Some(format!(" (the table {})", table_of(entry, target)?)))
         .unwrap_or_default();
     if let (Some(planned), Some(Ending::Rollback { undo, .. })) = (planned, &entry.ending) {
         return format!(
@@ -841,7 +859,9 @@ fn draft_with(
         ActivityType::Action,
         self::provider(entry, &fault_arguments, FAULT_TIMEOUT_S),
     );
-    fault.pause_after_s = Some(SETTLE_S);
+    #[allow(clippy::cast_precision_loss)] // some seconds
+    let goes_on_for_s = entry.goes_on_for_s.unwrap_or_default() as f64;
+    fault.pause_after_s = Some(goes_on_for_s + SETTLE_S);
     let undo = undo_of(entry, &fault_arguments, plugins)?;
     let mut method = vec![fault];
     let mut halts = guard(target, check.clone(), GUARD_BREACHES);
@@ -1102,6 +1122,7 @@ mod tests {
             native,
             ending: None,
             outage: None,
+            goes_on_for_s: None,
         }
     }
 

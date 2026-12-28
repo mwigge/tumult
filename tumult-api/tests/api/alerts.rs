@@ -18,7 +18,7 @@ fn alertmanager() -> Value {
 }
 
 /// The first alert of the message of Alertmanager, alone, after `change`.
-fn one_alert(change: impl FnOnce(&mut Value)) -> Value {
+pub(crate) fn one_alert(change: impl FnOnce(&mut Value)) -> Value {
     let mut message = alertmanager();
     let mut alert = message["alerts"][0].take();
     change(&mut alert);
@@ -28,7 +28,7 @@ fn one_alert(change: impl FnOnce(&mut Value)) -> Value {
 }
 
 /// A token for the alerts of `environment`, made by the admin `root`.
-async fn token_for_alerts(srv: &TestServer, root: &str, environment: &str) -> String {
+pub(crate) async fn token_for_alerts(srv: &TestServer, root: &str, environment: &str) -> String {
     let body = json!({"name": "alertmanager", "kind": "alerts", "environment": environment});
     let (status, made) = post_auth(&srv.base, "/api/tokens", root, body).await;
     assert_eq!(status, 201, "{made}");
@@ -57,7 +57,7 @@ async fn send_with_no_token(srv: &TestServer) -> (u16, Value) {
     (answer.status().as_u16(), answer.json().await.unwrap())
 }
 
-async fn send(srv: &TestServer, token: &str, message: &Value) -> (u16, Value) {
+pub(crate) async fn send(srv: &TestServer, token: &str, message: &Value) -> (u16, Value) {
     post_auth(&srv.base, ROUTE, token, message.clone()).await
 }
 
@@ -76,7 +76,7 @@ fn named<'a>(list: &'a Value, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no alert {name}: {list}"))
 }
 
-fn error_of(body: &Value) -> &str {
+pub(crate) fn error_of(body: &Value) -> &str {
     body["error"]
         .as_str()
         .unwrap_or_else(|| panic!("no error: {body}"))

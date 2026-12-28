@@ -7,6 +7,7 @@ import {
     RESILIENCE_SCORE,
     RESILIENCE_SCORE_LINE,
 } from '../src/lib/score-names';
+import { suggestionList } from './alerts-data';
 import { installChartHooks } from './charts';
 
 // The API is mocked; charts render to canvas, so the coverage heatmap is
@@ -200,6 +201,7 @@ test('resilience opens with ranked risks, coverage gaps and the score', async ({
                     [3, 62.5],
                 ],
             };
+        else if (path === '/api/alerts/suggestions') body = suggestionList([]);
         else if (path === '/api/risks')
             body = suppressed
                 ? {

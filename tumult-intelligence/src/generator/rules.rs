@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use tumult_lake::RunVerdict;
 
+use super::alerts::Seen;
 use super::knowledge::{FaultRun, Knowledge, Peak, SloOn};
 
 /// Nanoseconds in one day.
@@ -19,8 +20,9 @@ const LONG_AGO_NS: i64 = tumult_risk::model::STALE_AFTER_NS;
 
 /// The rules, the most urgent first. The order of a candidate is the order
 /// of the first rule that fired for it.
-pub const RULES: [&str; 6] = [
+pub const RULES: [&str; 7] = [
     FINDING_WITHOUT_RETEST,
+    ALERTED_WITHOUT_TEST,
     SLO_WITHOUT_EXPERIMENT,
     DEPENDENCY_WITHOUT_FALLBACK,
     PEAK_WITHOUT_LOAD_TEST,
@@ -29,11 +31,15 @@ pub const RULES: [&str; 6] = [
 ];
 
 pub const FINDING_WITHOUT_RETEST: &str = "finding-without-retest";
+pub const ALERTED_WITHOUT_TEST: &str = "alerted-without-test";
 pub const SLO_WITHOUT_EXPERIMENT: &str = "slo-without-experiment";
 pub const DEPENDENCY_WITHOUT_FALLBACK: &str = "dependency-without-fallback";
 pub const PEAK_WITHOUT_LOAD_TEST: &str = "peak-without-load-test";
 pub const NEVER_TESTED: &str = "never-tested";
 pub const TESTED_LONG_AGO: &str = "tested-long-ago";
+
+/// The input that holds the names of alerts: text of others.
+const ALERT_NAMES: &str = "alert_names_from_outside";
 
 /// A rule that fired, with what it read.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -84,9 +90,7 @@ impl<'a> Facts<'a> {
         environment: Option<&'a str>,
         function: &'a str,
     ) -> Self {
-        let there = move |named: Option<&str>| {
-            named.is_none() || environment.is_none() || named == environment
-        };
+        let there = move |named: Option<&str>| is_there(named, environment);
         let on_target = knowledge
             .runs
             .iter()
@@ -177,6 +181,64 @@ pub(crate) fn finding_without_retest(facts: &Facts<'_>) -> Option<Fired> {
     })
 }
 
+/// The time `ns` as a person reads it.
+fn day_and_time(ns: i64) -> String {
+    chrono::DateTime::from_timestamp_nanos(ns)
+        .format("%Y-%m-%d %H:%M UTC")
+        .to_string()
+}
+
+/// Alerts of other tools showed the symptom `seen` on the target, and no run
+/// that repeats it passed since. A person who put the suggestion away stops it
+/// until an alert comes after that.
+///
+/// The sentence holds no text of an alert.
+pub(crate) fn alerted_without_test(seen: &Seen<'_>) -> Option<Fired> {
+    if seen.is_tested() || seen.is_put_away() {
+        return None;
+    }
+    let alerted = &seen.alerted;
+    let last = day_and_time(alerted.last_started_at_ns);
+    let came = if alerted.alerts == 1 {
+        format!("An alert came on {last}")
+    } else {
+        let first = day_and_time(alerted.first_started_at_ns);
+        format!(
+            "{} alerts came, the first on {first} and the last on {last}",
+            alerted.alerts
+        )
+    };
+    let again = seen.put_away.as_ref().map_or(String::new(), |away| {
+        format!(
+            " A person put this suggestion away on {}, and an alert came again after that.",
+            day_and_time(away.at_ns)
+        )
+    });
+    let mut read = inputs([
+        ("symptom", seen.symptom.id.clone()),
+        ("alerts", alerted.alerts.to_string()),
+        ("open", alerted.open.to_string()),
+        (
+            "first_started_at_ns",
+            alerted.first_started_at_ns.to_string(),
+        ),
+        ("last_started_at_ns", alerted.last_started_at_ns.to_string()),
+        (ALERT_NAMES, serde_json::json!(alerted.names).to_string()),
+    ]);
+    if let Some(away) = &seen.put_away {
+        read.insert("put_away_at_ns".to_string(), away.at_ns.to_string());
+    }
+    Some(Fired {
+        rule: ALERTED_WITHOUT_TEST,
+        inputs: read,
+        says: format!(
+            "{came}. What it says of {}: {}. This test repeats the symptom. It does not show what \
+             caused the alert.{again}",
+            seen.service, seen.symptom.says
+        ),
+    })
+}
+
 /// The target has an SLO in use that no run has measured.
 pub(crate) fn slo_without_experiment(facts: &Facts<'_>) -> Option<Fired> {
     let unmeasured: Vec<&str> = facts
@@ -216,28 +278,68 @@ pub(crate) fn dependency_without_fallback(facts: &Facts<'_>) -> Option<Fired> {
     })
 }
 
-/// The busiest minute of the service `target` in `environment`, when no run
-/// put a load on it.
-pub(crate) fn peak_without_load_test<'a>(
+/// Whether something of the environment `named` is one of `environment` too.
+fn is_there(named: Option<&str>, environment: Option<&str>) -> bool {
+    named.is_none() || environment.is_none() || named == environment
+}
+
+/// When the last run of one of `functions` on `target` in `environment` that
+/// passed started.
+pub(crate) fn last_pass_of(
+    knowledge: &Knowledge,
+    target: &str,
+    environment: Option<&str>,
+    functions: &[&str],
+) -> Option<i64> {
+    let passed = |run: &&FaultRun| {
+        run.target == target
+            && is_there(run.environment.as_deref(), environment)
+            && functions.contains(&run.function.as_str())
+            && tumult_lake::run_verdict(&run.status) == Some(RunVerdict::Pass)
+    };
+    let passed = knowledge.runs.iter().filter(passed);
+    passed.map(|run| run.started_at_ns).max()
+}
+
+/// When the last load on `target` in `environment` started.
+pub(crate) fn last_load_on(
+    knowledge: &Knowledge,
+    target: &str,
+    environment: Option<&str>,
+) -> Option<i64> {
+    knowledge
+        .loaded
+        .iter()
+        .filter(|run| run.target == target && is_there(run.environment.as_deref(), environment))
+        .map(|run| run.last_at_ns)
+        .max()
+}
+
+/// The busiest minute of the service `target` in `environment`.
+pub(crate) fn busiest_minute<'a>(
     knowledge: &'a Knowledge,
     target: &str,
     environment: Option<&str>,
-) -> Option<(&'a Peak, Fired)> {
-    let there =
-        |named: Option<&str>| named.is_none() || environment.is_none() || named == environment;
-    let loaded = knowledge
-        .loaded
-        .iter()
-        .any(|run| run.target == target && there(run.environment.as_deref()));
-    if loaded {
-        return None;
-    }
-    let peak = knowledge
+) -> Option<&'a Peak> {
+    knowledge
         .peaks
         .iter()
-        .filter(|peak| peak.service == target && there(peak.environment.as_deref()))
-        .max_by_key(|peak| (peak.requests, std::cmp::Reverse(peak.at_ns)))?;
-    let fired = Fired {
+        .filter(|peak| peak.service == target && is_there(peak.environment.as_deref(), environment))
+        .max_by_key(|peak| (peak.requests, std::cmp::Reverse(peak.at_ns)))
+}
+
+/// The busiest minute `peak` of a service in `environment`, when no run put a
+/// load on it.
+pub(crate) fn peak_without_load_test(
+    knowledge: &Knowledge,
+    peak: &Peak,
+    environment: Option<&str>,
+) -> Option<Fired> {
+    let target = &peak.service;
+    if last_load_on(knowledge, target, environment).is_some() {
+        return None;
+    }
+    Some(Fired {
         rule: PEAK_WITHOUT_LOAD_TEST,
         inputs: inputs([
             ("requests_in_a_minute", peak.requests.to_string()),
@@ -248,8 +350,7 @@ pub(crate) fn peak_without_load_test<'a>(
             "The busiest minute of {target} held {} requests, and no run put a load on it.",
             peak.requests
         ),
-    };
-    Some((peak, fired))
+    })
 }
 
 /// No run injected the fault on the target.
@@ -289,9 +390,12 @@ pub(crate) fn tested_long_ago(facts: &Facts<'_>) -> Option<Fired> {
 }
 
 impl Fired {
-    /// The rule for a reader who sees only the environment of the target:
-    /// the newest run of the lake may be in another one, so its time goes.
-    pub(crate) fn for_one_environment(mut self) -> Self {
+    /// The rule for a reader of a draft, who sees only the environment of the
+    /// target: the newest run of the lake may be in another one, so its time
+    /// goes. The names of alerts go too: SQL that a caller wrote can read a
+    /// stored draft, and may not read an alert.
+    pub(crate) fn for_a_draft(mut self) -> Self {
+        self.inputs.remove(ALERT_NAMES);
         if self.rule != TESTED_LONG_AGO {
             return self;
         }
@@ -473,6 +577,6 @@ mod tests {
             ]
         );
         let ranks: Vec<usize> = fire(&f).iter().map(Fired::rank).collect();
-        assert_eq!(ranks, [0, 2, 5]);
+        assert_eq!(ranks, [0, 3, 6]);
     }
 }

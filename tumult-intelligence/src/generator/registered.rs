@@ -8,19 +8,22 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use tumult_core::types::{holds_a_key, ActivityType, Experiment, LoadTool, Provider};
-use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow};
+use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow, Reader, Store, StoreError};
 use tumult_plugin::discovery::DiscoveryReport;
 
+use super::alerts::{AlertSuggestions, PutAway};
 use super::draft::names_this_machine;
 use super::fit::{script_sources, ArgumentSource, FitTable, Property};
-use super::generate::{draft_of, generate, Candidate, Generated, NotDrafted, MAX_LIMIT};
+use super::generate::{
+    draft_of, from_alerts, generate, Candidate, Generated, NotDrafted, MAX_LIMIT,
+};
 use super::knowledge::Knowledge;
 use super::ownership::{
     is_its_address, leave_out_other_systems, share_how_they_are_reached, take_its_server, StepRead,
     OF_NO_SERVER,
 };
 use super::rules::Fired;
-use super::target::{secret_in_address, Check, Target};
+use super::target::{secret_in_address, Check, Table, Target};
 
 /// Each version of each registered experiment definition, the newest of a
 /// name first. A `GameDay` is a campaign of definitions, not one experiment,
@@ -148,13 +151,25 @@ pub fn target_of_definition(
         .filter_map(|step| check_of(&step.provider, source))
         .find(|check| is_its_address(&target, &check.url));
     // What names no server, such as the name and the namespace of a
-    // deployment, comes from one step too.
-    let named = steps
-        .iter()
-        .find(|step| step.given(&OF_NO_SERVER).next().is_some());
+    // deployment, comes from one step too: one that names pods, if any does.
+    let step_with = |of: &'static [Property]| {
+        steps
+            .iter()
+            .find(move |step| step.given(of).next().is_some())
+    };
+    let named = step_with(&[Property::Selector]).or_else(|| step_with(&OF_NO_SERVER));
     for (property, value) in named.iter().flat_map(|step| step.given(&OF_NO_SERVER)) {
         target.set(property, value, source);
     }
+    target.table = steps.iter().find_map(|step| {
+        let one = |of: &'static [Property]| step.given(of).next().map(|(_, value)| value);
+        Some(Table {
+            database: one(&[Property::Database])?.to_string(),
+            name: one(&[Property::Table])?.to_string(),
+            source: source.to_string(),
+        })
+    });
+    target.keep_its_table();
     target.leave_out_secret_addresses();
     Some(target)
 }
@@ -283,6 +298,11 @@ fn targets_in(
     }
     leave_out_other_systems(&mut registered.targets);
     share_how_they_are_reached(&mut registered.targets);
+    // Another definition can have given the database.
+    registered
+        .targets
+        .iter_mut()
+        .for_each(Target::keep_its_table);
     Ok(registered)
 }
 
@@ -302,6 +322,21 @@ pub fn suggest(path: &Path, limit: usize) -> Result<(Generated, Vec<String>), St
     let lake = Lake::read(path, &[])?;
     let generated = lake.suggest(limit);
     Ok((generated, lake.registered.unreadable))
+}
+
+/// What a person put away: the suggestions from alerts, among the findings that
+/// a person accepted. Each has an id of its own, by which a suggestion finds
+/// its row.
+fn put_away_in(reader: &Reader) -> Result<Vec<PutAway>, StoreError> {
+    let accepted = reader.list_risk_suppressions()?.into_iter();
+    Ok(accepted
+        .map(|row| PutAway {
+            suggestion: row.risk_id,
+            reason: row.reason,
+            actor: row.actor,
+            at_ns: row.at_ns,
+        })
+        .collect())
 }
 
 /// What the generator reads of a lake, for the environments of one caller.
@@ -332,13 +367,20 @@ impl Lake {
             "the lake can not be read".to_string()
         };
         let store = AnalyticsStore::open_read_only(path).map_err(read)?;
+        let of_alerts = |e: StoreError| read(AnalyticsError::Internal(e.to_string()));
+        let reader = Store::at(path).read_only().map_err(of_alerts)?;
         let table =
             FitTable::bundled().map_err(|e| format!("the fit table can not be read: {e}"))?;
         let plugins = tumult_plugin::discovery::bundled();
+        let mut knowledge = Knowledge::read_in(&store, envs).map_err(read)?;
+        knowledge.alerts = reader.alerts_by_name(envs).map_err(of_alerts)?;
+        if !knowledge.alerts.is_empty() {
+            knowledge.put_away = put_away_in(&reader).map_err(of_alerts)?;
+        }
         Ok(Self {
             path: path.to_path_buf(),
             registered: targets_in(&store, &table, &plugins, envs).map_err(read)?,
-            knowledge: Knowledge::read_in(&store, envs).map_err(read)?,
+            knowledge,
             table,
             plugins,
         })
@@ -366,6 +408,17 @@ impl Lake {
             &self.knowledge,
             &self.plugins,
             limit,
+        )
+    }
+
+    /// What the alerts of other tools lead to, the newest alert first.
+    #[must_use]
+    pub fn from_alerts(&self) -> AlertSuggestions {
+        from_alerts(
+            &self.registered.targets,
+            &self.table,
+            &self.knowledge,
+            &self.plugins,
         )
     }
 
@@ -429,11 +482,7 @@ impl Lake {
             }
             drafted => drafted?,
         };
-        candidate.why = candidate
-            .why
-            .into_iter()
-            .map(Fired::for_one_environment)
-            .collect();
+        candidate.why = candidate.why.into_iter().map(Fired::for_a_draft).collect();
         Ok(candidate)
     }
 }

@@ -7,6 +7,7 @@ import type {
     AdminUser,
     AlertList,
     AlertQuery,
+    AlertSuggestions,
     AllowedTest,
     AllowedTests,
     ApiToken,
@@ -29,6 +30,7 @@ import type {
     ExperimentRow,
     ExperimentWindow,
     LogEntry,
+    MadeDraft,
     LoginResponse,
     LogVolume,
     EvidenceAttachment,
@@ -60,6 +62,7 @@ import type {
     MaturityReport,
     PostureResponse,
     ProposedSli,
+    PutAway,
     RiskReport,
     RiskTest,
     SuppressionRow,
@@ -357,6 +360,14 @@ export const api = {
     /** How far each connector is with the tool it reads. */
     connectors: () => get<ConnectorList>('/api/connectors'),
 
+    alertSuggestions: () => get<AlertSuggestions>('/api/alerts/suggestions'),
+
+    putSuggestionAway: (id: string, reason: string, actor?: string) =>
+        send<PutAway>('POST', `/api/alerts/suggestions/${encodeURIComponent(id)}/put-away`, {
+            reason,
+            ...(actor ? { actor } : {}),
+        }),
+
     // --- The DR view: due register and DR tests -----------------------------
 
     /** The DR view of a period; times are unix nanoseconds. An empty filter is left out. */
@@ -642,6 +653,8 @@ export const api = {
         get<{ definition: RegistryDefinition; suggested_environment?: string | null }>(
             `/api/registry/${encodeURIComponent(id)}`,
         ),
+
+    makeDraft: (candidate: string) => send<MadeDraft>('POST', '/api/drafts', { candidate }),
 
     draft: (id: string, version?: string) =>
         get<DraftDetail>(
