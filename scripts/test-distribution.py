@@ -1115,6 +1115,7 @@ class DistributionTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout)
                 start = result.stdout.split("Checking prerequisites", 1)[0]
                 self.assertIn("warning: This folder is on a drive of Windows", start)
+                self.assertIn("read the passwords", start)
                 self.assertIn("cd ~", start)
 
     def test_installer_warns_that_wsl_1_is_not_enough(self):

@@ -76,7 +76,7 @@ case "$KERNEL" in
         esac
         # A drive of Windows, such as /mnt/c, is a 9p or a virtiofs mount.
         case "$(stat -f -c %T . 2>/dev/null)" in
-            v9fs|fuseblk) warn "This folder is on a drive of Windows. It is slow, and everyone may write its files there, so Tumult refuses the plugins of a clone in it. Stop this with Ctrl+C, type 'cd ~' and run it again." ;;
+            v9fs|fuseblk) warn "This folder is on a drive of Windows. It is slow, and by default its files keep no rights of Linux: every user can read the passwords that this script writes, and Tumult refuses a plugin folder of your own. Stop this with Ctrl+C, type 'cd ~' and run it again." ;;
         esac
         ;;
 esac
