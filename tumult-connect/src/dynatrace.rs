@@ -27,7 +27,7 @@ use crate::problem::Problem;
 use crate::signoz::{form_of, hour_of};
 use crate::source::{
     Access, Answer, Checked, Facts, Feed, HourOfSeries, Numbers, OpenAlert, RunMark, SeenCall,
-    SeenService, Source, Window,
+    SeenService, Source, Window, NO_INCIDENTS,
 };
 
 /// The minutes between two reads, when the file does not say. A shorter
@@ -419,6 +419,10 @@ impl Source for Dynatrace {
             Feed::Calls => self.calls(window).await,
             Feed::Alerts => self.alerts(window).await,
             Feed::Metrics => self.metrics(window, services).await,
+            Feed::Incidents => Ok(Answer {
+                facts: NO_INCIDENTS,
+                partial: false,
+            }),
         }
     }
 

@@ -38,6 +38,13 @@
 //!   as an import checks it, with the same `warnings`; a removal is not
 //!   checked, so any stored link can go.
 //!
+//! The incidents that a connector reads from an incident tool, such as
+//! `PagerDuty`, are in the list apart, in `from_tools`: a legal entity
+//! reported none of them. Each has the `test` it leads to, as an alert has.
+//! In a path `tool:` and the name of the connector stand in the place of the
+//! LEI, and the answer has `tool_incident` in the place of `incident`. Their
+//! links are changed by the same two routes.
+//!
 //! The text of an incident is confidential. Operator and up read every
 //! field and record (`"view": "full"`). A Viewer reads the ids, stages,
 //! dates and links (`"view": "outline"`). An incident belongs to a legal
@@ -74,6 +81,8 @@ use crate::auth::Principal;
 use crate::error::{bad_request, not_found, store_error, unavailable, ApiError};
 use crate::sql_util::{internal, now_ns, with_reader};
 use crate::ApiState;
+
+mod tools;
 
 /// The largest file an import reads, in bytes: 4 MiB. A larger body is
 /// refused with 413 before it is read.
@@ -854,10 +863,11 @@ pub(crate) async fn list(
 ) -> Result<Json<Value>, ApiError> {
     let view = View::of(&principal);
     let scoring = Scoring::of(&state)?;
-    let answer = with_reader(&state.db_path, move |reader| {
+    let mut answer = with_reader(&state.db_path, move |reader| {
         list_of(reader, query.lei, view, &scoring)
     })
     .await?;
+    answer["from_tools"] = tools::list(&state, view).await?;
     Ok(Json(answer))
 }
 
@@ -901,6 +911,9 @@ pub(crate) async fn detail(
     Path((lei, reference)): Path<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
     let view = View::of(&principal);
+    if tools::is_a_tool(&lei) {
+        return Ok(Json(tools::detail(&state, lei, reference, view).await?));
+    }
     let scoring = Scoring::of(&state)?;
     let (at, of) = (lei.clone(), reference.clone());
     let found = with_reader(&state.db_path, move |reader| {

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::alerts::AlertNotice;
 use crate::error::StoreError;
 use crate::sql::outside as statements;
-use crate::{Reader, SqlParam, Writer};
+use crate::{IncidentSource, Reader, SqlParam, ToolIncident, Writer};
 
 /// The most services the lake keeps of one source.
 pub const OUTSIDE_SERVICES: usize = 5_000;
@@ -118,6 +118,15 @@ pub enum OutsideFacts {
     },
     /// Hours of series.
     Hours(Vec<OutsideHour>),
+    /// The incidents of an incident tool.
+    Incidents {
+        /// The kind of the tool.
+        source: IncidentSource,
+        /// Each incident of the window.
+        seen: Vec<ToolIncident>,
+        /// The references of those whose post-mortem was asked for.
+        asked: Vec<String>,
+    },
 }
 
 /// One read of a source.
@@ -250,6 +259,11 @@ impl Writer {
                 }
                 Ok(())
             }
+            OutsideFacts::Incidents {
+                source,
+                seen,
+                asked,
+            } => self.keep_tool_incidents(feed, *source, seen, asked, read.asked_ns),
             OutsideFacts::Hours(hours) => {
                 let source = &feed.connector;
                 self.conn.execute(

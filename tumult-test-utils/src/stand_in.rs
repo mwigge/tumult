@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use crate::http_stub::{HttpStub, Reply};
 
 mod dynatrace;
+mod incidents;
 
 /// The replies to each method and path, in turn. The last one stays.
 type Taught = HashMap<(String, String), Vec<ToWord>>;

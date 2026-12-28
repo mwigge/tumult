@@ -316,3 +316,69 @@ fn a_key_of_a_viewer_can_not_send_runs_back_and_the_check_says_so() {
     let why = "  runs        not sent: the key may not write there. Give its user the least role";
     assert!(text.contains(why), "{text}");
 }
+
+/// A lab with a connector for the incident tool `kind` at `server`.
+fn lab_of_incidents(kind: &str, server: &StandIn, more: &str) -> Lab {
+    let lab = lab_for(&server.url(""), more);
+    let file = lab.path(".tumult/connectors.toml");
+    let text = std::fs::read_to_string(&file).expect("the file");
+    let text = text
+        .replace("kind = \"signoz\"", &format!("kind = \"{kind}\""))
+        .replace("[\"alerts\", \"services\"]", "[\"incidents\"]");
+    std::fs::write(&file, text).expect("the file");
+    lab
+}
+
+#[test]
+fn a_check_of_an_incident_tool_names_the_key_that_can_only_read() {
+    for (kind, server, lines) in [
+        (
+            "pagerduty",
+            StandIn::pagerduty(KEY),
+            [
+                "signoz-lab (PagerDuty)",
+                "  least role  a read-only API key. Tick Read-only API Key when you make it",
+                "  signed in   yes, as a key of PagerDuty",
+            ],
+        ),
+        (
+            "incident_io",
+            StandIn::incident_io(KEY),
+            [
+                "signoz-lab (incident.io)",
+                "  least role  an API key with only the rights to view: viewer.",
+                "  signed in   yes, as tumult-reader (viewer)",
+            ],
+        ),
+    ] {
+        let lab = lab_of_incidents(kind, &server, "");
+        let (code, told) = tumult(&lab, &["connector", "check", "signoz-lab"]);
+        assert_eq!(code, Some(0), "{told}");
+        for line in lines {
+            assert!(told.contains(line), "{line}: {told}");
+        }
+        assert!(told.contains("  write back  off"), "{told}");
+        assert!(
+            told.contains("  incidents   the key may read them\n"),
+            "{told}"
+        );
+
+        server.teach("GET", "/incidents/reviews", [Reply::json(403, "{}")]);
+        server.teach("GET", "/v1/postmortem_documents", [Reply::json(403, "{}")]);
+        let (code, told) = tumult(&lab, &["connector", "check", "signoz-lab"]);
+        assert_eq!(code, Some(0), "the incidents come: {told}");
+        let but = "  incidents   the key may read them, but the key may not read the post-mortems";
+        assert!(told.contains(but), "{told}");
+    }
+}
+
+#[test]
+fn an_incident_tool_that_should_be_written_to_is_refused_before_anything_is_sent() {
+    let server = StandIn::pagerduty(KEY);
+    let lab = lab_of_incidents("pagerduty", &server, "write_back = true");
+    let (code, told) = tumult(&lab, &["connector", "check", "signoz-lab"]);
+    assert_eq!(code, Some(1), "{told}");
+    let why = "Tumult only reads from PagerDuty and sends nothing back. Take write_back out";
+    assert!(told.contains(why), "{told}");
+    assert!(server.requests().is_empty());
+}

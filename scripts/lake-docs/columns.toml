@@ -912,47 +912,50 @@ registry_version = { meaning = "The version of the requirement registry the day 
 
 [incident_imports]
 page = "dora"
-row = "One row per import of an incident file. Never changed or deleted."
+row = "One row per import of an incident file, and one per read of an incident tool that brought something new. Never changed or deleted."
 
 [incident_imports.columns]
 import_id = { meaning = "The id of the import. The API gives a new UUID.", example = "imp-1" }
-lei = { meaning = "The legal entity the file is for.", example = "529900T8BM49AURSDO55" }
-source_format = { meaning = "The format of the file: `tumult-v1` (`tumult.incidents/v1`), `fi-se-v2` (a report to Finansinspektionen) or `cssf-dictir-v1` (a DICTIR report to the CSSF).", example = "tumult-v1" }
+lei = { meaning = "The legal entity the file is for, or `tool:` and the name of the connector.", example = "529900T8BM49AURSDO55" }
+source_format = { meaning = "The format of the file: `tumult-v1` (`tumult.incidents/v1`), `fi-se-v2` (a report to Finansinspektionen) or `cssf-dictir-v1` (a DICTIR report to the CSSF). For a read of a tool `pagerduty` or `incident_io`.", example = "tumult-v1" }
 file_sha256 = { meaning = "The SHA-256 of the file, in lower-case hex.", example = "9c2e...41b7" }
 period_from = { meaning = "The first day of the period the file covers.", example = "2026-03-01" }
 period_to = { meaning = "The last day of the period the file covers.", example = "2026-03-31" }
-imported_by = { meaning = "Who imported the file: the user name of the caller.", example = "ops" }
+imported_by = { meaning = "Who imported the file: the user name of the caller, or `connector` and its name.", example = "ops" }
 imported_at_ns = { meaning = "When the file was imported, in nanoseconds since 1970 UTC.", example = "1772440200000000000" }
 incident_count = { meaning = "How many incidents the file held.", example = "1" }
 
 [incident_versions]
 page = "dora"
-row = "One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident."
+row = "One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident. An incident that a [connector](../../operate/connect-your-tools.md#from-an-incident-to-a-test) read from an incident tool is one row too, which changes when the tool changes it."
 
 [incident_versions.columns]
-lei = { meaning = "The legal entity of the incident.", example = "529900T8BM49AURSDO55" }
+lei = { meaning = "The legal entity of the incident. `tool:` and the name of the connector for one of a tool.", example = "529900T8BM49AURSDO55" }
 incident_ref = { meaning = "The reference of the incident: field 2.1 of the ITS report.", example = "INC-1" }
 authority_ref = { meaning = "The reference the competent authority gave: field 3.1 of the report. NULL until the authority gives one.", example = "CAFIX0123456789AB" }
-stage = { meaning = "The stage of the report: `initial`, `intermediate`, `final` or `reclassified` (a major incident reclassified as non-major).", example = "initial" }
+stage = { meaning = "The stage of the report: `initial`, `intermediate`, `final` or `reclassified` (a major incident reclassified as non-major). `none` for an incident of a tool, which is no report.", example = "initial" }
 submitted_at_ns = { meaning = "When the report was sent, in nanoseconds since 1970 UTC. When the file gives no time, the latest time it was sent by.", example = "1772454600000000000" }
 content_sha256 = { meaning = "The SHA-256 of the JSON of the report, in lower-case hex. The same report sent again adds no version.", example = "5d0a...c3f2" }
-fields_json = { meaning = "The fields of the report by ITS field number, as JSON.", example = "{\"2.1\":\"INC-1\",\"2.4\":\"payments were down\",...}" }
+fields_json = { meaning = "The fields of the report by ITS field number, as JSON. For an incident of a tool: its id 2.1, start 2.2, title 2.4, post-mortem 4.5 and end 4.8.", example = "{\"2.1\":\"INC-1\",\"2.4\":\"payments were down\",...}" }
 records_json = { meaning = "The records of activities of the report, each with `at` and `text`, as JSON.", example = "[{\"at\":\"2026-03-02T08:20:00Z\",\"text\":\"failed over\"}]" }
-source = { meaning = "Where the version came from. Today always `dora-its`, a report to an authority.", example = "dora-its" }
+source = { meaning = "Where the version came from: `dora-its`, a report to an authority, or `pagerduty` or `incident_io`.", example = "dora-its" }
 import_id = { meaning = "The import that added the version. Links to `incident_imports.import_id`.", example = "imp-1" }
 recorded_at_ns = { meaning = "When the lake stored the version: the time of its import, in nanoseconds since 1970 UTC.", example = "1772440200000000000" }
 submitted_at_given = { meaning = "True when the file gives the time the report was sent. False when it gives only a day or one time for all sections, so the report is never called late by it.", example = "true" }
+environment = { meaning = "The environment of the connector that read the incident. NULL for a report.", example = "staging" }
+tool_json = { meaning = "What the tool says of the incident beside its text, as JSON: `status` (`open`, `over` or `withdrawn`), `severity`, `link`, `services`, `started_at_ns` and `ended_at_ns`. NULL for a report.", example = "{\"status\":\"over\",\"severity\":\"P1\",...}" }
+text_asked_ns = { meaning = "When Tumult last asked the tool for the post-mortem, in nanoseconds since 1970 UTC. NULL before the first time and for a report.", example = "1772440200000000000" }
 
 [incident_links]
 page = "dora"
 row = "One row per link of an incident to a function, service, workload or test. An import adds links; a person may add or remove one."
 
 [incident_links.columns]
-lei = { meaning = "The legal entity of the incident.", example = "529900T8BM49AURSDO55" }
+lei = { meaning = "The legal entity of the incident, or `tool:` and the name of the connector.", example = "529900T8BM49AURSDO55" }
 incident_ref = { meaning = "The incident: field 2.1. Links to `incident_versions.incident_ref`.", example = "INC-1" }
 kind = { meaning = "What the incident touches: `function`, `service`, `workload` or `test`.", example = "function" }
 target = { meaning = "The function id, service name, workload name or experiment name. A `test` is a test that must pass after the incident.", example = "cif-0001" }
-added_by = { meaning = "Who added the link: the importer, or the person who added it.", example = "ops" }
+added_by = { meaning = "Who added the link: the importer, the person who added it, or `connector` and its name.", example = "ops" }
 added_at_ns = { meaning = "When the link was added, in nanoseconds since 1970 UTC.", example = "1772440200000000000" }
 import_id = { meaning = "The import that added the link. NULL for a link a person added.", example = "imp-1" }
 
@@ -1395,7 +1398,7 @@ liveness = { meaning = "`gone` once deleted, `expired` after three report interv
 
 [incident_latest]
 page = "views"
-row = "One row per incident, a pair of LEI and reference: its newest version. A version is newer when its stage ranks higher, then when it was sent later, then when it was stored later."
+row = "One row per incident that a legal entity reported, a pair of LEI and reference: its newest version. A version is newer when its stage ranks higher, then when it was sent later, then when it was stored later."
 
 [incident_latest.columns]
 lei = { meaning = "The LEI of the legal entity.", example = "529900T8BM49AURSDO55" }

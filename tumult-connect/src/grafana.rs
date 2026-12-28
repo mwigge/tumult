@@ -20,7 +20,9 @@ use crate::file::{is_a_uid, Connector};
 use crate::outside::OutsideText;
 use crate::problem::Problem;
 use crate::signoz::form_of;
-use crate::source::{Access, Answer, Checked, Facts, Feed, OpenAlert, RunMark, Source, Window};
+use crate::source::{
+    Access, Answer, Checked, Facts, Feed, OpenAlert, RunMark, Source, Window, NO_INCIDENTS,
+};
 
 mod mark;
 mod numbers;
@@ -241,6 +243,10 @@ impl Source for Grafana {
             Feed::Calls => prometheus.calls(window).await,
             Feed::Metrics => prometheus.metrics(window, &names).await,
             Feed::Services | Feed::Alerts => prometheus.services(window).await,
+            Feed::Incidents => Ok(Answer {
+                facts: NO_INCIDENTS,
+                partial: false,
+            }),
         }
     }
 

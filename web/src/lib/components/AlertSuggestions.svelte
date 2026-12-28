@@ -1,5 +1,5 @@
 <script lang="ts">
-    // The tests that the alerts of other tools lead to: what came in, what
+    // The tests that the alerts and the incidents of other tools lead to: what came in, what
     // the test does and what it shows. A person makes the draft, or puts the
     // suggestion away with a reason. The names of the alerts are text of
     // others, and stay text.
@@ -14,6 +14,7 @@
     } from '#lib/alerts.js';
     import { api, fmtAgo } from '#lib/api.js';
     import { draftOf } from '#lib/make-draft.js';
+    import { incidentHref } from '#lib/incidents.js';
     import { errorText } from '#lib/manual.js';
     import type { AlertSuggestion, AlertSuggestions } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
@@ -89,7 +90,7 @@
 
 <Panel
     tag="section"
-    title="Suggested tests from alerts"
+    title="Suggested tests from alerts and incidents"
     style="margin-bottom: var(--space-4)"
     data-testid="alert-suggestions"
 >
@@ -111,20 +112,37 @@
                 <li id={one.id}>
                     <p class="title">
                         <b class="mono">{one.service}</b> in {one.environment}: {one.says}
-                        {#if one.alerts.open > 0}
-                            <Badge tone="fail" label="{one.alerts.open} open" />
+                        {#if one.alerts.open + one.alerts.open_incidents > 0}
+                            <Badge
+                                tone="fail"
+                                label="{one.alerts.open + one.alerts.open_incidents} open"
+                            />
                         {/if}
                     </p>
                     <p class="dim">
-                        <a href={alertsHref(one.service, one.environment)}>
-                            {cameText(one.alerts)}
-                        </a>:
-                        {namesText(one.alerts)}
+                        {#if one.alerts.alerts > 0}
+                            <a href={alertsHref(one.service, one.environment)}>
+                                {cameText(one.alerts)}
+                            </a>:
+                            {namesText(one.alerts)}
+                        {:else}
+                            {cameText(one.alerts)}:
+                        {/if}
+                        {#each one.alerts.incidents_named as incident (`${incident.owner} ${incident.reference}`)}
+                            <a
+                                class="mono incident"
+                                href={incidentHref(incident.owner, incident.reference)}
+                            >
+                                {incident.reference}
+                            </a>
+                        {/each}
                     </p>
                     {#if one.came_back && one.put_away}
                         <p class="dim" data-testid="came-back">
                             {one.put_away.actor} put this away {fmtAgo(one.put_away.at_ns)} ({one
-                                .put_away.reason}). The alert fired again after that.
+                                .put_away.reason}). {one.alerts.incidents === 0
+                                ? 'The alert fired again after that.'
+                                : 'It happened again after that.'}
                         </p>
                     {/if}
                     {#if one.test}
@@ -174,7 +192,11 @@
                             <button type="button" class="btn" onclick={() => (puttingAway = null)}>
                                 Cancel
                             </button>
-                            <span class="dim">It comes back when the alert fires again.</span>
+                            <span class="dim">
+                                {one.alerts.incidents === 0
+                                    ? 'It comes back when the alert fires again.'
+                                    : 'It comes back when it happens again.'}
+                            </span>
                         </form>
                     {/if}
                     {#if failed?.id === one.id}
@@ -238,6 +260,9 @@
     .dim {
         color: var(--text-dim);
         font-size: var(--font-size-xs);
+    }
+    .incident {
+        margin-right: var(--space-2);
     }
     form {
         display: flex;

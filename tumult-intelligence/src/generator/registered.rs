@@ -393,7 +393,8 @@ impl Lake {
         let plugins = tumult_plugin::discovery::bundled();
         let mut knowledge = Knowledge::read_in(&store, envs).map_err(read)?;
         knowledge.alerts = reader.alerts_by_name(envs, readers).map_err(of_alerts)?;
-        if !knowledge.alerts.is_empty() {
+        knowledge.incidents = reader.incidents_by_service(envs).map_err(of_alerts)?;
+        if !(knowledge.alerts.is_empty() && knowledge.incidents.is_empty()) {
             knowledge.put_away = put_away_in(&reader).map_err(of_alerts)?;
         }
         Ok(Self {
@@ -430,7 +431,8 @@ impl Lake {
         )
     }
 
-    /// What the alerts of other tools lead to, the newest alert first.
+    /// What the alerts and the incidents of other tools lead to, the newest
+    /// first.
     #[must_use]
     pub fn from_alerts(&self) -> AlertSuggestions {
         from_alerts(

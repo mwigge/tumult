@@ -19,7 +19,8 @@ mod rules;
 mod target;
 
 pub use alerts::{
-    AlertSuggestion, AlertSuggestions, Alerted, FromAlerts, NoTest, PutAway, Symptom, SymptomTest,
+    AlertSuggestion, AlertSuggestions, Alerted, FromAlerts, IncidentNamed, NoTest, PutAway,
+    Symptom, SymptomTest,
 };
 pub use draft::{SetArgument, Step, FAULT_TIMEOUT_S, PROBE_TIMEOUT_S};
 pub use fit::{

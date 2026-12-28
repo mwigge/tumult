@@ -23,7 +23,7 @@ use crate::outside::OutsideText;
 use crate::problem::Problem;
 use crate::source::{
     Access, Answer, Checked, Facts, Feed, HourOfSeries, Numbers, OpenAlert, RunMark, SeenCall,
-    SeenService, Source, Window,
+    SeenService, Source, Window, NO_INCIDENTS,
 };
 
 /// The header of the key of a service account.
@@ -272,6 +272,10 @@ impl Source for Signoz {
             Feed::Calls => self.calls(window).await,
             Feed::Alerts => self.alerts().await,
             Feed::Metrics => self.metrics(window, services).await,
+            Feed::Incidents => Ok(Answer {
+                facts: NO_INCIDENTS,
+                partial: false,
+            }),
         }
     }
 

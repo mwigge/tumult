@@ -529,6 +529,39 @@ services:
           memory: 64M
     restart: unless-stopped
 
+  # ── incident-stand-ins: our own small server, no vendor ───────────
+  # Off by default: COMPOSE_PROFILES=incident-stand-ins make demo starts it.
+  # It answers what Tumult asks PagerDuty and incident.io, with incidents that
+  # we made up. Nothing of the two vendors is in it. with-connectors.sh then
+  # adds the connectors pagerduty-stand-in and incident-io-stand-in.
+  incident-stand-ins:
+    profiles: ["incident-stand-ins"]
+    image: python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+    container_name: demo-incident-stand-ins
+    user: "10001:10001"
+    init: true
+    command: ["python", "-B", "/server.py"]
+    ports:
+      - "127.0.0.1:${INCIDENT_STAND_INS_PORT:-3303}:8080"
+    volumes:
+      - ./incident-stand-ins/server.py:/server.py:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          pids: 64
+          cpus: "0.25"
+          memory: 64M
+    restart: unless-stopped
+
   # ── Traffic generator — baseline load on demo-app ────────────────
   demo-traffic:
     build:

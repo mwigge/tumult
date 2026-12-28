@@ -266,7 +266,7 @@ pub struct AlertsOfAName {
 }
 
 /// The environments `envs` as a parameter: NULL for every one.
-fn envs_param(envs: &[String]) -> SqlParam {
+pub(crate) fn envs_param(envs: &[String]) -> SqlParam {
     if envs.is_empty() {
         return SqlParam::Null;
     }

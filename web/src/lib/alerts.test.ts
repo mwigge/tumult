@@ -168,6 +168,9 @@ describe('a suggestion from alerts', () => {
     const came = (over: Partial<AlertSuggestion['alerts']> = {}): AlertSuggestion['alerts'] => ({
         alerts: 3,
         open: 0,
+        incidents: 0,
+        open_incidents: 0,
+        incidents_named: [],
         first_started_at_ns: (NOW_MS - 600_000) * 1_000_000,
         last_started_at_ns: (NOW_MS - 120_000) * 1_000_000,
         names: ['PaymentsDown'],
@@ -181,6 +184,9 @@ describe('a suggestion from alerts', () => {
     test('says how many alerts came, when, and by which names', () => {
         expect(cameText(came())).toBe('3 alerts, the last 2m ago');
         expect(cameText(came({ alerts: 1 }))).toBe('1 alert, 2m ago');
+        const both = { alerts: 1, incidents: 2 };
+        expect(cameText(came(both))).toBe('1 alert and 2 incidents, the last 2m ago');
+        expect(cameText(came({ alerts: 0, incidents: 1 }))).toBe('1 incident, 2m ago');
         expect(namesText(came())).toBe('“PaymentsDown”');
         expect(namesText(came({ names: ['A', 'B'], more_names: 1 }))).toBe(
             '“A”, “B” and 1 more name',

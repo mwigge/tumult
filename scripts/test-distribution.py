@@ -1223,6 +1223,7 @@ PORT_SETTINGS = {
     ("demo-sshd", 22): ("DEMO_SSH_PORT", 2222),
     ("signoz", 8080): ("SIGNOZ_PORT", 3301),
     ("dynatrace-stand-in", 8080): ("DYNATRACE_STAND_IN_PORT", 3302),
+    ("incident-stand-ins", 8080): ("INCIDENT_STAND_INS_PORT", 3303),
     ("tumult-collector", 8888): ("COLLECTOR_METRICS_PORT", 18888),
     ("tumult-mcp", 3100): ("TUMULT_MCP_PORT", 3100),
     ("tumultd", 4317): ("KRONIKA_HOST_GRPC_PORT", 14317),
@@ -1524,7 +1525,7 @@ class DemoLauncherTests(unittest.TestCase):
         # Every volume of the project, the ones of the profiles too.
         down = self.at(
             calls,
-            f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in down -v"
+            f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in --profile incident-stand-ins down -v"
             " --remove-orphans\n",
         )
         self.assertLess(down, self.at(calls, BUILD_BASE))
@@ -1539,7 +1540,7 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         down = self.at(
             calls,
-            f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in down -v"
+            f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in --profile incident-stand-ins down -v"
             " --remove-orphans\n",
         )
         self.assertLess(down, self.at(calls, BUILD_BASE))
@@ -1977,12 +1978,13 @@ class DemoLauncherTests(unittest.TestCase):
         off = {
             "forecast": "forecastd",
             "dynatrace-stand-in": "dynatrace-stand-in",
+            "incident-stand-ins": "incident-stand-ins",
         }
         there = " ".join(["tumultd", "signoz", *off.values()])
         for chosen in ("", "forecast", "dynatrace-stand-in", ",".join(off)):
             with self.subTest(chosen=chosen):
                 result, env, calls = run_demo_up(
-                    SET_ENV + "COMPOSE_PROFILES=forecast,dynatrace-stand-in\n",
+                    SET_ENV + f"COMPOSE_PROFILES={','.join(off)}\n",
                     env={"COMPOSE_PROFILES": chosen, "STUB_THERE": there},
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -3073,12 +3075,14 @@ class OneStackTests(unittest.TestCase):
 
     def test_signoz_runs_by_default_on_loopback_3301(self):
         services = stack_services()
-        # forecastd and the stand-in for Dynatrace wait for a profile; SigNoz
-        # is in the default set.
+        # forecastd and the two stand-ins wait for a profile; SigNoz is in the
+        # default set.
         profiled = {
             name for name, block in services.items() if "    profiles:" in block
         }
-        self.assertEqual(profiled, {"forecastd", "dynatrace-stand-in"})
+        self.assertEqual(
+            profiled, {"forecastd", "dynatrace-stand-in", "incident-stand-ins"}
+        )
         self.assertEqual(
             list_items(services["signoz"], "ports"),
             ['"127.0.0.1:${SIGNOZ_PORT:-3301}:8080"'],
@@ -3270,7 +3274,9 @@ class OneStackTests(unittest.TestCase):
     def test_demo_stop_stops_every_service_and_keeps_the_data(self):
         self.assertEqual(
             make_dry_run("demo-stop"),
-            [f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in down"],
+            [
+                f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in --profile incident-stand-ins down"
+            ],
         )
 
     def test_the_ui_targets_are_aliases_of_the_demo_targets(self):
@@ -3327,7 +3333,7 @@ class OneStackTests(unittest.TestCase):
         self.assertEqual(len(down), 1, down)
         self.assertTrue(
             down[0].startswith(
-                f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in down -v"
+                f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in --profile incident-stand-ins down -v"
             ),
             down,
         )
@@ -3801,6 +3807,35 @@ class LabTests(unittest.TestCase):
                 key = Path(other[field])
                 self.assertEqual(key.stat().st_mode & 0o777, 0o600)
                 self.assertIn(f'{name} = "{key.read_text().strip()}"', stand_in)
+            # The stand-ins for the incident tools: off, but with their profile.
+            for profiles in ("forecast", "not-incident-stand-ins"):
+                self.assertEqual(start(SIGNOZ="0", COMPOSE_PROFILES=profiles), [])
+            [tool, *both] = start(COMPOSE_PROFILES="forecast,incident-stand-ins")
+            self.assertEqual(tool, plain)
+            self.assertEqual(
+                start(SIGNOZ="0", COMPOSE_PROFILES="incident-stand-ins"), both
+            )
+            stand_ins = (ROOT / "docker/incident-stand-ins/server.py").read_text()
+            for one, name, kind, key_name in (
+                (both[0], "pagerduty-stand-in", "pagerduty", "PAGERDUTY_KEY"),
+                (both[1], "incident-io-stand-in", "incident_io", "INCIDENT_IO_KEY"),
+            ):
+                self.assertEqual((one["name"], one["kind"]), (name, kind))
+                self.assertEqual(one["url"], "http://incident-stand-ins:8080")
+                self.assertEqual(one["read"], ["incidents"])
+                self.assertNotIn("write_back", one)
+                # The script writes the key that the stand-in knows.
+                key = Path(one["key_file"])
+                self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+                self.assertIn(f'{key_name} = "{key.read_text().strip()}"', stand_ins)
+            # With both profiles, each stand-in has its connectors.
+            names = [
+                one["name"]
+                for one in start(
+                    SIGNOZ="0", COMPOSE_PROFILES="dynatrace-stand-in,incident-stand-ins"
+                )
+            ]
+            self.assertEqual(names, [other["name"], *(one["name"] for one in both)])
         # The launcher writes the key where the file says it is.
         key_file = plain["key_file"].replace(f"{directory}/", "/data/")
         self.assertIn(key_file, LAUNCHER.read_text())

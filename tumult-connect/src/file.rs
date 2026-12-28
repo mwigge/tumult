@@ -41,6 +41,11 @@ pub enum Kind {
     Grafana,
     /// Dynatrace, in its cloud.
     Dynatrace,
+    /// `PagerDuty`.
+    PagerDuty,
+    /// incident.io.
+    #[serde(rename = "incident_io")]
+    IncidentIo,
 }
 
 impl Kind {
@@ -51,6 +56,8 @@ impl Kind {
             Self::Signoz => "SigNoz",
             Self::Grafana => "Grafana",
             Self::Dynatrace => "Dynatrace",
+            Self::PagerDuty => "PagerDuty",
+            Self::IncidentIo => "incident.io",
         }
     }
 
@@ -67,6 +74,14 @@ impl Kind {
                 "the scopes storage:buckets:read and storage:smartscape:read to read, with \
                  storage:events:read for alerts and storage:metrics:read for metrics. A token \
                  that may only send events to write back"
+            }
+            Self::PagerDuty => {
+                "a read-only API key. Tick Read-only API Key when you make it: it can then change \
+                 nothing"
+            }
+            Self::IncidentIo => {
+                "an API key with only the rights to view: viewer. Give it no right to create, \
+                 edit or manage anything"
             }
         }
     }
@@ -87,15 +102,19 @@ impl Kind {
                 "A question may read 1 GB there, and this one needed more, or it has more rows \
                  than Tumult asks for"
             }
+            Self::PagerDuty | Self::IncidentIo => {
+                "It has more incidents than Tumult reads at once, and the newest are here"
+            }
         }
     }
 
     /// How far back the tool looks for alerts: one that started before that
-    /// can be open and not in its list. `None` when it lists every open one.
+    /// can be open and not in its list. `None` when it lists every open one,
+    /// or when Tumult reads no alerts from it.
     #[must_use]
     pub const fn looks_back_for_alerts(self) -> Option<Duration> {
         match self {
-            Self::Signoz | Self::Grafana => None,
+            Self::Signoz | Self::Grafana | Self::PagerDuty | Self::IncidentIo => None,
             Self::Dynatrace => Some(dynatrace::PROBLEMS_LOOK_BACK),
         }
     }
@@ -103,9 +122,15 @@ impl Kind {
     /// The minutes between two reads, when the file does not say.
     const fn every_minutes(self) -> u32 {
         match self {
-            Self::Signoz | Self::Grafana => 5,
+            Self::Signoz | Self::Grafana | Self::PagerDuty | Self::IncidentIo => 5,
             Self::Dynatrace => dynatrace::EVERY_MINUTES,
         }
+    }
+
+    /// Whether Tumult only reads this kind of tool, and takes nothing from
+    /// it but its incidents.
+    const fn is_an_incident_tool(self) -> bool {
+        matches!(self, Self::PagerDuty | Self::IncidentIo)
     }
 }
 
@@ -155,14 +180,29 @@ pub struct Connector {
 
 impl Connector {
     /// What the tool is, for a person. A server that is not at an address of
-    /// Dynatrace and answers as one is a stand-in, and is called so.
+    /// the tool and answers as it does is a stand-in, and is called so. Only
+    /// for the tools that nobody runs on servers of their own.
     #[must_use]
     pub fn title(&self) -> &'static str {
-        if self.kind == Kind::Dynatrace && !dynatrace::is_an_environment(&self.url) {
-            return "Dynatrace stand-in";
+        match self.kind {
+            Kind::Dynatrace if !dynatrace::is_an_environment(&self.url) => "Dynatrace stand-in",
+            Kind::PagerDuty if !is_below(&self.url, "pagerduty.com") => "PagerDuty stand-in",
+            Kind::IncidentIo if !is_below(&self.url, "incident.io") => "incident.io stand-in",
+            kind => kind.title(),
         }
-        self.kind.title()
     }
+
+    /// The tool as a browser reaches it, when the file says so apart from
+    /// `url`: the address of an API has no page for a person.
+    pub(crate) fn pages_of_the_tool(&self) -> Option<Url> {
+        (self.browser_url != self.url).then(|| self.browser_url.clone())
+    }
+}
+
+/// Whether the host of `url` is one below `domain`.
+fn is_below(url: &Url, domain: &str) -> bool {
+    let name = url.host_str().and_then(|host| host.strip_suffix(domain));
+    name.is_some_and(|name| name.len() > 1 && name.ends_with('.'))
 }
 
 /// The tools of one operator file.
@@ -377,6 +417,7 @@ fn judged(written: WrittenConnector) -> Result<Connector, String> {
             "every_minutes is not valid. Write a number from 1 to {MOST_MINUTES}"
         ));
     }
+    gives_what_is_read(&written)?;
     if let Some(uid) = &written.metrics_source {
         if !is_a_uid(uid) {
             return Err(format!(
@@ -402,21 +443,62 @@ fn judged(written: WrittenConnector) -> Result<Connector, String> {
     })
 }
 
+/// Refuse to read what this kind of tool does not have, and to write to one
+/// that Tumult only reads.
+fn gives_what_is_read(written: &WrittenConnector) -> Result<(), String> {
+    let tool = written.kind.title();
+    let incidents = written.read.contains(&Feed::Incidents);
+    if !written.kind.is_an_incident_tool() {
+        if incidents {
+            return Err(format!(
+                "Tumult reads no incidents from {tool}. Take incidents out of read"
+            ));
+        }
+        return Ok(());
+    }
+    if written.read.iter().any(|feed| *feed != Feed::Incidents) {
+        return Err(format!(
+            "Tumult reads only incidents from {tool}. Write read = [\"incidents\"]"
+        ));
+    }
+    if written.write_back {
+        return Err(format!(
+            "Tumult only reads from {tool} and sends nothing back. Take write_back out"
+        ));
+    }
+    Ok(())
+}
+
 /// Refuse a field that the kind of the entry has no use for: a person who
 /// writes it expects it to do something. A field that is not here is for
 /// every kind.
 fn of_its_kind(written: &WrittenConnector) -> Result<(), String> {
-    let fields: [(&str, bool, &[Kind]); 3] = [
+    let fields: [(&str, bool, &[Kind]); 5] = [
         (
             "browser_url",
             written.browser_url.is_some(),
-            &[Kind::Signoz, Kind::Grafana],
+            &[
+                Kind::Signoz,
+                Kind::Grafana,
+                Kind::PagerDuty,
+                Kind::IncidentIo,
+            ],
         ),
         ("otlp_url", written.otlp_url.is_some(), &[Kind::Signoz]),
         (
             "metrics_source",
             written.metrics_source.is_some(),
             &[Kind::Grafana],
+        ),
+        (
+            "write_key_file",
+            written.write_key_file.is_some(),
+            &[Kind::Signoz, Kind::Grafana, Kind::Dynatrace],
+        ),
+        (
+            "kronika_url",
+            written.kronika_url.is_some(),
+            &[Kind::Signoz, Kind::Grafana, Kind::Dynatrace],
         ),
     ];
     for (field, is_there, kinds) in fields {
@@ -472,6 +554,8 @@ fn write_back_of(written: &WrittenConnector, url: &Url) -> Result<Option<WriteBa
             )?;
             (dynatrace::events_url(url), Some(key_file))
         }
+        // The file is refused before this: Tumult only reads them.
+        Kind::PagerDuty | Kind::IncidentIo => return Ok(None),
     };
     Ok(Some(WriteBack {
         url,

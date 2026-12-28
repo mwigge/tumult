@@ -23,6 +23,11 @@ and how it reads each report.
 | `incident_versions` | One report of one incident | `incident_ref`, `stage`, `submitted_at_ns`, `submitted_at_given`, `fields_json` (the ITS fields), `records_json` |
 | `incident_links` | One link of an incident | `incident_ref`, `kind` (`function`, `service`, `test`), `target`, `added_by` |
 
+An incident that Tumult read from [PagerDuty or
+incident.io](../operate/connect-your-tools.md#from-an-incident-to-a-test) is in
+these tables too, under the name of its connector. No DORA row and no pillar reads
+it, since your authority got no report of it.
+
 A field of a report is named by its number in the template of ITS (EU)
 2025/302. The fields the score reads:
 
