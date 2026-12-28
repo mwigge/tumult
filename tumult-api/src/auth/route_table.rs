@@ -59,6 +59,12 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     // `token_kinds_for`.
     ("GET", "/api/alerts", Role::Viewer),
     ("POST", "/api/alerts/alertmanager", Role::Viewer),
+    ("GET", "/api/alerts/suggestions", Role::Viewer),
+    (
+        "POST",
+        "/api/alerts/suggestions/{id}/put-away",
+        Role::Operator,
+    ),
     ("GET", "/api/otel/conformance", Role::Viewer),
     ("GET", "/api/perf", Role::Viewer),
     ("GET", "/api/dora", Role::Viewer),

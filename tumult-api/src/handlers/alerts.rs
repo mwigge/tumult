@@ -14,7 +14,9 @@
 //!   and the time to detect. `state` is `open` or `past`. `range` keeps the
 //!   alerts that started in it, and every open one. What the source sent is
 //!   for Operator and up (`"view": "full"`). `receiver` says how the
-//!   receiver is.
+//!   receiver is. `test` of an alert that came during no run says whether
+//!   Tumult can make a test of it, and else why not
+//!   ([`suggestions`]).
 //!
 //! An alert is never fetched from, never answered and never a finding: the
 //! text of it is data of others.
@@ -43,6 +45,7 @@ use crate::ApiState;
 pub(crate) mod gate;
 mod message;
 mod settings;
+pub(crate) mod suggestions;
 
 use message::{Message, Skipped};
 pub use settings::AlertLabels;
@@ -218,8 +221,9 @@ impl AlertsQuery {
     }
 }
 
-/// `alert` as the API shows it: with what the source sent when `full`.
-fn shown(alert: StoredAlert, full: bool) -> Value {
+/// `alert` as the API shows it: with what the source sent when `full`, and
+/// the `test` it leads to.
+fn shown(alert: StoredAlert, full: bool, test: &Value) -> Value {
     let sent = if full {
         serde_json::from_str(&alert.sent_json).unwrap_or(Value::Null)
     } else {
@@ -240,6 +244,7 @@ fn shown(alert: StoredAlert, full: bool) -> Value {
         "last_seen_ns": alert.last_seen_ns,
         "notices": alert.notices,
         "run": alert.run,
+        "test": test,
         "sent": sent,
     })
 }
@@ -271,6 +276,7 @@ pub(crate) async fn list(
     let now = now_ns();
     let limit = row_limit(query.limit);
     let filter = query.filter(&principal, now)?;
+    let envs = filter.envs.clone();
     let failing = state.alert_gate.is_failing();
     let (mut alerts, receiver) = with_reader(&state.db_path, move |reader| {
         let alerts = reader
@@ -283,7 +289,20 @@ pub(crate) async fn list(
     let truncated = alerts.len() > page;
     alerts.truncate(page);
     let full = principal.role >= Role::Operator;
-    let alerts: Vec<Value> = alerts.into_iter().map(|alert| shown(alert, full)).collect();
+    let tests = if alerts.iter().any(|alert| alert.run.is_none()) {
+        Some(suggestions::alert_tests(&state, envs).await?)
+    } else {
+        None
+    };
+    let alerts: Vec<Value> = alerts
+        .into_iter()
+        .map(|alert| {
+            // An alert during a run shows that the monitoring saw the fault.
+            let tests = tests.as_ref().filter(|_| alert.run.is_none());
+            let test = tests.map_or(Value::Null, |tests| tests.of(&alert));
+            shown(alert, full, &test)
+        })
+        .collect();
     Ok(Json(json!({
         "count": alerts.len(),
         "alerts": alerts,

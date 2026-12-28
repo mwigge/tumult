@@ -29,7 +29,7 @@ fn step(plugin: &str, function: &str, arguments: HashMap<String, Value>) -> Acti
 
 /// A definition with a step aimed at the Redis server `cache` of
 /// `environment`.
-fn redis(environment: &str) -> String {
+pub(crate) fn redis(environment: &str) -> String {
     let arguments = HashMap::from([
         ("redis_host".to_string(), json!("cache")),
         ("redis_port".to_string(), json!(6379)),
