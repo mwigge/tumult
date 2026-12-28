@@ -346,10 +346,11 @@ async fn the_metrics_come_from_the_named_source_or_from_the_one_that_grafana_use
             let row = json!([{"metric": {"service": "shop"}, "value": [1, "1"]}]);
             server.teach("POST", &path, [vector(&row)]);
         }
-        let mut more = EVERY_FEED.to_owned();
-        if !named.is_empty() {
-            more += &format!("\nmetrics_source = \"{named}\"");
-        }
+        let more = if named.is_empty() {
+            EVERY_FEED.to_owned()
+        } else {
+            format!("{EVERY_FEED}\nmetrics_source = \"{named}\"")
+        };
         let operator = Operator::new();
         let source = source_of(&operator, &server, &more);
 
