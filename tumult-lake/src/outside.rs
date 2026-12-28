@@ -240,6 +240,26 @@ impl Writer {
         })
     }
 
+    /// Put `hours`, of `environment`, in the place of every hour that the lake
+    /// holds of `source`: both or neither. No connector does this. It is for
+    /// the made-up hours of a demo.
+    ///
+    /// # Errors
+    /// Returns an error if a write fails; the hours of before stay then.
+    pub fn replace_hours(
+        &self,
+        source: &str,
+        environment: &str,
+        hours: &[OutsideHour],
+        now_ns: i64,
+    ) -> Result<(), StoreError> {
+        crate::with_tx(&self.conn, || {
+            self.conn
+                .execute(statements::PRUNE_HOURS, params![source, i64::MAX])?;
+            self.keep_hours(source, environment, hours, now_ns)
+        })
+    }
+
     /// Note that `connector` told its tool of the run `run_id`.
     ///
     /// # Errors
@@ -286,22 +306,34 @@ impl Writer {
             }
             OutsideFacts::Hours(hours) => {
                 let source = &feed.connector;
-                self.conn.execute(
-                    statements::INSERT_HOURS,
-                    params![
-                        source,
-                        feed.environment,
-                        serde_json::to_string(hours)?,
-                        read.asked_ns,
-                        rows_limit(OUTSIDE_HOURS_A_DAY),
-                    ],
-                )?;
+                self.keep_hours(source, &feed.environment, hours, read.asked_ns)?;
                 let oldest = read.asked_ns.saturating_sub(nanos(KEEP_HOURS));
                 self.conn
                     .execute(statements::PRUNE_HOURS, params![source, oldest])?;
                 Ok(())
             }
         }
+    }
+
+    /// Store the hours of `hours` that the lake does not hold of `source`.
+    fn keep_hours(
+        &self,
+        source: &str,
+        environment: &str,
+        hours: &[OutsideHour],
+        asked_ns: i64,
+    ) -> Result<(), StoreError> {
+        self.conn.execute(
+            statements::INSERT_HOURS,
+            params![
+                source,
+                environment,
+                serde_json::to_string(hours)?,
+                asked_ns,
+                rows_limit(OUTSIDE_HOURS_A_DAY),
+            ],
+        )?;
+        Ok(())
     }
 
     /// Store the facts of the JSON list `facts` with the two statements

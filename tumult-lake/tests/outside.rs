@@ -307,6 +307,23 @@ fn a_source_adds_at_most_its_number_of_hourly_rows_for_one_day() {
 }
 
 #[test]
+fn hours_that_replace_those_of_a_source_leave_every_other_source_alone() {
+    let lake = lake();
+    let writer = lake.writer();
+    keep(&writer, "signoz", T0, OutsideFacts::Hours(hours(2, T0)));
+    for (count, hour_ns) in [(3, T0), (1, T0 + HOUR_NS), (1, T0 + HOUR_NS)] {
+        let new = hours(count, hour_ns);
+        writer.replace_hours("demo", "staging", &new, T0).unwrap();
+        let rows = lake.rows("outside_series_hourly");
+        let of = |source: &str| {
+            let name = format!("\"source\":\"{source}\"");
+            rows.iter().filter(|row| row.contains(&name)).count()
+        };
+        assert_eq!((of("demo"), of("signoz")), (count, 2), "{rows:?}");
+    }
+}
+
+#[test]
 fn an_hour_of_a_series_goes_after_400_days() {
     let lake = lake();
     let writer = lake.writer();
