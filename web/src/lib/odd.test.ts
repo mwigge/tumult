@@ -4,6 +4,7 @@ import {
     aheadNumbers,
     aheadTitle,
     comparedText,
+    hasMadeUp,
     missingText,
     oddNumbers,
     oddTitle,
@@ -22,6 +23,7 @@ const of = (service: string, series = 'p99_ns') => ({
     service,
     source: 'signoz-team',
     series,
+    made_up: false,
 });
 
 const odd = (over: Partial<OddHours> = {}): OddHours => ({
@@ -71,6 +73,9 @@ describe('something odd', () => {
             'shop got less traffic than usual',
         );
         expect(oddTitle(odd(traffic))).toBe('shop got more traffic than usual');
+        // Dynatrace gives requests, and SigNoz and Grafana spans.
+        const requests = of('shop', 'requests_per_s');
+        expect(oddTitle(odd(requests))).toBe('shop got more traffic than usual');
         expect(oddTitle(odd(of('mail', 'queue')))).toBe('queue of mail was higher than usual');
         const lower = odd({ ...of('mail', 'queue'), direction: 'below' });
         expect(oddTitle(lower)).toBe('queue of mail was lower than usual');
@@ -127,6 +132,13 @@ describe('what was compared', () => {
         expect(comparedText(answer({ compared: gaps, odd_total: 2 }))).toBe(
             'Tumult compared 600 hours of 4 series. 72 hours have too few weeks before them. 1 series sent nothing new for more than 3 hours.',
         );
+    });
+
+    test('says whether one of the series is made up', () => {
+        const real = answer({ odd: [odd()], ahead: [ahead()] });
+        expect(hasMadeUp(real)).toBe(false);
+        expect(hasMadeUp({ ...real, ahead: [ahead(), ahead({ made_up: true })] })).toBe(true);
+        expect(hasMadeUp({ ...real, odd: [odd({ made_up: true })] })).toBe(true);
     });
 
     test('says how much is missing in days', () => {

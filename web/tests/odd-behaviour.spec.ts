@@ -156,7 +156,9 @@ test('a person reads a post-mortem in, confirms what is true, and sees the missi
 
     const tests = page.getByTestId('cause-test');
     await expect(tests.first()).toContainText('No test shows how orders-db copes when');
-    await expect(tests.first()).toContainText('tumult-db-postgres::exhaust-connections');
+    await expect(tests.first()).toContainText('In staging: the test opens many connections');
+    await expect(tests.first()).toContainText('It repeats the symptom, not the cause.');
+    await expect(tests.first()).toContainText('What it shows when it passes: orders-db still');
     await expect(tests.last()).toContainText('Practise the runbook');
 });
 
@@ -170,7 +172,67 @@ test('a person names a symptom by hand and takes one back', async ({ page }) => 
     await expect.poll(() => sent).toEqual(['POST {"symptom":"disk"}', 'DELETE ?symptom=disk']);
 });
 
+test('the missing test opens its draft, and a refusal is said', async ({ page }) => {
+    await openIncident(page, 'operator', CAUSES);
+    const asked: unknown[] = [];
+    let answer: object = { valid: false, error: 'no entry of an admin allows it' };
+    await page.route('**/api/drafts', async (route) => {
+        asked.push(route.request().postDataJSON());
+        await route.fulfill({ json: answer });
+    });
+    const make = page.getByRole('button', { name: 'Make this test' });
+
+    await make.click();
+    await expect(page.getByRole('alert')).toContainText(
+        'The daemon would not run it: no entry of an admin allows it',
+    );
+    expect(asked).toEqual([{ candidate: 'cand-0123456789abcdef' }]);
+
+    answer = { valid: true, id: 'draft-1', version: 2 };
+    await make.click();
+    await expect(page).toHaveURL(/\/drafts\/draft-1/);
+});
+
+test('a test that ran before the incident is there to run again', async ({ page }) => {
+    const [test] = CAUSES.tests;
+    const { service, symptom, says } = test;
+    const again: IncidentCauses = {
+        ...CAUSES,
+        tests: [
+            { service, symptom, says, state: 'run_again' },
+            { service, symptom: 'locks', says, state: 'tested', at_ns: 1_796_000_000 * 1e9 },
+        ],
+    };
+    await openIncident(page, 'operator', again);
+
+    const tests = page.getByTestId('cause-test');
+    await expect(tests.first()).toContainText('was there before the incident was over');
+    await expect(tests.first().getByRole('link')).toHaveAttribute(
+        'href',
+        '/experiments?target=orders-db',
+    );
+    await expect(tests.last()).toContainText('a run did a test of this since the incident');
+    await expect(page.getByRole('button', { name: 'Make this test' })).toHaveCount(0);
+});
+
+test('made-up numbers of a demo are called so', async ({ page }) => {
+    await openPerformance(page, ODD);
+    await expect(page.getByTestId('odd-made-up')).toHaveCount(0);
+
+    await page.unrouteAll();
+    const odd = ODD.odd.map((one) => ({ ...one, made_up: true }));
+    await openPerformance(page, { ...ODD, odd });
+    await expect(page.getByTestId('odd-made-up')).toContainText(
+        'The numbers of the services that begin with made-up are made up for this demo.',
+    );
+});
+
 test('a Viewer reads the causes and changes none', async ({ page }) => {
+    await openIncident(page, 'viewer', CAUSES);
+    await expect(page.getByTestId('cause-test')).toHaveCount(2);
+    await expect(page.getByRole('button', { name: 'Make this test' })).toHaveCount(0);
+
+    await page.unrouteAll();
     await openIncident(page, 'viewer', { ...CAUSES, services: [], tests: [] });
 
     await expect(page.getByTestId('cause')).toHaveCount(2);

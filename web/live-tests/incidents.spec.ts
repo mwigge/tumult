@@ -51,6 +51,22 @@ method[1]:
       timeout_s: 5.0
 `;
 
+/** It tells Tumult the container of api-worker. No test here starts it. */
+const container = `title: The worker freezes
+target:
+  system: api-worker
+  environment: live
+method[1]:
+  - name: freeze
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-containers
+      function: pause-container
+      arguments:
+        container_id: api-worker
+`;
+
 let daemon: Daemon;
 
 test.describe.configure({ mode: 'serial' });
@@ -163,6 +179,41 @@ test('a post-mortem leads to the missing test once a person confirms, and is not
 
     const kept = await fetch(`${daemon.base}/api/incidents/${LEI}/${REFERENCE}/causes`);
     expect(await kept.text()).not.toContain('Kim');
+});
+
+test('the missing test opens its draft in one click, and says why there is none before that', async ({
+    page,
+}, info) => {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(`${daemon.base}/incidents/${LEI}/${REFERENCE}`);
+    const missing = page.getByTestId('cause-test').first();
+    await expect(missing).toContainText('Tumult does not know this service');
+    await expect(page.getByRole('button', { name: 'Make this test' })).toHaveCount(0);
+
+    // The admin lists the container, and somebody registers an experiment.
+    const listed = spawnSync(binary('TUMULT_BIN'), ['tools', 'allow-target', 'api-worker'], {
+        cwd: daemon.home,
+        env: daemon.env(),
+        encoding: 'utf8',
+    });
+    expect(listed.status, listed.stderr).toBe(0);
+    const kept = await fetch(`${daemon.base}/api/runs/validate`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ toon: container }),
+    });
+    const said = await kept.text();
+    expect(JSON.parse(said), said).toMatchObject({ valid: true });
+
+    await page.reload();
+    await expect(missing).toContainText('In live: the test stops the container at once');
+    await page.screenshot({ path: info.outputPath('incident-1440.png'), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: info.outputPath('incident-390.png'), fullPage: true });
+
+    await page.getByRole('button', { name: 'Make this test' }).click();
+    await expect(page).toHaveURL(/\/drafts\//);
+    await expect(page.getByTestId('draft-why')).toContainText('api-worker');
 });
 
 test('the DORA page shows the incident feed connected and links the incidents', async ({

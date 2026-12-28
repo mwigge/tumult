@@ -3,9 +3,12 @@
     // pastes the post-mortem, and the words of a fixed table propose what it
     // may say. Nothing counts before a person confirms it, and the text is
     // not kept. The sentences come from that text and stay text.
+    import { goto } from '$app/navigation';
     import { api, fmtTs } from '#lib/api.js';
     import { CAUSES_GUIDE_URL, foundText, proposedNote } from '#lib/causes.js';
     import { when } from '#lib/incidents.js';
+    import { draftOf } from '#lib/make-draft.js';
+    import { errorText } from '#lib/manual.js';
     import type { CauseProposal, CausesRead, IncidentCauses, IncidentLink } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import Panel from './Panel.svelte';
@@ -31,6 +34,9 @@
     let byHand = $state('');
     let busy = $state(false);
     let said = $state<string | null>(null);
+    // The candidate that a draft is being made of, and why none was made.
+    let making = $state<string | null>(null);
+    let notMade = $state<{ candidate: string; why: string } | null>(null);
 
     $effect(() => {
         const [at, of] = [lei, reference];
@@ -56,6 +62,20 @@
             said = e instanceof Error ? e.message : String(e);
         } finally {
             busy = false;
+        }
+    }
+
+    /** One click from a missing test to its draft, as on the page Alerts. */
+    async function makeTest(candidate: string) {
+        if (making) return;
+        making = candidate;
+        notMade = null;
+        try {
+            await goto(await draftOf(candidate));
+        } catch (e) {
+            notMade = { candidate, why: errorText(e) };
+        } finally {
+            making = null;
         }
     }
 
@@ -125,26 +145,50 @@
             <ul>
                 {#each known.tests as test (`${test.service} ${test.symptom}`)}
                     <li data-testid="cause-test">
-                        {#if test.state === 'passed'}
+                        {#if test.state === 'tested'}
                             <Badge tone="ok" label="tested" />
-                            {test.service}: a test of this passed on {fmtTs(test.at_ns)}.
+                            {test.service}: a run did a test of this since the incident, on {fmtTs(
+                                test.at_ns,
+                            )}.
                         {:else if test.state === 'missing'}
                             <Badge tone="warn" label="test missing" />
                             No test shows how {test.service} copes when {test.says}.
-                            {#each test.tests as one (one.function)}
-                                <p class="dim">
-                                    <span class="mono">{one.function}</span>
-                                    {one.does}.
-                                    <a
-                                        href={`/experiments?target=${encodeURIComponent(test.service)}`}
-                                    >
-                                        Experiments of {test.service}
-                                    </a>
+                            {#each test.tests as one (one.candidate)}
+                                <p>
+                                    In {one.environment}: the test {one.does}. It repeats the
+                                    symptom, not the cause.
                                 </p>
+                                <p class="dim">What it shows when it passes: {one.shows}</p>
+                                {#if canChange}
+                                    <p>
+                                        <button
+                                            class="primary"
+                                            type="button"
+                                            disabled={making !== null}
+                                            onclick={() => makeTest(one.candidate)}
+                                        >
+                                            {making === one.candidate
+                                                ? 'Making it…'
+                                                : 'Make this test'}
+                                        </button>
+                                    </p>
+                                {/if}
+                                {#if notMade?.candidate === one.candidate}
+                                    <State kind="error">{notMade.why}</State>
+                                {/if}
                             {/each}
+                        {:else if test.state === 'run_again'}
+                            <Badge tone="warn" label="test missing" />
+                            No run since the incident shows how {test.service} copes when {test.says}.
+                            <p class="dim">
+                                A test of this was there before the incident was over. Run it again:
+                                <a href={`/experiments?target=${encodeURIComponent(test.service)}`}>
+                                    Experiments of {test.service}
+                                </a>
+                            </p>
                         {:else}
                             <Badge tone="neutral" label="no test" />
-                            {test.service}: {test.why}
+                            {test.service}: {test.why_not}
                             <p class="dim">{test.what_to_do}</p>
                         {/if}
                     </li>

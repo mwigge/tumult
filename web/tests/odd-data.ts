@@ -24,6 +24,7 @@ const of = (service: string, series: string) => ({
     service,
     source: 'signoz-team',
     series,
+    made_up: false,
 });
 
 /** A slow service with a run beside it, one on its way to its limit, and one
@@ -118,9 +119,10 @@ export const CAUSES: IncidentCauses = {
             state: 'missing',
             tests: [
                 {
-                    class: 'postgres',
-                    function: 'tumult-db-postgres::exhaust-connections',
+                    candidate: 'cand-0123456789abcdef',
+                    environment: 'staging',
                     does: 'opens many connections to the database, holds them for some seconds and closes them',
+                    shows: 'orders-db still answers when its connections are used up',
                 },
             ],
         },
@@ -129,7 +131,8 @@ export const CAUSES: IncidentCauses = {
             symptom: 'disk',
             says: 'its disk is full or slow',
             state: 'no_test',
-            why: 'Tumult fills a disk in the folder of a rehearsal only, never the one of a service.',
+            why_not:
+                'Tumult fills a disk in the folder of a rehearsal only, never the one of a service.',
             what_to_do: 'Practise the runbook with a rehearsal experiment.',
         },
     ],

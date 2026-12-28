@@ -1391,6 +1391,8 @@ export interface OutsideSeries {
     source: string;
     /** What was measured, such as `p99_ns`. */
     series: string;
+    /** The numbers are made up, in a demo only. */
+    made_up: boolean;
 }
 
 /** A run of Tumult in the time of something odd: a time, never a cause. */
@@ -1467,11 +1469,20 @@ export interface IncidentCause {
     confirmed_at: string;
 }
 
+/** A test that `POST /api/drafts` makes the draft of. */
+export interface TestToMake {
+    candidate: string;
+    environment: string;
+    does: string;
+    shows: string;
+}
+
 /** The test of one cause on one service. */
 export type CauseTest = { service: string; symptom: string; says: string } & (
-    | { state: 'passed'; at_ns: number }
-    | { state: 'missing'; tests: { class: string; function: string; does: string }[] }
-    | { state: 'no_test'; why: string; what_to_do: string }
+    | { state: 'tested'; at_ns: number }
+    | { state: 'missing'; tests: TestToMake[] }
+    | { state: 'run_again' }
+    | { state: 'no_test'; why_not: string; what_to_do: string }
 );
 
 /** `GET /api/incidents/{lei}/{ref}/causes`. */

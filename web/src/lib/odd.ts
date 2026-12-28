@@ -24,10 +24,14 @@ export function seriesValue(series: string, value: number): string {
     return short(value);
 }
 
+/** SigNoz and Grafana count spans, and Dynatrace counts requests. */
+const isTraffic = (series: string): boolean =>
+    series === 'spans_per_s' || series === 'requests_per_s';
+
 /** What `series` measures, as the name of a row. */
 export function seriesName(series: string): string {
     if (series === 'p99_ns') return 'slowest answers';
-    if (series === 'spans_per_s') return 'traffic';
+    if (isTraffic(series)) return 'traffic';
     return series;
 }
 
@@ -37,7 +41,7 @@ export function oddTitle(odd: OddHours): string {
     if (odd.series === 'p99_ns') {
         return `${odd.service} answered ${above ? 'slower' : 'faster'} than usual`;
     }
-    if (odd.series === 'spans_per_s') {
+    if (isTraffic(odd.series)) {
         return `${odd.service} got ${above ? 'more' : 'less'} traffic than usual`;
     }
     return `${odd.series} of ${odd.service} was ${above ? 'higher' : 'lower'} than usual`;
@@ -88,6 +92,10 @@ export function aheadNumbers(ahead: SeriesAhead): string {
     by the upper end of its range is in the table of all series. */
 export const urgent = (ahead: readonly SeriesAhead[]): SeriesAhead[] =>
     ahead.filter((one) => one.reach?.state === 'past' || one.reach?.state === 'expected');
+
+/** Whether some of the numbers are made up, as in a demo. */
+export const hasMadeUp = (answer: OddBehaviour): boolean =>
+    [...answer.odd, ...answer.ahead].some((row) => row.made_up);
 
 /** What was compared, or `null` when nothing could be. */
 export function comparedText(answer: OddBehaviour): string | null {

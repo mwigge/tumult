@@ -10,6 +10,7 @@
         aheadNumbers,
         aheadTitle,
         comparedText,
+        hasMadeUp,
         missingText,
         oddNumbers,
         oddTitle,
@@ -17,6 +18,7 @@
         urgent,
     } from '#lib/odd.js';
     import type { OddBehaviour } from '#lib/types.js';
+    import Badge from './Badge.svelte';
     import Panel from './Panel.svelte';
     import State from './State.svelte';
 
@@ -44,6 +46,13 @@
     <State kind="error" panel style={SPACED}>Failed to look for odd behaviour: {error}</State>
 {:else if answer && hasSeries}
     <Panel title="Odd behaviour and limits" tag="section" style={SPACED} data-testid="odd">
+        {#if hasMadeUp(answer)}
+            <p class="note" data-testid="odd-made-up">
+                <Badge tone="neutral" label="made up" />
+                The numbers of the services that begin with <b>made-up</b> are made up for this demo.
+                No tool sent them. They show what you see after three weeks with a connected tool.
+            </p>
+        {/if}
         <ul>
             {#each limits as ahead (`${ahead.environment} ${ahead.source} ${ahead.service}`)}
                 <li data-testid="odd-limit">
@@ -139,6 +148,9 @@
     p {
         margin: var(--space-1) 0 0;
         font-size: var(--font-size-sm);
+    }
+    .note {
+        margin: 0 0 var(--space-3);
     }
     details {
         margin-top: var(--space-3);
