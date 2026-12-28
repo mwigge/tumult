@@ -16,6 +16,7 @@ use tumult_plugin::manifest::{ArgumentType, ReachedFrom};
 use super::fit::{
     ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, Lasts, Property, TargetClass, LOOK_S,
 };
+use super::summary::{self, Summary};
 use super::target::Target;
 
 /// The seconds a fault step may take before the run stops it. Each fault
@@ -65,6 +66,7 @@ pub(crate) struct Draft {
     pub(crate) fault: Step,
     pub(crate) probe: Step,
     pub(crate) rollback: Option<Step>,
+    pub(crate) summary: Summary,
 }
 
 /// An outage that a fault makes by design, in seconds.
@@ -75,7 +77,7 @@ pub(crate) struct Planned {
     /// How long after the start of the fault it answers again, at the latest.
     pub(crate) back_within_s: f64,
     /// Whether a probe of it waits for its time limit meanwhile.
-    hangs: bool,
+    pub(super) hangs: bool,
 }
 
 impl Planned {
@@ -652,7 +654,7 @@ fn what_was_set(values: &BTreeMap<String, String>) -> String {
 
 /// What the check of a draft reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Reads {
+pub(super) enum Reads {
     /// Whether the target answers as it should.
     Health,
     /// Whether the container of the target runs, and nothing of what is in it.
@@ -862,6 +864,7 @@ fn draft_with(
     #[allow(clippy::cast_precision_loss)] // some seconds
     let goes_on_for_s = entry.goes_on_for_s.unwrap_or_default() as f64;
     fault.pause_after_s = Some(goes_on_for_s + SETTLE_S);
+    let summary = summary::of_a_fault(entry, &target.label, &fault_arguments, planned, reads)?;
     let undo = undo_of(entry, &fault_arguments, plugins)?;
     let mut method = vec![fault];
     let mut halts = guard(target, check.clone(), GUARD_BREACHES);
@@ -920,6 +923,7 @@ fn draft_with(
         },
         probe,
         rollback: undo.map(|(_, step)| step),
+        summary,
     })
 }
 
