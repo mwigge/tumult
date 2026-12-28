@@ -218,8 +218,10 @@ async fn a_candidate_of_another_environment_is_not_there_to_look_at() {
     assert_eq!(status, 404, "{body}");
     let (status, _) = get_auth(base, "/api/candidates/cand-none", &p.olga).await;
     assert_eq!(status, 404);
-    let long = format!("/api/candidates/{}", "x".repeat(101));
-    assert_eq!(get_auth(base, &long, &p.olga).await.0, 400);
+    for (chars, status) in [(100, 404), (101, 400)] {
+        let long = format!("/api/candidates/{}", "x".repeat(chars));
+        assert_eq!(get_auth(base, &long, &p.olga).await.0, status, "{chars}");
+    }
     let ask = json!({"candidate": candidate, "env": "prod", "target": "cache"});
     let (status, body) = post_auth(base, "/api/runs/dry-run", &pia, ask).await;
     assert_eq!(status, 404, "{body}");

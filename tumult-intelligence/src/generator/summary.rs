@@ -199,11 +199,8 @@ fn lasts(seconds: f64) -> String {
     } else {
         (seconds, "second")
     };
-    let ending = if (many - 1.0).abs() < f64::EPSILON {
-        ""
-    } else {
-        "s"
-    };
+    let many = many.to_string();
+    let ending = if many == "1" { "" } else { "s" };
     format!("{many} {one}{ending}")
 }
 
