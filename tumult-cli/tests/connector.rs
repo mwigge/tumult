@@ -336,7 +336,7 @@ fn a_check_of_an_incident_tool_names_the_key_that_can_only_read() {
             "pagerduty",
             StandIn::pagerduty(KEY),
             [
-                "signoz-lab (PagerDuty)",
+                "signoz-lab (PagerDuty stand-in)",
                 "  least role  a read-only API key. Tick Read-only API Key when you make it",
                 "  signed in   yes, as a key of PagerDuty",
             ],
@@ -345,7 +345,7 @@ fn a_check_of_an_incident_tool_names_the_key_that_can_only_read() {
             "incident_io",
             StandIn::incident_io(KEY),
             [
-                "signoz-lab (incident.io)",
+                "signoz-lab (incident.io stand-in)",
                 "  least role  an API key with only the rights to view: viewer.",
                 "  signed in   yes, as tumult-reader (viewer)",
             ],
