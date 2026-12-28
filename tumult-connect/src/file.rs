@@ -202,7 +202,7 @@ impl Connector {
 /// Whether the host of `url` is one below `domain`.
 fn is_below(url: &Url, domain: &str) -> bool {
     let name = url.host_str().and_then(|host| host.strip_suffix(domain));
-    name.is_some_and(|name| name.len() > 1 && name.ends_with('.'))
+    name.is_some_and(|name| name.ends_with('.'))
 }
 
 /// The tools of one operator file.

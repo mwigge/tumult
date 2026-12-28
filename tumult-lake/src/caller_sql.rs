@@ -247,26 +247,15 @@ pub fn refuse_text_of_reports(
 /// but those that it names.
 fn picks_columns(node: &Value) -> bool {
     match node {
-        Value::Array(items) => items.iter().any(picks_columns),
-        Value::Object(fields) => {
-            node["class"] == "STAR"
-                || fields.iter().any(|(name, value)| match value {
-                    Value::Array(listed) if name == "select_list" => {
-                        listed.iter().any(picks_columns_in_a_list)
-                    }
-                    _ => picks_columns(value),
-                })
-        }
+        Value::Array(items) => items.iter().any(|item| {
+            let is_plain = item["class"] == "STAR" && item["columns"] != true;
+            match item {
+                Value::Object(fields) if is_plain => fields.values().any(picks_columns),
+                _ => picks_columns(item),
+            }
+        }),
+        Value::Object(fields) => node["class"] == "STAR" || fields.values().any(picks_columns),
         _ => false,
-    }
-}
-
-/// [`picks_columns`] for `node`, which stands in the list of a `SELECT`.
-fn picks_columns_in_a_list(node: &Value) -> bool {
-    let is_plain = node["class"] == "STAR" && node["columns"] != true && node["expr"].is_null();
-    match node.as_object() {
-        Some(fields) if is_plain => fields.values().any(picks_columns),
-        _ => picks_columns(node),
     }
 }
 
@@ -282,7 +271,7 @@ fn empty_copy(conn: &Connection) -> Result<Connection, AnalyticsError> {
     loop {
         let before = to_make.len();
         to_make.retain(|statement| copy.execute_batch(statement).is_err());
-        if to_make.is_empty() || to_make.len() == before {
+        if to_make.len() == before {
             return Ok(copy);
         }
     }
@@ -691,6 +680,30 @@ mod tests {
         }
     }
 
+    /// A person can add views to the lake: one that reads another, and one
+    /// whose table is gone.
+    #[test]
+    fn a_viewer_may_use_the_views_that_a_person_added_and_reads_no_text_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("lake.duckdb");
+        AnalyticsStore::open(&path)
+            .unwrap()
+            .__connection()
+            .execute_batch(
+                "CREATE VIEW stages AS SELECT stage FROM incident_versions;
+                 CREATE VIEW a_list AS SELECT stage FROM stages;
+                 CREATE VIEW texts AS SELECT fields_json AS stage FROM incident_versions;
+                 CREATE TABLE notes (body VARCHAR);
+                 CREATE VIEW broken AS SELECT body FROM notes;
+                 DROP TABLE notes;",
+            )
+            .unwrap();
+        let store = AnalyticsStore::open_read_only(&path).unwrap();
+
+        assert_eq!(refused_to_a_viewer(&store, "SELECT * FROM a_list"), None);
+        assert!(refused_to_a_viewer(&store, "SELECT stage FROM texts").is_some());
+    }
+
     /// `DuckDB` finds which columns these are while it binds, so the check and
     /// the run could find others.
     #[test]
@@ -705,6 +718,9 @@ mod tests {
             "SELECT * LIKE 'lei%' FROM incident_versions",
             "SELECT * NOT GLOB 'fields*' FROM incident_versions",
             "SELECT 1 FROM (SELECT COLUMNS('lei') FROM incident_versions)",
+            "SELECT COLUMNS(*) FROM incident_versions",
+            "SELECT * REPLACE (IF(lei IN (SELECT COLUMNS('lei') FROM incident_versions), 'a', 'b') \
+             AS lei) FROM incident_versions",
         ] {
             let reason = refused_to_a_viewer(&store, sql);
             let reason = reason.unwrap_or_else(|| panic!("{sql} was not refused"));

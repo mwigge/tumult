@@ -8,10 +8,10 @@ use serde_json::{json, Value};
 use tumult_core::compliance::incidents::{parse, LinkKind, SourceFormat};
 use tumult_lake::caller_sql::PRIVATE_TABLES;
 use tumult_lake::{
-    connector_of, tool_owner, ConnectorFeed, IncidentImport, IncidentLink, IncidentOnService,
-    IncidentSource, IncidentStatus, LinkChange, OutsideFacts, OutsideRead, PostMortem, SpanRow,
-    Store, StoredToolIncident, ToolIncident, Writer, INCIDENTS_BY_SERVICE_WINDOW,
-    INCIDENTS_OF_A_SERVICE,
+    connector_of, tool_owner, ConnectorFeed, EveryIncident, IncidentImport, IncidentLink,
+    IncidentOnService, IncidentSource, IncidentStatus, LinkChange, OutsideFacts, OutsideRead,
+    PostMortem, SpanRow, Store, StoredToolIncident, ToolIncident, Writer,
+    INCIDENTS_BY_SERVICE_WINDOW, INCIDENTS_OF_A_SERVICE,
 };
 
 const SECOND_NS: i64 = 1_000_000_000;
@@ -56,6 +56,19 @@ impl Lake {
         seen: &[ToolIncident],
         asked: &[&str],
     ) {
+        self.read_each_of(connector, environment, at_ns, seen, None, asked);
+    }
+
+    /// [`Lake::read_as`], where `seen` has each incident of `every`.
+    fn read_each_of(
+        &self,
+        connector: &str,
+        environment: &str,
+        at_ns: i64,
+        seen: &[ToolIncident],
+        every: Option<EveryIncident>,
+        asked: &[&str],
+    ) {
         let feed = ConnectorFeed {
             connector: connector.into(),
             environment: environment.into(),
@@ -66,7 +79,7 @@ impl Lake {
         let facts = OutsideFacts::Incidents {
             source: IncidentSource::PagerDuty,
             seen: seen.to_vec(),
-            every: None,
+            every,
             asked: asked.iter().map(ToString::to_string).collect(),
         };
         let read = OutsideRead {
@@ -414,6 +427,87 @@ fn an_incident_that_its_tool_took_back_leaves_no_text_in_the_lake() {
     // The tool can show it again.
     lake.read(T0 + 30, &[with_text("P1")]);
     assert_eq!(lake.one("P1").post_mortem.as_deref(), Some(CAUSE));
+}
+
+#[test]
+fn an_incident_that_a_whole_list_does_not_have_is_taken_back() {
+    let ended = |reference: &str, at: i64, changed_at_ns: i64| ToolIncident {
+        ended_at_ns: Some(at),
+        changed_at_ns,
+        ..with_text(reference)
+    };
+    let kept = [
+        open("still-open", T0 - 40 * DAY_NS),
+        ended("over-in-time", T0 + HOUR_NS, T0 + 2 * HOUR_NS),
+        ended("over-before", T0 + HOUR_NS - 1, T0 + 2 * HOUR_NS),
+        ended("changed-before", T0 + 5, T0 + HOUR_NS - 1),
+        ended("changed-in-time", T0 + 5, T0 + HOUR_NS),
+        with_text("listed"),
+    ];
+    let since = T0 + HOUR_NS;
+    for (every, gone) in [
+        (None, vec![]),
+        (
+            Some(EveryIncident::OpenOrOverSince(since)),
+            vec!["over-in-time", "still-open"],
+        ),
+        (
+            Some(EveryIncident::ChangedSince(since)),
+            vec!["changed-in-time", "over-before", "over-in-time"],
+        ),
+    ] {
+        let lake = lake();
+        lake.read(T0 + 3 * HOUR_NS, &kept);
+        lake.read_as("other", "staging", T0 + 3 * HOUR_NS, &kept, &[]);
+        let test = link("over-in-time", LinkKind::Test, "Stop the shop");
+        lake.writer().add_incident_link(OWNER, &test).unwrap();
+        let listed = [with_text("listed")];
+
+        for at_ns in [T0 + 4 * HOUR_NS, T0 + 5 * HOUR_NS] {
+            lake.read_each_of("pager", "staging", at_ns, &listed, every, &[]);
+
+            let all = lake.reader().tool_incidents(100).unwrap();
+            let mut back: Vec<&str> = all
+                .iter()
+                .filter(|one| one.status == IncidentStatus::Withdrawn)
+                .map(|one| one.reference.as_str())
+                .collect();
+            back.sort_unstable();
+            assert_eq!(back, gone, "{every:?}");
+            let texts = lake.rows("incident_texts").len();
+            assert_eq!(texts, 2 * kept.len() - gone.len(), "{every:?}");
+        }
+        for reference in gone {
+            let one = lake.one(reference);
+            assert_eq!((one.title, one.post_mortem), (None, None), "{reference}");
+            assert_eq!(one.severity, None);
+            assert!(one.link.is_some(), "its page stays: {reference}");
+            assert!(lake.services(reference).is_empty(), "{reference}");
+        }
+        let links = lake.reader().incident_links(OWNER).unwrap();
+        let of_a_person = links.iter().filter(|link| link.added_by == "ada");
+        assert_eq!(of_a_person.count(), 1, "the link of a person stays");
+    }
+}
+
+#[test]
+fn the_oldest_text_is_the_one_whose_incident_was_over_or_changed_first() {
+    let lake = lake();
+    let oldest = |connector: &str| lake.reader().oldest_incident_text(connector).unwrap();
+    assert_eq!(oldest("pager"), None);
+    let late_change = ToolIncident {
+        changed_at_ns: T0 + 9 * HOUR_NS,
+        ..over("P1", T0)
+    };
+    lake.read(T0 + 10 * HOUR_NS, &[late_change, over("P2", T0 + 5)]);
+    assert_eq!(oldest("pager"), Some(T0 + HOUR_NS));
+    assert_eq!(oldest("other"), None);
+    let withdrawn = ToolIncident {
+        status: IncidentStatus::Withdrawn,
+        ..over("P1", T0)
+    };
+    lake.read(T0 + 11 * HOUR_NS, &[withdrawn]);
+    assert_eq!(oldest("pager"), Some(T0 + HOUR_NS + 5));
 }
 
 #[test]
