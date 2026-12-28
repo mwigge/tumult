@@ -20,5 +20,5 @@ export function proposedNote(proposal: CauseProposal): string {
     const words = proposal.words.map((word) => `"${word}"`).join(', ');
     const place = proposal.under_a_cause ? ', in the part on the cause' : '';
     const often = proposal.sentences > 1 ? ` in ${proposal.sentences} sentences` : '';
-    return `The text says ${words}${often}${place}.`;
+    return `Tumult found ${words}${often}${place}.`;
 }

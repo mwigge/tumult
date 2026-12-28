@@ -123,7 +123,8 @@ You can also name a symptom without a text.
 
 - A fixed table of words makes the proposals. No language model reads the text.
 - The part under a title such as **Root cause** or **Trigger** comes first.
-- A sentence that says "did not go down" is no proposal.
+- "The disk was full" and "disk full" are the same to it. "Did not go down" is no
+  proposal.
 - The text is not stored and not logged. Tumult keeps the symptom, the words
   of its own table, the SHA-256 of the text, who confirmed it and when.
 

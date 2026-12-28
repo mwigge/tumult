@@ -14,10 +14,10 @@ const proposal = (over: Partial<CauseProposal> = {}): CauseProposal => ({
 });
 
 test('a proposal says which words led to it, how often and where', () => {
-    expect(proposedNote(proposal())).toBe('The text says "disk full".');
+    expect(proposedNote(proposal())).toBe('Tumult found "disk full".');
     const more = { words: ['disk full', 'iowait'], sentences: 3, under_a_cause: true };
     expect(proposedNote(proposal(more))).toBe(
-        'The text says "disk full", "iowait" in 3 sentences, in the part on the cause.',
+        'Tumult found "disk full", "iowait" in 3 sentences, in the part on the cause.',
     );
 });
 

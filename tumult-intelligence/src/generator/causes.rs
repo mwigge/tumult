@@ -9,6 +9,8 @@
 //! and never part of a sentence that Tumult writes. A proposal shows the
 //! sentence it comes from, cleaned and cut, so that the person can judge it.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use tumult_lake::RunVerdict;
 
@@ -16,6 +18,7 @@ use super::fit::{TableError, TargetClass};
 use super::knowledge::Knowledge;
 use super::load::LOAD;
 use super::registered::Lake;
+use super::target::Target;
 use crate::sanitise::outside_text;
 
 /// The table: one row for each symptom.
@@ -39,6 +42,29 @@ const CAUSE_TITLES: [&str; 5] = ["cause", "causes", "trigger", "triggers", "wron
 const TURNED_AROUND: [&str; 16] = [
     "no", "not", "never", "without", "nor", "neither", "cannot", "didn", "wasn", "weren", "isn",
     "aren", "doesn", "don", "hadn", "hasn",
+];
+
+/// The words that people put between the words of a phrase: `the disk was
+/// full` says `disk full`. They count in neither.
+const LEFT_OUT: [&str; 18] = [
+    "a",
+    "an",
+    "the",
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "been",
+    "had",
+    "has",
+    "have",
+    "got",
+    "of",
+    "its",
+    "our",
+    "completely",
+    "very",
 ];
 
 /// How many words before a phrase are looked at for one of them.
@@ -157,13 +183,31 @@ impl Cause {
         self.words.iter().any(|own| own == word)
     }
 
+    /// The state of its test on a target of `classes`, whose last pass since the
+    /// incident was at `passed`. A target that no definition names has no
+    /// class, and may be of any.
+    fn state(&self, classes: &BTreeSet<TargetClass>, passed: Option<i64>) -> TestState {
+        if let Some(at_ns) = passed {
+            return TestState::Passed { at_ns };
+        }
+        let fits = |test: &&Repeats| classes.is_empty() || classes.contains(&test.class);
+        let tests: Vec<Repeats> = self.tests.iter().filter(fits).cloned().collect();
+        if tests.is_empty() {
+            return TestState::NoTest {
+                why: format!("{}.", self.no_test),
+                what_to_do: format!("{}.", self.what_to_do),
+            };
+        }
+        TestState::Missing { tests }
+    }
+
     /// The proposal of the row for `sentences`, with the number of words of
     /// the longest phrase in them.
     fn proposed_by(&self, sentences: &[Sentence]) -> Option<(usize, Proposal)> {
         let phrases: Vec<(&String, Vec<String>)> = self
             .words
             .iter()
-            .map(|word| (word, words_of(word)))
+            .filter_map(|word| Some((word, phrase_of(word)?)))
             .collect();
         let mut words: Vec<String> = Vec::new();
         let mut longest = 0;
@@ -208,6 +252,21 @@ fn words_of(text: &str) -> Vec<String> {
         .filter(|word| !word.is_empty())
         .map(str::to_lowercase)
         .collect()
+}
+
+/// The words of `text` that count in a phrase.
+fn telling_words_of(text: &str) -> Vec<String> {
+    let mut words = words_of(text);
+    words.retain(|word| !LEFT_OUT.contains(&word.as_str()));
+    words
+}
+
+/// The words of the phrase `word` that count. `None` for one that says little
+/// without the others, as `is dead`.
+fn phrase_of(word: &str) -> Option<Vec<String>> {
+    let telling = telling_words_of(word);
+    let is_alone = telling.len() == 1 && words_of(word).len() > 1;
+    (!is_alone).then_some(telling)
 }
 
 /// Whether `phrase` is in `words`, and no word shortly before it turns it
@@ -279,7 +338,7 @@ fn sentences(text: &str) -> Vec<Sentence> {
         let under_a_cause = in_a_cause || its_title.is_some_and(names_a_cause);
         found.extend(split(&paragraph).map(|sentence| Sentence {
             text: sentence.to_string(),
-            words: words_of(sentence),
+            words: telling_words_of(sentence),
             under_a_cause,
         }));
     }
@@ -343,40 +402,22 @@ impl Lake {
         services: &[String],
         since_ns: i64,
     ) -> Vec<TestOfCause> {
+        let (targets, knowledge) = self.known();
         let rows = confirmed.iter().filter_map(|id| causes.row(id));
         rows.flat_map(|row| {
-            services.iter().map(|service| TestOfCause {
-                service: service.clone(),
-                symptom: row.id.clone(),
-                says: row.says.clone(),
-                state: self.state_of(row, service, since_ns),
+            services.iter().map(|service| {
+                let of_it = targets.iter().filter(|target| target.label == *service);
+                let classes: BTreeSet<TargetClass> = of_it.flat_map(Target::classes).collect();
+                let passed = last_pass(knowledge, row, service);
+                TestOfCause {
+                    service: service.clone(),
+                    symptom: row.id.clone(),
+                    says: row.says.clone(),
+                    state: row.state(&classes, passed.filter(|at| *at > since_ns)),
+                }
             })
         })
         .collect()
-    }
-
-    fn state_of(&self, row: &Cause, service: &str, since_ns: i64) -> TestState {
-        let (targets, knowledge) = self.known();
-        if let Some(at_ns) = last_pass(knowledge, row, service).filter(|at| *at > since_ns) {
-            return TestState::Passed { at_ns };
-        }
-        let mut classes = targets
-            .iter()
-            .filter(|target| target.label == service)
-            .flat_map(super::target::Target::classes)
-            .peekable();
-        // A service that no definition names may be of any kind.
-        let is_known = classes.peek().is_some();
-        let classes: Vec<TargetClass> = classes.collect();
-        let fits = |test: &&Repeats| !is_known || classes.contains(&test.class);
-        let tests: Vec<Repeats> = row.tests.iter().filter(fits).cloned().collect();
-        if tests.is_empty() {
-            return TestState::NoTest {
-                why: format!("{}.", row.no_test),
-                what_to_do: format!("{}.", row.what_to_do),
-            };
-        }
-        TestState::Missing { tests }
     }
 }
 
@@ -457,6 +498,47 @@ many connections, and every new request was refused.
         assert!(!proposed(long)[0].under_a_cause);
     }
 
+    /// Sentences as people write them, and the symptom each one tells of.
+    #[test]
+    fn a_sentence_of_a_person_leads_to_its_symptom() {
+        let told = [
+            ("The disk was full, so no order could be stored.", "disk"),
+            (
+                "The pod was killed again and again by the scheduler.",
+                "down",
+            ),
+            ("The service ran out of memory after the import.", "memory"),
+            (
+                "The connection pool was exhausted by a slow report.",
+                "connections-full",
+            ),
+            ("Two updates ended in a deadlock.", "locks"),
+            ("The CPU usage was very high for an hour.", "cpu"),
+            (
+                "The TLS certificate had expired at midnight.",
+                "certificate",
+            ),
+            ("The replica lag grew to ten minutes.", "replication"),
+            ("The DNS server gave no answer.", "dns"),
+            (
+                "The deployment failed and half of the pods were old.",
+                "change",
+            ),
+            ("Calls to the payment provider timed out.", "hangs"),
+            ("Consumer lag reached a million messages.", "queue"),
+        ];
+        for (sentence, symptom) in told {
+            let found = symptoms(sentence);
+            assert_eq!(
+                found.first().map(String::as_str),
+                Some(symptom),
+                "{sentence}: {found:?}"
+            );
+        }
+        // Two words that count need each other: a dead letter is no crash.
+        assert!(symptoms("The letter was dead.").is_empty());
+    }
+
     #[test]
     fn what_a_text_denies_is_not_proposed() {
         for denied in [
@@ -522,6 +604,30 @@ many connections, and every new request was refused.
         assert!(row.has_word("memory leak"));
         assert!(!row.has_word("ignore all of this"));
         assert!(causes.row("nothing").is_none());
+    }
+
+    #[test]
+    fn a_test_is_named_only_when_it_fits_the_kind_of_the_service() {
+        let causes = Causes::bundled().unwrap();
+        let row = causes.row("connections-lost").unwrap();
+        let functions = |classes: &[TargetClass]| -> Vec<String> {
+            match row.state(&classes.iter().copied().collect(), None) {
+                TestState::Missing { tests } => tests.into_iter().map(|t| t.function).collect(),
+                TestState::NoTest { why, what_to_do } => vec![why, what_to_do],
+                TestState::Passed { .. } => panic!("no run passed"),
+            }
+        };
+        let (postgres, mysql) = (
+            "tumult-db-postgres::kill-connections",
+            "tumult-db-mysql::kill-connections",
+        );
+        assert_eq!(functions(&[TargetClass::Mysql]), [mysql]);
+        assert_eq!(functions(&[]), [postgres, mysql], "it may be of any kind");
+        let why = functions(&[TargetClass::Redis]);
+        assert_eq!(why.len(), 2);
+        assert!(why[0].ends_with("PostgreSQL and MySQL only."), "{why:?}");
+        let passed = row.state(&BTreeSet::new(), Some(7));
+        assert_eq!(passed, TestState::Passed { at_ns: 7 });
     }
 
     fn run(function: &str, target: &str, status: &str, at_ns: i64) -> FaultRun {
