@@ -80,6 +80,18 @@ pub enum Problem {
          tool, or take it out of read"
     )]
     NotAllowed,
+    /// The key has no right to send back what Tumult tells of a run.
+    #[error(
+        "the key may not write there. Give its user the least role that may write, which \
+         \"Connect Tumult to your tools\" in the docs names, or set write_back = false"
+    )]
+    MayNotWrite,
+    /// The operator named a data source that the tool does not show.
+    #[error(
+        "the tool shows no data source with the uid in metrics_source. Copy the uid from the end \
+         of the address of its page, and check that the key may use it"
+    )]
+    NoSuchSource,
     /// The server has no such page.
     #[error(
         "the server has no such page. Check that url is the address of the tool with nothing \

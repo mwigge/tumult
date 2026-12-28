@@ -39,7 +39,7 @@ export const ALERT_SOURCES = [
 export const sourceLabel = (source: Alert['source']): string =>
     ALERT_SOURCES.find((known) => known.value === source)?.label ?? source;
 
-/** The guide that connects SigNoz. */
+/** The guide that connects SigNoz and Grafana. */
 export const CONNECT_GUIDE_URL = 'https://tumult.rs/operate/connect-your-tools.html';
 
 /** What a feed of a connector is called in a sentence. */

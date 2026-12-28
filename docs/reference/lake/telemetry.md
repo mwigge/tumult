@@ -241,7 +241,7 @@ One row per alert that Alertmanager or Grafana sent or that a connector found in
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
 | `id` | `VARCHAR` | no | The id of the alert: a hash of the source that told of it first, its environment, fingerprint and start. | `alert-3f1c9a0b7d2e4c5f8a6b1d0e9c7f2a34` |
-| `source` | `VARCHAR` | no | The kind of tool it is from: `alertmanager`, `grafana`, or `signoz` when a connector found it there. | `alertmanager` |
+| `source` | `VARCHAR` | no | The kind of tool it is from: `alertmanager`, `grafana` or `signoz`. | `alertmanager` |
 | `environment` | `VARCHAR` | no | The environment of the token it came with, or of the connector. | `staging` |
 | `fingerprint` | `VARCHAR` | no | What the source calls the set of labels of the alert. | `c5c1bd8d2f1f2a11` |
 | `name` | `VARCHAR` | no | The label `alertname`. | `CheckoutSlow` |
@@ -283,7 +283,7 @@ One row per pair of services that a connector saw call each other, for each conn
 | `source` | `VARCHAR` | no | The name of the connector in the connectors file. | `signoz-team` |
 | `environment` | `VARCHAR` | no | The environment that file gives the connector. | `staging` |
 | `client` | `VARCHAR` | no | The service that calls. | `checkout` |
-| `server` | `VARCHAR` | no | What it calls. SigNoz names a database by its kind. | `postgresql` |
+| `server` | `VARCHAR` | no | What it calls. SigNoz names a database by its kind, Grafana by its address. | `postgresql` |
 | `server_kind` | `VARCHAR` | yes | What the called end is: `service` or `peer`. NULL when the tool does not say, as SigNoz. | `NULL` |
 | `calls_per_s` | `DOUBLE` | yes | Calls a second in the last window. NULL when the tool gives none. | `1.5` |
 | `error_share` | `DOUBLE` | yes | The share of them that failed, from 0 to 1. | `0.006` |
@@ -306,7 +306,7 @@ One row per complete UTC hour of one series of a service that Tumult knows. A co
 | `low` | `DOUBLE` | no | The smallest value of the hour. | `98000000.0` |
 | `mean` | `DOUBLE` | no | The mean of the values. | `120000000.0` |
 | `high` | `DOUBLE` | no | The largest value. | `310000000.0` |
-| `points` | `BIGINT` | no | How many values the tool gave: 12 for a whole hour of SigNoz. | `12` |
+| `points` | `BIGINT` | no | How many values the tool gave: 12 for a whole hour. | `12` |
 | `confirmed_ns` | `BIGINT` | no | When Tumult read the hour, in ns since 1970 UTC. | `1795003500000000000` |
 
 ## `connector_feeds`

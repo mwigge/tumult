@@ -10,7 +10,7 @@ use std::path::Path;
 
 use daemon::{add_user, Daemon};
 use serde_json::Value;
-use tumult_test_utils::StandIn;
+use tumult_test_utils::{Reply, StandIn};
 
 const KEY: &str = "k3y-that-nobody-may-see";
 
@@ -121,5 +121,76 @@ async fn a_running_daemon_shows_what_signoz_saw_and_how_its_connector_is() {
     let good =
         "tumultd_connector_tries_total{connector=\"signoz-lab\",feed=\"calls\",result=\"good\"} 1";
     assert!(metrics.contains(good), "{metrics}");
+    daemon.terminate();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_alert_that_grafana_sends_and_that_is_read_there_is_one_and_the_job_counts_its_work() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let server = StandIn::grafana(KEY);
+    let started = chrono::Utc::now() - chrono::Duration::minutes(5);
+    // A message has the nanoseconds of the start, and a list the
+    // milliseconds.
+    let nanos = started.format("%Y-%m-%dT%H:%M:%S.%3f435143Z").to_string();
+    let millis = started.format("%Y-%m-%dT%H:%M:%S.%3fZ").to_string();
+    let labels = serde_json::json!({"alertname": "Shop is slow", "service_name": "shop"});
+    let listed = serde_json::json!([{"labels": labels, "annotations": {}, "startsAt": millis,
+        "fingerprint": "57c6d9296de2ad39"}]);
+    let list = "/api/alertmanager/grafana/api/v2/alerts";
+    server.teach("GET", list, [Reply::json(200, &listed.to_string())]);
+    let admin = add_user(dir.path(), "ada", "admin");
+    let text = connector_in(dir.path())
+        .replace("signoz-lab", "grafana-lab")
+        .replace("\"signoz\"", "\"grafana\"")
+        .replace("https://signoz.test", &server.url(""))
+        .replace(
+            "read = [\"alerts\"]",
+            "read = [\"services\", \"alerts\"]\nprivate_address = true",
+        );
+    let file = dir.path().join("connectors.toml");
+    for (path, text) in [(dir.path().join("key"), KEY), (file.clone(), text.as_str())] {
+        std::fs::write(&path, text).expect("a file");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("a mode");
+    }
+    let named = file.display().to_string();
+    let settings = [("TUMULT_CONNECTORS_FILE", named.as_str())];
+    let mut daemon = Daemon::spawn_with(dir.path(), &settings);
+    daemon.serves(dir.path()).await;
+
+    let wanted = serde_json::json!({"name": "grafana", "kind": "alerts", "environment": "test"});
+    let (status, made) = daemon.post("/api/tokens", &admin, &wanted).await;
+    assert!(status < 300, "{status}: {made}");
+    let sender = made["token"].as_str().expect("a token");
+    let message = serde_json::json!({"version": "1", "alerts": [{"status": "firing",
+        "labels": labels, "annotations": {}, "startsAt": nanos,
+        "endsAt": "0001-01-01T00:00:00Z", "fingerprint": "57c6d9296de2ad39"}]});
+    let (status, kept) = daemon
+        .post("/api/alerts/alertmanager", sender, &message)
+        .await;
+    assert_eq!(status, 200, "{kept}");
+
+    let mut alerts = Value::Null;
+    for _ in 0..200 {
+        alerts = daemon.get("/api/alerts?source=grafana", &admin).await;
+        if alerts["alerts"][0]["connector"] == "grafana-lab" {
+            break;
+        }
+        // sleep: the daemon has no signal for a read that ended.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+
+    assert_eq!(alerts["count"], 1, "{alerts}");
+    assert_eq!(alerts["alerts"][0]["connector"], "grafana-lab", "{alerts}");
+    assert_eq!(alerts["alerts"][0]["notices"], 1, "{alerts}");
+    let shown = daemon.get("/api/connectors", &admin).await;
+    assert_eq!(shown["connectors"][0]["kind"], "Grafana", "{shown}");
+    assert_eq!(shown["connectors"][0]["state"], "up", "{shown}");
+    let metrics = daemon.get_text("/metrics", &admin).await;
+    for line in [
+        "tumultd_connector_tries_total{connector=\"grafana-lab\",feed=\"alerts\",result=\"good\"} 1",
+        "tumultd_connector_last_good_ns{connector=\"grafana-lab\",feed=\"alerts\"} ",
+    ] {
+        assert!(metrics.contains(line), "{line}: {metrics}");
+    }
     daemon.terminate();
 }

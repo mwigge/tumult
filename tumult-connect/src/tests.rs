@@ -1,8 +1,9 @@
-//! Tests of the guarded client and of `SigNoz` against a stand-in on
+//! Tests of the guarded client, of `SigNoz` and of Grafana against a stand-in on
 //! 127.0.0.1, with a resolver of the test: no test reaches another host.
 
 mod bad_answers;
 mod file;
+mod grafana;
 mod reach;
 mod signoz;
 
@@ -74,9 +75,14 @@ impl Operator {
 
     /// The one connector of a file for `url`, with the lines `more`.
     fn connector(&self, url: &str, more: &str) -> Connector {
+        self.connector_of("signoz", url, more)
+    }
+
+    /// [`Operator::connector`] for a tool of the kind `kind`.
+    fn connector_of(&self, kind: &str, url: &str, more: &str) -> Connector {
         let path = self.0.path().join("connectors.toml");
         let text = format!(
-            "[[connector]]\nname = \"lab\"\nkind = \"signoz\"\nurl = \"{url}\"\n\
+            "[[connector]]\nname = \"lab\"\nkind = \"{kind}\"\nurl = \"{url}\"\n\
              environment = \"test\"\nkey_file = \"{}\"\n{more}\n",
             self.key_file().display()
         );

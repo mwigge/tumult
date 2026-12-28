@@ -259,10 +259,9 @@ impl ConnectorJob {
             });
         };
         let services = self.services_for(feed, &tool.connector, now).await?;
-        let nothing_to_ask = feed == Feed::Metrics && services.is_empty();
-        let answer = if nothing_to_ask {
+        let answer = if feed == Feed::Metrics && services.is_empty() {
             Ok(Answer {
-                facts: Facts::Metrics(Vec::new()),
+                facts: Facts::Nothing(feed, NO_SERVICE),
                 partial: false,
             })
         } else {
@@ -278,12 +277,13 @@ impl ConnectorJob {
             Err(problem) => (failed(before, &problem, now, every), None),
             Ok(answer) => {
                 let partial = answer.partial;
-                let (facts, left_out) = self.for_the_lake(&tool.connector, answer, now);
-                let note = if nothing_to_ask {
-                    Some(NO_SERVICE.to_owned())
-                } else {
-                    note_of(tool.connector.kind, partial, left_out, &facts)
+                let why_none = match &answer.facts {
+                    Facts::Nothing(_, why) => Some((*why).to_owned()),
+                    _ => None,
                 };
+                let (facts, left_out) = self.for_the_lake(&tool.connector, answer, now);
+                let note =
+                    why_none.or_else(|| note_of(tool.connector.kind, partial, left_out, &facts));
                 let after = ConnectorFeed {
                     read_to_ns: Some(to),
                     last_try_ns: now,
@@ -362,6 +362,7 @@ impl ConnectorJob {
                 let hours = hours.into_iter().map(hour_for_the_lake);
                 (OutsideFacts::Hours(hours.collect()), 0)
             }
+            Facts::Nothing(feed, _) => (no_facts_of(feed), 0),
         }
     }
 
@@ -581,6 +582,7 @@ fn hour_for_the_lake(hour: HourOfSeries) -> OutsideHour {
 fn source_of(kind: Kind) -> AlertSource {
     match kind {
         Kind::Signoz => AlertSource::Signoz,
+        Kind::Grafana => AlertSource::Grafana,
     }
 }
 
@@ -616,6 +618,19 @@ fn number_of(facts: &OutsideFacts) -> i64 {
         OutsideFacts::Hours(all) => all.len(),
     };
     i64::try_from(count).unwrap_or(i64::MAX)
+}
+
+/// An answer of `feed` with nothing in it. It ends no alert.
+fn no_facts_of(feed: Feed) -> OutsideFacts {
+    match feed {
+        Feed::Services => OutsideFacts::Services(Vec::new()),
+        Feed::Calls => OutsideFacts::Calls(Vec::new()),
+        Feed::Metrics => OutsideFacts::Hours(Vec::new()),
+        Feed::Alerts => OutsideFacts::Alerts {
+            open: Vec::new(),
+            complete: false,
+        },
+    }
 }
 
 /// What a person should know of an answer that was used.

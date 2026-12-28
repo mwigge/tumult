@@ -28,7 +28,7 @@ Tumult only listens. It never calls your Alertmanager or Grafana, never opens
 a link in an alert, never writes a silence and never starts a test. What it does is
 [suggest a test](alert-to-test.md) that repeats the alert.
 
-> Do you have SigNoz? Tumult can read its alerts with a key, and SigNoz needs no
+> Do you have SigNoz or Grafana? Tumult can read its alerts with a key, with no
 > webhook: see [Connect Tumult to your tools](../operate/connect-your-tools.md).
 > An alert that comes both ways is one alert.
 
@@ -134,7 +134,7 @@ to its end.
 
 | Field | Where it comes from |
 |---|---|
-| Source | `alertmanager` for version 4 of the message, `grafana` for version 1, `signoz` when a connector finds the alert there |
+| Source | `alertmanager` for version 4 of the message, `grafana` for version 1, and `grafana` or `signoz` when a connector finds the alert there |
 | Environment | The token, never the alert |
 | Service | The first of these labels that is there: `service_name`, `service`, `deployment`, `container`, `job` |
 | Name, severity | The labels `alertname` and `severity` |

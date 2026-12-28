@@ -17,6 +17,7 @@
 
 mod client;
 mod file;
+mod grafana;
 mod key;
 mod otlp;
 mod outside;
