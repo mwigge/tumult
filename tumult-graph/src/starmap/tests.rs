@@ -3275,16 +3275,23 @@ fn a_database_that_a_tool_names_by_its_kind_is_the_one_peer_of_that_kind() {
 
 #[test]
 fn a_caller_sees_only_what_other_tools_saw_in_its_environments() {
-    let elsewhere = OutsideCallRow {
+    // Production sees a service and a call of the same names.
+    let elsewhere = |client: &str| OutsideCallRow {
         environment: "production".to_string(),
-        ..outside_call("hidden", "db", None)
+        seen: seen("signoz-production", 9),
+        ..outside_call(client, "db", None)
     };
     let inputs = StarInputs {
         outside_services: vec![
             outside_service("shop", "demo", seen("signoz", 5)),
-            outside_service("secret", "production", seen("signoz", 5)),
+            outside_service("shop", "production", seen("signoz-production", 9)),
+            outside_service("secret", "production", seen("signoz-production", 9)),
         ],
-        outside_calls: vec![outside_call("shop", "db", None), elsewhere],
+        outside_calls: vec![
+            outside_call("shop", "db", None),
+            elsewhere("shop"),
+            elsewhere("hidden"),
+        ],
         ..StarInputs::default()
     };
 
@@ -3296,6 +3303,10 @@ fn a_caller_sees_only_what_other_tools_saw_in_its_environments() {
         },
     );
 
-    assert!(has_node(&map, "svc:shop") && has_node(&map, "ext:db"));
+    let shop = node(&map, "svc:shop");
+    assert_eq!(sources(&shop.seen_by), [("signoz", 5)]);
+    assert_eq!(shop.last_seen_ns, Some(5));
+    let call = edge(&map, "svc:shop", StarRel::Calls, "ext:db").expect("the call");
+    assert_eq!(sources(&call.seen_by), [("signoz", 5)]);
     assert!(!has_node(&map, "svc:secret") && !has_node(&map, "svc:hidden"));
 }
