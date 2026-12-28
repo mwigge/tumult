@@ -21,6 +21,18 @@ below is one change that asks something of you. From 3.1.1 or older, read
 4. Replace the services or their images, and start them.
 5. Check `GET /readyz` of the daemon: `"schema": 42`.
 
+## Tumult on macOS
+
+3.1.3 is the last release for macOS.
+
+| What changes | Who it touches | What to do |
+|---|---|---|
+| 3.1.4 has no programs for macOS, and `install.sh` ends on a Mac before it changes anything | Who runs `tumult` or `tumultd` on a Mac, without a container | Stay on 3.1.3, use the container images, or use a Linux machine |
+| `tumult tools install` does not use Homebrew | The same people | Install the program by hand |
+
+The container images are built for Linux, on Intel and ARM. Docker runs them
+on a Mac as before.
+
 ## The MCP server
 
 | What changes | Who it touches | What to do |

@@ -54,6 +54,33 @@ ok()    { printf "${GREEN}[tumult] ✓${NC} %s\n" "$1"; }
 warn()  { printf "${YELLOW}[tumult] warning:${NC} %s\n" "$1"; }
 fail()  { printf "${RED}[tumult] error:${NC} %s\n" "$1"; exit 1; }
 
+# ── The system ─────────────────────────────────────────────────
+#
+# Tumult is for Linux. On a Mac this ends here, before it changes anything.
+
+if [ "$(uname -s)" = Darwin ]; then
+    fail "Tumult is for Linux, and nothing was installed on this Mac. 3.1.3 is the last release for macOS. What you can do now:
+  - stay on 3.1.3: https://github.com/mwigge/tumult/releases/tag/v3.1.3
+  - use the container images, such as: docker run --rm ghcr.io/mwigge/tumult:latest --help
+  - run this script on a Linux machine"
+fi
+
+# WSL is Linux inside Windows, and the name of its kernel says so. Each
+# warning is for something that is known to fail there.
+KERNEL="$(uname -r)"
+case "$KERNEL" in
+    *[Mm]icrosoft*)
+        info "This is Linux inside Windows (WSL). What works there: https://tumult.rs/get-started/tumult-on-windows-with-wsl.html"
+        case "$KERNEL" in
+            *-Microsoft) warn "This is WSL 1. It has no Linux kernel, so Docker and most faults do not work in it. In PowerShell, 'wsl --list --verbose' shows the name of your distribution, and 'wsl --set-version <name> 2' moves it to WSL 2." ;;
+        esac
+        # A drive of Windows, such as /mnt/c, is a 9p or a virtiofs mount.
+        case "$(stat -f -c %T . 2>/dev/null)" in
+            v9fs|fuseblk) warn "This folder is on a drive of Windows. It is slow, and everyone may write its files there, so Tumult refuses the plugins of a clone in it. Stop this with Ctrl+C, type 'cd ~' and run it again." ;;
+        esac
+        ;;
+esac
+
 # ── Prerequisites ──────────────────────────────────────────────
 
 # TUMULT_SKIP_DEMO=1 installs the CLI alone: no container starts, so Docker
@@ -66,14 +93,14 @@ info "Checking prerequisites..."
 
 command -v git >/dev/null 2>&1 || fail "Git is not installed, and this script needs it to get Tumult. Install it with the package tool of your system, then run this again."
 command -v cargo >/dev/null 2>&1 || fail "Rust is not installed, and this script builds Tumult with it. Install it from https://rustup.rs, open a new terminal, then run this again."
-command -v make >/dev/null 2>&1 || fail "The program make is not installed. It comes with the build tools of your system (Debian and Ubuntu: build-essential, Fedora: make, Arch: base-devel, macOS: xcode-select --install). Then run this again."
+command -v make >/dev/null 2>&1 || fail "The program make is not installed. It comes with the build tools of your system (Debian and Ubuntu: build-essential, Fedora: make, Arch: base-devel). Then run this again."
 
 if [ -n "$SKIP_FLAG" ]; then
     ok "Prerequisites: git, cargo and make are present ($SKIP_FLAG=1 starts no container, so Docker is not needed)"
 else
     command -v docker >/dev/null 2>&1 || fail "Docker is not installed, and the demo runs in it. Install Docker from https://docs.docker.com/get-docker/, then run this again. Without Docker you can install the command tumult alone: set TUMULT_SKIP_DEMO=1 before you run this."
     # Check Docker is running
-    docker info >/dev/null 2>&1 || fail "Docker is installed, but it does not answer. Start it: open Docker Desktop, or run 'colima start', or on Linux 'sudo systemctl start docker'. If it runs, you may not have the right to use it: 'docker info' says why."
+    docker info >/dev/null 2>&1 || fail "Docker is installed, but it does not answer. Start it with 'sudo systemctl start docker', or open Docker Desktop. If it runs, you may not have the right to use it: 'docker info' says why."
     ok "Prerequisites: git, cargo, docker and make are present"
 fi
 
@@ -115,8 +142,8 @@ ok "Built: $TUMULT_BIN"
 #
 # Put `tumult` in a folder that is already on the PATH and that this user may
 # write, so the command works when this script ends. /usr/local/bin is often
-# closed to the user (a managed Mac, or no such folder on Apple silicon), so
-# the folders of the user follow. Set TUMULT_INSTALL_DIR to choose the folder.
+# closed to the user, so the folders of the user follow. Set
+# TUMULT_INSTALL_DIR to choose the folder.
 
 on_path() {
     case ":$PATH:" in
@@ -132,7 +159,7 @@ if [ -n "${TUMULT_INSTALL_DIR:-}" ]; then
         *) fail "TUMULT_INSTALL_DIR must be a full path, not '$TUMULT_INSTALL_DIR'" ;;
     esac
 else
-    for dir in /usr/local/bin "$HOME/.local/bin" "${CARGO_HOME:-$HOME/.cargo}/bin" "$HOME/bin" /opt/homebrew/bin; do
+    for dir in /usr/local/bin "$HOME/.local/bin" "${CARGO_HOME:-$HOME/.cargo}/bin" "$HOME/bin"; do
         if on_path "$dir" && [ -d "$dir" ] && [ -w "$dir" ]; then
             INSTALL_DIR="$dir"
             break

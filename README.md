@@ -29,6 +29,12 @@ It builds the `tumult` CLI, starts the demo in Docker and prints the
 addresses and the password. It needs Git, Make, Docker with Compose v2 and the Buildx
 plugin (Docker Desktop has both), and Rust 1.92.0 or newer.
 
+Tumult is for Linux. On Windows, run it in WSL 2:
+[Tumult on Windows with WSL](docs/get-started/tumult-on-windows-with-wsl.md).
+3.1.3 is the last release for macOS. On a Mac, stay on 3.1.3, use the
+[container images](docs/get-started/other-ways-to-run.md#the-cli-in-a-container)
+or use a Linux machine.
+
 Then follow [Your first hour with Tumult](docs/get-started/first-hour.md).
 To run one experiment, from the `tumult` folder:
 
