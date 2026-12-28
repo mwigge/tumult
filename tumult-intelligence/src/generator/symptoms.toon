@@ -5,7 +5,7 @@ symptoms[19]:
     tests[1]:
       - class: container
         function: "tumult-containers::kill-container"
-    no_test: "Tumult can take down only a container that it knows by name, and it knows none of this service"
+    no_test: "Tumult can take down a container that it knows by name, and it knows none of this service"
     what_to_do: "Name the container of the service in a step of its experiment"
   - id: hangs
     says: "it does not answer, or is not healthy"
@@ -15,7 +15,7 @@ symptoms[19]:
         function: "tumult-db-redis::block-clients"
       - class: container
         function: "tumult-containers::pause-container"
-    no_test: "Tumult can freeze only a container that it knows by name, and it knows none of this service"
+    no_test: "Tumult can freeze a container that it knows by name, and it knows none of this service"
     what_to_do: "Name the container of the service in a step of its experiment"
   - id: connections-full
     says: "it has too many connections"

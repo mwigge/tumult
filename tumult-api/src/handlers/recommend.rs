@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use tumult_auth::Role;
 use tumult_autopilot::{AmbientContext, ConfidenceTier, Trigger};
 use tumult_core::engine::parse_experiment;
-use tumult_intelligence::generator::{Candidate, Generated, Lake, NotDrafted, Refusal};
+use tumult_intelligence::generator::{Candidate, Generated, Lake, NotDrafted, NotOffered, Refusal};
 use tumult_risk::{Definition, ExperimentLatest, Inputs, Risk, Severity};
 
 use crate::auth::Principal;
@@ -237,11 +237,25 @@ fn tests_the(kind: &str, candidate: &Candidate) -> bool {
     }
 }
 
+/// Whether what is `not` offered would be a test of the discipline `kind`: a
+/// load for performance, else a fault. A target that nothing fits has no
+/// function, and its reason is for each kind.
+fn could_test_the(kind: &str, not: &NotOffered) -> bool {
+    let is_a_load = not.function.starts_with("load::");
+    not.function.is_empty() || is_a_load == (kind == "performance")
+}
+
 /// Why nothing the generator has fits `target` for a test of `kind`.
 fn nothing_fits(target: &str, kind: &str, found: Option<&Generated>) -> NoTest {
     // One reason of several: with all of them a reader could not tell which
     // advice is for which.
-    let refused = found.and_then(|found| found.not_offered.iter().map(|not| &not.reason).min());
+    let refused = found.and_then(|found| {
+        let of_the_kind = found
+            .not_offered
+            .iter()
+            .filter(|not| could_test_the(kind, not));
+        of_the_kind.map(|not| &not.reason).min()
+    });
     if let Some(Refusal {
         why, what_to_do, ..
     }) = refused
@@ -260,7 +274,7 @@ fn nothing_fits(target: &str, kind: &str, found: Option<&Generated>) -> NoTest {
                 "Tumult does not know {target} yet. Register an experiment that has it as target."
             ),
         ),
-        Some(found) if found.candidates.is_empty() => (
+        Some(found) if found.candidates.is_empty() && found.not_offered.is_empty() => (
             "no fault that fits it is due: each ran not long ago".to_string(),
             format!("Each fault that fits {target} ran not long ago. Wait, or pick one yourself."),
         ),
@@ -895,7 +909,7 @@ mod tests {
 
     #[test]
     fn why_nothing_fits_says_what_is_known_of_the_target() {
-        let not = |reason: Refusal| tumult_intelligence::generator::NotOffered {
+        let not = |reason: Refusal| NotOffered {
             target: "def:database".into(),
             function: String::new(),
             reason,
@@ -918,6 +932,39 @@ mod tests {
         let to_do = [unknown, nothing_due, not_offered].map(|no| no.what_to_do);
         let different: BTreeSet<&String> = to_do.iter().collect();
         assert_eq!(different.len(), 3, "{to_do:?}");
+    }
+
+    /// The address that a load lacks is no help for a fault, and the other way
+    /// round.
+    #[test]
+    fn the_reason_is_one_of_the_kind_that_is_asked_for() {
+        let not = |function: &str, why: &str| NotOffered {
+            target: "def:cart".into(),
+            function: function.into(),
+            reason: Refusal::new(why, "Name it"),
+        };
+        let found = Generated {
+            not_offered: vec![
+                not("load::oha", "an address"),
+                not("tumult-containers::pause-container", "container"),
+            ],
+            ..Generated::default()
+        };
+        let why = |kind: &str| nothing_fits("cart", kind, Some(&found)).why;
+        assert_eq!(why("chaos"), "no chaos test fits cart: container");
+        assert_eq!(why("dr"), "no dr test fits cart: container");
+        assert_eq!(
+            why("performance"),
+            "no performance test fits cart: an address"
+        );
+        let faults = Generated {
+            not_offered: found.not_offered[1..].to_vec(),
+            ..Generated::default()
+        };
+        assert_eq!(
+            nothing_fits("cart", "performance", Some(&faults)).why,
+            "no performance test fits cart: what fits it is no performance test"
+        );
     }
 
     /// The faults of a Redis server in a container: some end by themselves,
