@@ -8,10 +8,10 @@ use serde_json::{json, Value};
 use tumult_core::compliance::incidents::{parse, LinkKind, SourceFormat};
 use tumult_lake::caller_sql::PRIVATE_TABLES;
 use tumult_lake::{
-    connector_of, tool_owner, ConnectorFeed, EveryIncident, IncidentImport, IncidentLink,
-    IncidentOnService, IncidentSource, IncidentStatus, LinkChange, OutsideFacts, OutsideRead,
-    PostMortem, SpanRow, Store, StoredToolIncident, ToolIncident, Writer,
-    INCIDENTS_BY_SERVICE_WINDOW, INCIDENTS_OF_A_SERVICE,
+    connector_of, tool_owner, CauseChange, ConnectorFeed, EveryIncident, IncidentCause,
+    IncidentImport, IncidentLink, IncidentOnService, IncidentSource, IncidentStatus, LinkChange,
+    OutsideFacts, OutsideRead, PostMortem, SpanRow, Store, StoredToolIncident, ToolIncident,
+    Writer, INCIDENTS_BY_SERVICE_WINDOW, INCIDENTS_OF_A_SERVICE,
 };
 
 const SECOND_NS: i64 = 1_000_000_000;
@@ -427,6 +427,38 @@ fn an_incident_that_its_tool_took_back_leaves_no_text_in_the_lake() {
     // The tool can show it again.
     lake.read(T0 + 30, &[with_text("P1")]);
     assert_eq!(lake.one("P1").post_mortem.as_deref(), Some(CAUSE));
+}
+
+/// A digest lets somebody try a guess of a short text, and SQL of a caller
+/// reads the causes.
+#[test]
+fn a_cause_of_an_incident_of_a_tool_stays_without_a_digest_when_its_text_goes() {
+    let lake = lake();
+    lake.read(T0 + 10, &[with_text("P1")]);
+    let cause = IncidentCause {
+        reference: "P1".into(),
+        symptom: "connections-full".into(),
+        words: vec!["too many connections".into()],
+        text_sha256: Some("a".repeat(64)),
+        confirmed_by: "olga".into(),
+        confirmed_at_ns: T0 + 20,
+    };
+    let confirmed = lake.writer().confirm_cause(OWNER, &cause).unwrap();
+    assert_eq!(confirmed, CauseChange::Changed);
+    let back = ToolIncident {
+        status: IncidentStatus::Withdrawn,
+        ..with_text("P1")
+    };
+
+    lake.read(T0 + 30, &[back]);
+
+    let kept = lake.reader().incident_causes(OWNER, "P1").unwrap();
+    let without = IncidentCause {
+        text_sha256: None,
+        ..cause
+    };
+    assert_eq!(kept, [without]);
+    assert!(lake.rows("incident_texts").is_empty());
 }
 
 #[test]

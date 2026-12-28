@@ -9,7 +9,7 @@ use duckdb::params;
 use crate::error::StoreError;
 use crate::sql::causes as statements;
 use crate::sql::incidents::INCIDENT_KEPT;
-use crate::{Reader, Writer};
+use crate::{connector_of, Reader, Writer};
 
 /// One confirmed cause: a row of `incident_causes`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,7 +21,8 @@ pub struct IncidentCause {
     /// The words of the table that the text held; none when the person named
     /// the symptom without a text.
     pub words: Vec<String>,
-    /// The SHA-256 of the text, in lower-case hex.
+    /// The SHA-256 of the text, in lower-case hex. The lake keeps none for an
+    /// incident of a tool.
     pub text_sha256: Option<String>,
     /// Who confirmed it.
     pub confirmed_by: String,
@@ -50,7 +51,9 @@ impl CauseChange {
 
 impl Writer {
     /// Keep `cause` of an incident of `lei`, unless the incident has that
-    /// symptom already.
+    /// symptom already. Of an incident of a tool it keeps no digest of the
+    /// text: SQL of a caller reads the causes, and a digest lets somebody try
+    /// a guess of a short text that only some may read.
     ///
     /// # Errors
     /// Returns an error if a statement fails.
@@ -67,6 +70,10 @@ impl Writer {
         if self.holds(statements::CAUSE_KEPT, this)? {
             return Ok(CauseChange::Unchanged);
         }
+        let text_sha256 = match connector_of(lei) {
+            Some(_) => None,
+            None => cause.text_sha256.as_deref(),
+        };
         self.conn.execute(
             statements::INSERT_CAUSE,
             params![
@@ -74,7 +81,7 @@ impl Writer {
                 cause.reference,
                 cause.symptom,
                 serde_json::to_string(&cause.words)?,
-                cause.text_sha256,
+                text_sha256,
                 cause.confirmed_by,
                 cause.confirmed_at_ns,
             ],

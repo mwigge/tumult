@@ -971,14 +971,14 @@ import_id = { meaning = "The import that added the link. NULL for a link a perso
 
 [incident_causes]
 page = "dora"
-row = "One row per symptom that a person confirmed for an incident. The text it came from, such as a post-mortem, is not kept. A person may take it back."
+row = "One row per symptom that a person confirmed for an incident. It has no text of the incident. The row stays when a tool takes its incident back, and a person may remove it."
 
 [incident_causes.columns]
-lei = { meaning = "The legal entity of the incident.", example = "529900T8BM49AURSDO55" }
+lei = { meaning = "The legal entity of the incident, or `tool:` and the name of the connector.", example = "529900T8BM49AURSDO55" }
 incident_ref = { meaning = "The incident: field 2.1. Links to `incident_versions.incident_ref`.", example = "INC-1" }
 symptom = { meaning = "The name of the symptom in the table of Tumult.", example = "connections-full" }
 words_json = { meaning = "The words of that table that the text held, as JSON. `[]` when the person named the symptom without a text.", example = "[\"too many connections\"]" }
-text_sha256 = { meaning = "The SHA-256 of the text, in lower-case hex. NULL without a text.", example = "5d0a...c3f2" }
+text_sha256 = { meaning = "The SHA-256 of the text, in lower-case hex. NULL without a text, and for an incident of a tool.", example = "5d0a...c3f2" }
 confirmed_by = { meaning = "Who confirmed it.", example = "olga" }
 confirmed_at_ns = { meaning = "When it was confirmed, in nanoseconds since 1970 UTC.", example = "1772440200000000000" }
 
