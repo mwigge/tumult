@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use tumult_connect::{open_with, Connectors, Limits};
 use tumult_http::SystemResolver;
 use tumult_lake::{AlertFilter, SpanRow};
+use tumult_otel::logging::testing::LogCapture;
 use tumult_test_utils::{until, Reply, StandIn};
 
 use super::*;
@@ -863,4 +864,114 @@ async fn a_job_with_nothing_to_send_writes_to_the_lake_as_often_as_it_reads() {
     assert_eq!(feed.last_try_ns, NOW + 5 * MINUTE_NS + 30 * SECOND_NS);
     assert_eq!(feed.last_good_ns, Some(feed.last_try_ns));
     assert!(collector.requests().is_empty());
+}
+
+#[test]
+fn the_hours_of_metrics_are_whole_ones_and_a_day_at_most() {
+    // NOW is 06:30, and an hour is read five minutes after its end.
+    let six = NOW - 30 * MINUTE_NS;
+    let window = |read_to, now| window_of(Feed::Metrics, read_to, now);
+    assert_eq!(window(None, NOW), Some((six - DAY_NS, six)));
+    assert_eq!(window(Some(six - HOUR_NS), NOW), Some((six - HOUR_NS, six)));
+    let long_ago = Some(six - 3 * DAY_NS);
+    assert_eq!(window(long_ago, NOW), Some((six - DAY_NS, six)));
+    assert_eq!(window(Some(six), NOW), None);
+    let settled = six + 5 * MINUTE_NS;
+    assert_eq!(window(Some(six - HOUR_NS), settled - 1), None);
+    assert!(window(Some(six - HOUR_NS), settled).is_some());
+
+    let next = |now| next_read(Feed::Metrics, now, 1) - six;
+    assert_eq!(next(settled - 1), 5 * MINUTE_NS);
+    assert_eq!(next(settled), 65 * MINUTE_NS);
+}
+
+#[test]
+fn a_clock_that_was_set_back_does_not_turn_a_window_around() {
+    let ahead = Some(NOW + HOUR_NS);
+    let window = window_of(Feed::Alerts, ahead, NOW);
+    assert_eq!(window, Some((NOW - MINUTE_NS, NOW)));
+}
+
+#[tokio::test]
+async fn each_try_says_when_it_was_and_the_failures_start_again_from_none() {
+    let (server, collector) = (StandIn::signoz(KEY), StandIn::collector());
+    let more = format!(
+        "read = [\"services\"]\nwrite_back = true\notlp_url = \"{}\"",
+        collector.url("")
+    );
+    let mut lab = Lab::new(&server, &more);
+    let both = |lab: &Lab| [lab.feed("services"), lab.feed(RUNS)];
+    let gone = Reply::json(503, "{}");
+    server.teach("POST", SERVICES, [gone.clone()]);
+    collector.teach("POST", TRACES, [gone]);
+    lab.insert(&[run("first", "shop", -HOUR_NS)]);
+    lab.turn(0).await;
+    assert_eq!(
+        both(&lab).map(|f| (f.last_try_ns, f.failures)),
+        [(NOW, 1); 2]
+    );
+
+    let good = StandIn::signoz(KEY);
+    let connector = connector_for(lab.dir.path(), &good, &more);
+    collector.teach("POST", TRACES, [Reply::json(200, "{}")]);
+    lab.job.tools[0].source = open_with(&connector, Limits::default(), SystemResolver);
+    lab.turn(5 * MINUTE_NS).await;
+
+    let at = NOW + 5 * MINUTE_NS;
+    assert_eq!(
+        both(&lab).map(|f| (f.last_try_ns, f.failures)),
+        [(at, 0); 2]
+    );
+    // With nothing to send, the next look is half a minute after this one.
+    let quiet = 5 * MINUTE_NS + 30 * SECOND_NS;
+    lab.turn(quiet).await;
+    let held = &lab.progress.as_ref().unwrap()[&("lab".to_owned(), RUNS)];
+    assert_eq!(held.next_try_ns, NOW + quiet + 30 * SECOND_NS);
+}
+
+#[tokio::test]
+async fn a_run_waits_as_long_as_the_tool_is_away_from_the_first_try_on() {
+    let (server, collector) = (StandIn::signoz(KEY), StandIn::collector());
+    let more = format!(
+        "read = [\"alerts\"]\nwrite_back = true\notlp_url = \"{}\"",
+        collector.url("")
+    );
+    let mut lab = Lab::new(&server, &more);
+    lab.insert(&[run("first", "shop", -DAY_NS)]);
+    let gone = Reply::json(503, "{}");
+    collector.teach("POST", TRACES, [gone, Reply::json(200, "{}")]);
+    lab.turn(0).await;
+
+    lab.turn(3 * DAY_NS).await;
+
+    assert_eq!(asked(&collector, TRACES).len(), 2);
+    assert_eq!(lab.rows("connector_runs").len(), 1);
+}
+
+#[tokio::test]
+async fn the_log_says_once_that_a_feed_fails_and_once_that_it_works_again() {
+    let server = StandIn::signoz(KEY);
+    let gone = Reply::json(503, "{}");
+    let good = Reply::json(200, r#"{"status":"success","data":[]}"#);
+    server.teach("POST", SERVICES, [gone.clone(), gone, good.clone(), good]);
+    let mut lab = Lab::new(&server, r#"read = ["services"]"#);
+    let log = LogCapture::start(tracing::Level::INFO);
+
+    for minute in [0, 5, 20, 30] {
+        lab.turn(minute * MINUTE_NS).await;
+    }
+    let writer = Store::at(&lab.job.db_path).writer().unwrap();
+    writer.execute("DROP TABLE outside_services", []).unwrap();
+    drop(writer);
+    lab.turn(HOUR_NS).await;
+
+    assert_eq!(asked(&server, SERVICES).len(), 5);
+    let told = log.snapshot();
+    let count = |name: &str| told.named(name).len();
+    assert_eq!(count("connectors.feed.failed"), 1);
+    assert_eq!(count("connectors.feed.works_again"), 1);
+    assert_eq!(count("connectors.lake_failed"), 1);
+    let text = log.sink().text();
+    assert!(text.contains("can not answer now"), "{text}");
+    assert!(!text.contains(KEY), "{text}");
 }
