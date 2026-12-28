@@ -1278,7 +1278,7 @@ export interface Alert {
 
 /** Whether Tumult can make a test of an alert, and else why not. */
 export type AlertTest =
-    | { can_make: true; suggestion: string; candidate: string; does: string }
+    | { can_make: true; suggestion: string; candidate: string; summary: TestSummary }
     | {
           can_make: false;
           why_not: string;
@@ -1318,8 +1318,7 @@ export interface AlertSuggestion {
     test?: {
         candidate: string;
         function: string;
-        does: string;
-        shows: string;
+        summary: TestSummary;
         blast_radius: string;
         on_a_service: string | null;
     };
@@ -1709,19 +1708,25 @@ export interface DraftVersion {
     drafted_at_ns: number;
 }
 
-/** `GET /api/drafts/{id}`: a draft of an experiment with its reasons.
-    `client` is the name the client of an agent gave itself. */
-export interface DraftDetail extends DraftVersion {
-    id: string;
-    kind: string;
+/** What a suggested test does, as the daemon tells it everywhere. */
+export interface TestSummary {
+    /** Such as "Freeze shop for 4 seconds". */
+    does: string;
+    /** Such as "It must be back within 10 seconds." */
+    passes: string;
+    steps: string[];
+}
+
+/** What a suggested test and the draft of it both say. */
+export interface SuggestedTest {
     name: string;
     environment: string;
     target: string | null;
     definition_toon: string;
-    drafted_by: string;
-    client: string | null;
     candidate: string;
     reasons: {
+        /** Missing from a draft that was made before 3.1.4. */
+        summary?: TestSummary;
         function: string;
         why: { rule: string; says: string; inputs: Record<string, string> }[];
         proves: { hypothesis: string; probe: string };
@@ -1731,6 +1736,21 @@ export interface DraftDetail extends DraftVersion {
     tier: string | null;
     bound: boolean | null;
     next: string[];
+}
+
+/** `GET /api/candidates/{id}`: a suggested test that nobody made a draft of
+    to look at it. `drafts` are those that were made of it. */
+export interface CandidateDetail extends SuggestedTest {
+    drafts: { id: string; says: string }[];
+}
+
+/** `GET /api/drafts/{id}`: a draft of an experiment with its reasons.
+    `client` is the name the client of an agent gave itself. */
+export interface DraftDetail extends SuggestedTest, DraftVersion {
+    id: string;
+    kind: string;
+    drafted_by: string;
+    client: string | null;
     versions: DraftVersion[];
     /** The number of the newest text; the shown one can be older. */
     newest_version: number;

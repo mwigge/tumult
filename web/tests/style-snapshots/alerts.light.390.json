@@ -369,22 +369,10 @@
     "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Alertmanager\"": {
       "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"Make this test why\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"See the test\"": {
       "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"Make this test why\" > button[button].btn \"Make this test\"": {
-      "font-family": "Arial",
-      "line-height": "normal",
-      "display": "inline-block",
-      "background-color": "rgb(233, 238, 242)",
-      "border-top": "1px solid rgb(197, 206, 214)",
-      "border-right": "1px solid rgb(197, 206, 214)",
-      "border-bottom": "1px solid rgb(197, 206, 214)",
-      "border-left": "1px solid rgb(197, 206, 214)",
-      "border-radius": "6px",
-      "padding": "8px 16px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"Make this test why\" > a[link] \"why\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"See the test\" > a[link] \"See the test\"": {
       "color": "rgb(31, 111, 178)",
       "display": "inline"
     },
@@ -466,9 +454,6 @@
     "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].wide \"pg-failover fired 42.0s after the fault\" > div.dim": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
-      "display": "block"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].leads": {
       "display": "block"
     },
     "div": {

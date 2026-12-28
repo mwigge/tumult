@@ -281,7 +281,7 @@ test('an alert whose connector is gone is not called open, and nobody says that 
     await expect(row).toContainText('open when last read, 3h ago');
     for (const claim of ['still open', 'past', 'lasted'])
         await expect(row).not.toContainText(claim);
-    await expect(row.getByRole('button', { name: 'Make this test' })).toHaveCount(0);
+    await expect(row.getByRole('link', { name: 'See the test' })).toHaveCount(0);
     await row.getByRole('button', { name: 'CartSlow' }).click();
     const said = page.getByTestId('not-read');
     await expect(said).toContainText('It was open when Tumult last read it, ');

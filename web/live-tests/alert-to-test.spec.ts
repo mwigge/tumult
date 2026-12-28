@@ -1,5 +1,5 @@
 // From an alert to a run that passed on a real daemon and lake, in three
-// clicks: make the test, start it, approve it. The Redis server is a
+// clicks: see the test, start it, approve it. The look keeps no draft. The Redis server is a
 // stand-in: a program with the name redis-cli, in the folder that the tool
 // policy of this daemon gives its steps. No server is reached.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -113,16 +113,19 @@ test('an alert becomes a running test in three clicks', async ({ page }, info) =
     expect(alert.test, JSON.stringify(alert.test)).toMatchObject({ can_make: true });
     await page.goto(`${daemon.base}/resilience`);
     const suggested = page.getByTestId('alert-suggestions').getByRole('listitem');
-    await expect(suggested).toContainText('shop in dev: it does not answer');
+    await expect(suggested).toContainText('Make everyone who uses shop wait for 5 seconds');
+    await expect(suggested).toContainText('Suggested by 1 alert in dev');
     await page.screenshot({ path: info.outputPath('resilience.png'), fullPage: true });
 
     await page.goto(`${daemon.base}/alerts`);
     await expect(page.getByRole('row', { name: /ShopNotReady/ })).toBeVisible();
     await page.screenshot({ path: info.outputPath('alerts.png'), fullPage: true });
-    await page.getByRole('button', { name: 'Make this test' }).click(); // 1
+    await page.getByRole('link', { name: 'See the test' }).click(); // 1
 
     await expect(page.getByTestId('draft-why')).toContainText('This test repeats the symptom.');
-    await expect(page.getByTestId('draft-start')).toContainText('You may approve it yourself.');
+    await expect(page.getByTestId('draft-next')).toContainText('You may approve it yourself.');
+    const drafts = await page.request.get(`${daemon.base}/api/backlog`);
+    expect(await drafts.json(), 'a look keeps no draft').toMatchObject({ total: 0 });
     await page.screenshot({ path: info.outputPath('draft.png'), fullPage: true });
     await page.getByRole('button', { name: 'Start this test' }).click(); // 2
 

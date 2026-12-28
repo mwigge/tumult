@@ -8,10 +8,23 @@ import type {
     AlertSuggestion,
     AlertSuggestions,
     ConnectorList,
+    TestSummary,
 } from '../src/lib/types';
 import { NOW_NS } from './chart-theme-data';
 
 const MINUTE_NS = 60_000_000_000;
+
+/** The words of a suggested test, as the daemon gives them. */
+export const FREEZE: TestSummary = {
+    does: 'Freeze checkout for 4 seconds',
+    passes: 'It must be back within 10 seconds.',
+    steps: [
+        'Check that checkout is healthy. If it is not, the test ends here and changes nothing.',
+        'Freeze checkout for 4 seconds.',
+        'Look at checkout all the time. The test stops when it is not back within 10 seconds of the start of step 2.',
+        'When the test stops early, Tumult undoes the change too.',
+    ],
+};
 
 export const EVIL = '<img src=x onerror="window.owned = true">';
 
@@ -39,7 +52,7 @@ export const OPEN: Alert = {
         can_make: true,
         suggestion: 'sug-1',
         candidate: 'cand-1',
-        does: 'freezes the container for some seconds, and wakes it up again',
+        summary: FREEZE,
     },
     sent: {
         labels: { alertname: 'CheckoutSlow', service: 'checkout', severity: 'critical' },
@@ -157,8 +170,7 @@ export const SUGGESTION: AlertSuggestion = {
     test: {
         candidate: 'cand-1',
         function: 'tumult-containers::pause-container',
-        does: 'freezes the container for some seconds, and wakes it up again',
-        shows: 'checkout is healthy again, back within 10 seconds of the start of tumult-containers::pause-container, which takes it down for 4 seconds.',
+        summary: FREEZE,
         blast_radius: 'One container, checkout, in staging.',
         on_a_service: null,
     },

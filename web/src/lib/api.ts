@@ -16,6 +16,7 @@ import type {
     AskResponse,
     CreateTokenResponse,
     CreateUserResponse,
+    CandidateDetail,
     CatalogResponse,
     ConnectorList,
     CreateWebhookResponse,
@@ -654,6 +655,9 @@ export const api = {
             `/api/registry/${encodeURIComponent(id)}`,
         ),
 
+    /** A suggested test, with nothing kept. */
+    candidate: (id: string) => get<CandidateDetail>(`/api/candidates/${encodeURIComponent(id)}`),
+
     makeDraft: (candidate: string) => send<MadeDraft>('POST', '/api/drafts', { candidate }),
 
     draft: (id: string, version?: string) =>
@@ -664,6 +668,10 @@ export const api = {
 
     dryRun: (registry_id: string, vars: Record<string, string>, env?: string, target?: string) =>
         send<DryRunResponse>('POST', '/api/runs/dry-run', { registry_id, vars, env, target }),
+
+    /** The dry run of a suggested test, as its draft would have it. */
+    dryRunOfCandidate: (candidate: string, env: string, target?: string) =>
+        send<DryRunResponse>('POST', '/api/runs/dry-run', { candidate, env, target }),
 
     startRun: (
         registry_id: string,

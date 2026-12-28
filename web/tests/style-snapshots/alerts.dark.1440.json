@@ -732,24 +732,12 @@
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"Make this test why\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"See the test\"": {
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"Make this test why\" > button[button].btn \"Make this test\"": {
-      "font-family": "Arial",
-      "line-height": "normal",
-      "display": "inline-block",
-      "background-color": "rgb(28, 36, 44)",
-      "border-top": "1px solid rgb(51, 64, 76)",
-      "border-right": "1px solid rgb(51, 64, 76)",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "border-left": "1px solid rgb(51, 64, 76)",
-      "border-radius": "6px",
-      "padding": "8px 16px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"Make this test why\" > a[link] \"why\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"See the test\" > a[link] \"See the test\"": {
       "color": "rgb(94, 177, 239)",
       "display": "inline"
     },

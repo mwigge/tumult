@@ -9,7 +9,6 @@ import {
     connectorText,
     detectedText,
     firstAlert,
-    namesText,
     notReadText,
     receiverText,
     sourceLabel,
@@ -179,13 +178,8 @@ describe('a suggestion from alerts', () => {
     afterEach(() => void vi.useRealTimers());
 
     test('says how many alerts came, when, and by which names', () => {
-        expect(cameText(came())).toBe('3 alerts, the last 2m ago');
-        expect(cameText(came({ alerts: 1 }))).toBe('1 alert, 2m ago');
-        expect(namesText(came())).toBe('“PaymentsDown”');
-        expect(namesText(came({ names: ['A', 'B'], more_names: 1 }))).toBe(
-            '“A”, “B” and 1 more name',
-        );
-        expect(namesText(came({ more_names: 7 }))).toBe('“PaymentsDown” and 7 more names');
+        expect(cameText(came(), 'staging')).toBe('3 alerts in staging, the last 2m ago');
+        expect(cameText(came({ alerts: 1 }), 'demo')).toBe('1 alert in demo, 2m ago');
     });
 
     test('is linked from its alerts and back, whatever the names hold', () => {

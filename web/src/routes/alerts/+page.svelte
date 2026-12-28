@@ -23,11 +23,10 @@
         suggestionHref,
     } from '#lib/alerts.js';
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
-    import { draftOf } from '#lib/make-draft.js';
-    import { errorText } from '#lib/manual.js';
+    import { testHref } from '#lib/drafts.js';
     import { RANGES } from '#lib/ranges.js';
     import { onRow } from '#lib/rows.js';
-    import type { Alert, AlertList, AlertState, ConnectorList, MeResponse } from '#lib/types.js';
+    import type { Alert, AlertList, AlertState, ConnectorList } from '#lib/types.js';
     import { oneOf, withParam } from '#lib/tabs.js';
     import { webLink } from '#lib/web-link.js';
     import Badge from '#lib/components/Badge.svelte';
@@ -54,22 +53,11 @@
     let openId = $state<string | null>(null);
     let connectors = $state<ConnectorList | null>(null);
     let connectorsError = $state<string | null>(null);
-    let me = $state<MeResponse | null>(null);
-    // The alert that a test is being made for, and why none was made.
-    let making = $state<string | null>(null);
-    let notMade = $state<{ id: string; why: string } | null>(null);
-    const canMake = $derived(me ? !me.auth_required || (!!me.role && me.role !== 'viewer') : false);
 
     $effect(() => {
         api.connectors()
             .then((answer) => (connectors = answer))
             .catch((e) => (connectorsError = String(e)));
-    });
-
-    $effect(() => {
-        api.me()
-            .then((answer) => (me = answer))
-            .catch(() => (me = null));
     });
 
     $effect(() => {
@@ -104,20 +92,6 @@
             replace: true,
             reset: false,
         });
-    }
-
-    /** One click from an alert to the draft of the test that repeats it. */
-    async function makeTest(alert: Alert, candidate: string) {
-        if (making) return;
-        making = alert.id;
-        notMade = null;
-        try {
-            await goto(await draftOf(candidate));
-        } catch (e) {
-            notMade = { id: alert.id, why: errorText(e) };
-        } finally {
-            making = null;
-        }
     }
 
     const toggle = (alert: Alert) => (openId = openId === alert.id ? null : alert.id);
@@ -281,28 +255,11 @@
                             </td>
                             <td class="leads">
                                 {#if alert.test?.can_make}
-                                    {@const test = alert.test}
-                                    {#if canMake}
-                                        <button
-                                            class="btn"
-                                            disabled={making !== null}
-                                            title="The test {test.does}"
-                                            onclick={(event) => {
-                                                event.stopPropagation();
-                                                void makeTest(alert, test.candidate);
-                                            }}
-                                        >
-                                            {making === alert.id ? 'Making it…' : 'Make this test'}
-                                        </button>
-                                    {/if}
-                                    <a href={suggestionHref(test.suggestion)}>why</a>
+                                    <a href={testHref(alert.test.candidate)}>See the test</a>
                                 {:else if alert.test}
                                     <span class="dim">
                                         {alert.test.put_away ? 'put away' : 'none, see why'}
                                     </span>
-                                {/if}
-                                {#if notMade?.id === alert.id}
-                                    <State kind="error">{notMade.why}</State>
                                 {/if}
                             </td>
                         </tr>
@@ -318,11 +275,15 @@
                                         {:else if alert.test?.can_make}
                                             <dt>Suggested test</dt>
                                             <dd>
-                                                The test {alert.test.does}. It repeats the symptom,
-                                                not the cause.
-                                                <a href={suggestionHref(alert.test.suggestion)}>
-                                                    See the suggestion
+                                                {alert.test.summary.does}. {alert.test.summary
+                                                    .passes}
+                                                <a href={testHref(alert.test.candidate)}>
+                                                    See the test
                                                 </a>
+                                                or
+                                                <a href={suggestionHref(alert.test.suggestion)}>
+                                                    find it on Resilience, to put it away</a
+                                                >.
                                             </dd>
                                         {:else if alert.test}
                                             <dt>No test, why</dt>
@@ -397,7 +358,7 @@
         width: 16%;
         overflow-wrap: anywhere;
     }
-    .leads .btn {
+    .leads a {
         white-space: nowrap;
     }
     /* With no room for the columns, each alert is a block of lines. */

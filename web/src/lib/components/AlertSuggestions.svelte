@@ -1,19 +1,11 @@
 <script lang="ts">
-    // The tests that the alerts of other tools lead to: what came in, what
-    // the test does and what it shows. A person makes the draft, or puts the
-    // suggestion away with a reason. The names of the alerts are text of
-    // others, and stay text.
+    // The tests that the alerts of other tools lead to, each in two lines: what
+    // the test does, and when it passes. Its page has the rest. A person can
+    // put a suggestion away with a reason.
     import { onMount, tick } from 'svelte';
-    import { goto } from '$app/navigation';
-    import {
-        ALERT_TESTS_GUIDE_URL,
-        alertsHref,
-        cameText,
-        namesText,
-        NO_SUGGESTIONS,
-    } from '#lib/alerts.js';
+    import { ALERT_TESTS_GUIDE_URL, alertsHref, cameText, NO_SUGGESTIONS } from '#lib/alerts.js';
     import { api, fmtAgo } from '#lib/api.js';
-    import { draftOf } from '#lib/make-draft.js';
+    import { testHref } from '#lib/drafts.js';
     import { errorText } from '#lib/manual.js';
     import type { AlertSuggestion, AlertSuggestions } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
@@ -24,7 +16,7 @@
         canAct,
         authOpen,
     }: {
-        /** The reader may make a draft and put a suggestion away. */
+        /** The reader may put a suggestion away. */
         canAct: boolean;
         /** Sign-in is off, so a person gives their name. */
         authOpen: boolean;
@@ -70,9 +62,6 @@
         }
     }
 
-    const make = (one: AlertSuggestion, candidate: string) =>
-        act(one.id, async () => goto(await draftOf(candidate)));
-
     const putAway = (one: AlertSuggestion) =>
         act(one.id, async () => {
             await api.putSuggestionAway(one.id, reason, authOpen ? actor : undefined);
@@ -109,42 +98,40 @@
         <ul>
             {#each list.suggestions as one (one.id)}
                 <li id={one.id}>
-                    <p class="title">
-                        <b class="mono">{one.service}</b> in {one.environment}: {one.says}
-                        {#if one.alerts.open > 0}
-                            <Badge tone="fail" label="{one.alerts.open} open" />
-                        {/if}
-                    </p>
-                    <p class="dim">
-                        <a href={alertsHref(one.service, one.environment)}>
-                            {cameText(one.alerts)}
-                        </a>:
-                        {namesText(one.alerts)}
-                    </p>
-                    {#if one.came_back && one.put_away}
-                        <p class="dim" data-testid="came-back">
-                            {one.put_away.actor} put this away {fmtAgo(one.put_away.at_ns)} ({one
-                                .put_away.reason}). The alert fired again after that.
-                        </p>
-                    {/if}
                     {#if one.test}
-                        {@const test = one.test}
-                        <p>The test {test.does}. It repeats the symptom, not the cause.</p>
-                        <p class="dim">What it shows when it passes: {test.shows}</p>
-                        {#if canAct}
-                            <p class="actions">
-                                <button
-                                    class="primary"
-                                    disabled={busy !== null}
-                                    onclick={() => make(one, test.candidate)}
-                                >
-                                    {busy === one.id && puttingAway !== one.id
-                                        ? 'Making it…'
-                                        : 'Make this test'}
-                                </button>
-                                <button class="btn" onclick={() => askReason(one)}>Put away</button>
+                        {@const { candidate, summary } = one.test}
+                        <p class="title">
+                            <b>{summary.does}</b>
+                            {#if one.alerts.open > 0}
+                                <Badge
+                                    tone="fail"
+                                    label="{one.alerts.open} open {one.alerts.open === 1
+                                        ? 'alert'
+                                        : 'alerts'}"
+                                />
+                            {/if}
+                        </p>
+                        <p>
+                            {summary.passes}
+                            <span class="dim">
+                                Suggested by
+                                <a href={alertsHref(one.service, one.environment)}>
+                                    {cameText(one.alerts, one.environment)}</a
+                                >.
+                            </span>
+                        </p>
+                        {#if one.came_back && one.put_away}
+                            <p class="dim" data-testid="came-back">
+                                {one.put_away.actor} put it away {fmtAgo(one.put_away.at_ns)} ({one
+                                    .put_away.reason}). Then the alert fired again.
                             </p>
                         {/if}
+                        <p class="actions">
+                            <a class="btn primary" href={testHref(candidate)}>See the test</a>
+                            {#if canAct}
+                                <button class="btn" onclick={() => askReason(one)}>Put away</button>
+                            {/if}
+                        </p>
                     {/if}
                     {#if puttingAway === one.id}
                         <form
