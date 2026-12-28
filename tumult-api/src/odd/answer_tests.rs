@@ -209,7 +209,9 @@ fn a_series_is_silent_after_three_hours_and_gone_after_a_week() {
     let until = |last: i64| {
         let mut rows = six_weeks("checkout", "p99_ns", |_| 100.0);
         rows.retain(|row| row.hour_ns <= last * HOUR_NS);
-        let compared = of(rows, &[], &[])["compared"].clone();
+        let found = of(rows, &[], &[]);
+        assert_eq!(found["too_little"], json!([]), "it is not short of hours");
+        let compared = &found["compared"];
         (compared["silent"].clone(), compared["series"].clone())
     };
     assert_eq!(until(NOW - 3), (json!(0), json!(1)));

@@ -214,7 +214,7 @@ fn odd_of(group: &[Judged]) -> Option<Odd> {
 }
 
 /// The middle of `values`, or `None` when there are none.
-fn median(values: &mut [f64]) -> Option<f64> {
+pub(super) fn median(values: &mut [f64]) -> Option<f64> {
     values.sort_by(f64::total_cmp);
     let middle = values.len() / 2;
     let upper = *values.get(middle)?;

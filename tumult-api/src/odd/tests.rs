@@ -3,7 +3,7 @@
 //! is printed with `--nocapture`.
 
 use super::ahead::{ahead, Reach};
-use super::rhythm::{look, Hours, Look, Odd, Watch, DAY, WEEK};
+use super::rhythm::{look, median, Hours, Look, Odd, Watch, DAY, WEEK};
 
 /// 30 days, as a month has.
 const MONTH: i64 = 30 * DAY;
@@ -280,6 +280,14 @@ fn the_usual_value_is_the_middle_of_the_weeks_before() {
         panic!("not judged");
     };
     assert_eq!(odd[0].usual, 120.0, "between 110 and 130");
+}
+
+#[test]
+fn a_median_is_the_middle_value_or_between_the_two_middle_ones() {
+    assert_eq!(median(&mut [9.0, 1.0, 3.0, 2.0, 20.0]), Some(3.0));
+    assert_eq!(median(&mut [9.0, 1.0, 3.0]), Some(3.0));
+    assert_eq!(median(&mut [9.0, 1.0, 3.0, 2.0]), Some(2.5));
+    assert_eq!(median(&mut []), None);
 }
 
 #[test]
