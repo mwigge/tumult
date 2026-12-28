@@ -513,7 +513,7 @@ async fn the_key_to_send_with_is_another_one_in_a_header_of_its_own() {
     let file = operator.key_file().with_file_name("send-key");
     super::write_private(&file, SEND_KEY);
     let read = format!(
-        "read = [\"alerts\"]\nwrite_back = true\notlp_url = \"{}\"\notlp_key_file = \"{}\"",
+        "read = [\"alerts\"]\nwrite_back = true\notlp_url = \"{}\"\nwrite_key_file = \"{}\"",
         cloud.url(""),
         file.display()
     );

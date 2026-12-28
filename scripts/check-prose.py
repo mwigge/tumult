@@ -40,6 +40,7 @@ ALLOWED = {
     "Azure",
     "Copilot",
     "Docker",
+    "Dynatrace",
     "Grafana",
     "Helm",
     "Jaeger",

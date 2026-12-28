@@ -76,7 +76,7 @@ impl Grafana {
             let private = connector.private_address;
             let key = Some(KeyOf {
                 header: AUTHORIZATION,
-                before: "Bearer ",
+                before: |_| "Bearer ",
                 file,
             });
             Client::new(url.clone(), private, key, limits, Arc::clone(resolver))

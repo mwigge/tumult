@@ -155,8 +155,8 @@ fn each_entry_that_is_not_valid_is_refused_with_what_to_write() {
             "kronika_url is not valid",
         ),
         (
-            with("write_back = true", "otlp_key_file = \"key\""),
-            "otlp_key_file must be the full path",
+            with("write_back = true", "write_key_file = \"key\""),
+            "write_key_file must be the full path",
         ),
         (
             with("[\"alerts\"]", "[\"alerts\"]\notlp_url = \"http://a\""),
@@ -224,7 +224,10 @@ fn a_key_in_the_wrong_place_is_not_repeated() {
     let relative = refused(&with("/etc/tumult/keys/signoz", KEY));
     assert!(relative.contains("full path"), "{relative}");
     let kind = refused(&with("\"signoz\"", "\"zabbix\""));
-    assert_eq!(kind, "line 4: a value is not `signoz` or `grafana`");
+    assert_eq!(
+        kind,
+        "line 4: a value is not one of `signoz`, `grafana`, `dynatrace`"
+    );
 }
 
 #[test]
@@ -333,20 +336,12 @@ fn a_field_of_another_kind_of_tool_is_refused() {
     };
     for (text, words) in [
         (
-            in_grafana("write_key_file", "otlp_key_file"),
-            "otlp_key_file is not for Grafana",
-        ),
-        (
             in_grafana("metrics_source = \"prom-1_A\"", "otlp_url = \"https://a\""),
             "otlp_url is not for Grafana",
         ),
         (
             with("write_back = true", "metrics_source = \"prom\""),
             "metrics_source is not for SigNoz",
-        ),
-        (
-            with("write_back = true", "write_key_file = \"/key\""),
-            "write_key_file is not for SigNoz",
         ),
         (
             in_grafana("/etc/tumult/keys/grafana-write", "key"),

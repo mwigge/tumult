@@ -583,6 +583,7 @@ fn source_of(kind: Kind) -> AlertSource {
     match kind {
         Kind::Signoz => AlertSource::Signoz,
         Kind::Grafana => AlertSource::Grafana,
+        Kind::Dynatrace => AlertSource::Dynatrace,
     }
 }
 
@@ -642,19 +643,34 @@ fn note_of(kind: Kind, partial: bool, left_out: usize, facts: &OutsideFacts) -> 
                 "{left_out} open alerts are left out: they name another environment, can not be \
                  read, or are over the {MAX_ALERTS} that Tumult takes"
             ),
-            _ => format!(
-                "{tool} has more than Tumult keeps. The {} busiest are kept, and {left_out} are \
-                 left out",
-                number_of(facts)
-            ),
+            _ => {
+                let kept = number_of(facts);
+                let kept = if has_rates(facts) {
+                    format!("{kept} busiest")
+                } else {
+                    format!("first {kept} by name")
+                };
+                format!(
+                    "{tool} has more than Tumult keeps. The {kept} are kept, and {left_out} are \
+                     left out"
+                )
+            }
         });
     }
     partial.then(|| {
-        format!(
-            "{tool} warned that its answer is only a part. One of its stores may be slow or off, \
-             or it never got a metric that Tumult asks for"
-        )
+        let why = kind.why_a_part();
+        format!("{tool} warned that its answer is only a part. {why}")
     })
+}
+
+/// Whether the tool said how busy a service or a call is: the busiest then
+/// come first, else they come by name.
+fn has_rates(facts: &OutsideFacts) -> bool {
+    match facts {
+        OutsideFacts::Services(all) => all.iter().any(|one| one.calls_per_s.is_some()),
+        OutsideFacts::Calls(all) => all.iter().any(|one| one.calls_per_s.is_some()),
+        _ => false,
+    }
 }
 
 fn tell_that_the_lake_failed(error: &anyhow::Error) {

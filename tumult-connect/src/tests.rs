@@ -2,6 +2,7 @@
 //! 127.0.0.1, with a resolver of the test: no test reaches another host.
 
 mod bad_answers;
+mod dynatrace;
 mod file;
 mod grafana;
 mod reach;

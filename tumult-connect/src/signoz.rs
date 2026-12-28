@@ -102,13 +102,13 @@ impl Signoz {
         };
         let read_key = KeyOf {
             header: KEY_HEADER,
-            before: "",
+            before: |_| "",
             file: connector.key_file.clone(),
         };
         let back = connector.write_back.as_ref().map(|back| {
             let key = back.key_file.clone().map(|file| KeyOf {
                 header: SEND_KEY_HEADER,
-                before: "",
+                before: |_| "",
                 file,
             });
             Back {

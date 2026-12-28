@@ -12,6 +12,7 @@ use serde::Deserialize;
 use tumult_core::tool_policy::{read_policy_bytes, HttpRule, HttpRules, PolicyError, Seat};
 use url::Url;
 
+use crate::dynatrace;
 use crate::source::Feed;
 
 /// The variable in which an operator names the connectors file.
@@ -23,9 +24,6 @@ const FILE_NAME: &str = "connectors.toml";
 
 /// The longest name of a connector or of an environment.
 const LONGEST_NAME: usize = 64;
-
-/// The minutes between two reads, when the file does not say.
-const EVERY_MINUTES: u32 = 5;
 
 /// The longest uid of a data source of Grafana.
 const LONGEST_UID: usize = 40;
@@ -41,6 +39,8 @@ pub enum Kind {
     Signoz,
     /// Grafana, your own or Grafana Cloud.
     Grafana,
+    /// Dynatrace, in its cloud.
+    Dynatrace,
 }
 
 impl Kind {
@@ -50,6 +50,7 @@ impl Kind {
         match self {
             Self::Signoz => "SigNoz",
             Self::Grafana => "Grafana",
+            Self::Dynatrace => "Dynatrace",
         }
     }
 
@@ -62,6 +63,38 @@ impl Kind {
                 "Viewer to read, Editor to write back. With roles of your own, \
                  annotations:read and annotations:create are enough to write back"
             }
+            Self::Dynatrace => {
+                "the scopes storage:buckets:read and storage:smartscape:read to read, with \
+                 storage:events:read for alerts and storage:metrics:read for metrics. A token \
+                 that may only send events to write back"
+            }
+        }
+    }
+
+    /// Why an answer of the tool can be only a part, for a person.
+    #[must_use]
+    pub const fn why_a_part(self) -> &'static str {
+        match self {
+            Self::Signoz => {
+                "One of its stores may be slow or off, or it never got a metric that Tumult asks \
+                 for"
+            }
+            Self::Grafana => {
+                "The Prometheus or the Mimir behind it may be slow or off, or it stopped at a \
+                 limit of its own"
+            }
+            Self::Dynatrace => {
+                "A question may read 1 GB there, and this one needed more, or it has more rows \
+                 than Tumult asks for"
+            }
+        }
+    }
+
+    /// The minutes between two reads, when the file does not say.
+    const fn every_minutes(self) -> u32 {
+        match self {
+            Self::Signoz | Self::Grafana => 5,
+            Self::Dynatrace => dynatrace::EVERY_MINUTES,
         }
     }
 }
@@ -70,7 +103,8 @@ impl Kind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteBack {
     /// The address the runs go to: for `SigNoz` the one that takes OTLP over
-    /// HTTP, without `/v1/traces`, and for Grafana its own.
+    /// HTTP, without `/v1/traces`, for Grafana its own, and for Dynatrace the
+    /// one for its events.
     pub url: Url,
     /// The file that holds the key to send with, for a tool that asks for
     /// one.
@@ -246,7 +280,6 @@ struct WrittenConnector {
     #[serde(default)]
     write_back: bool,
     otlp_url: Option<String>,
-    otlp_key_file: Option<PathBuf>,
     write_key_file: Option<PathBuf>,
     metrics_source: Option<String>,
     kronika_url: Option<String>,
@@ -296,7 +329,11 @@ fn told(error: &toml::de::Error, text: &str) -> String {
 }
 
 fn judged(written: WrittenConnector) -> Result<Connector, String> {
+    of_its_kind(&written)?;
     let url = judged_address("url", &written.url, written.private_address)?;
+    if written.kind == Kind::Dynatrace && !written.private_address {
+        dynatrace::judge_url(&url)?;
+    }
     let browser_url = match &written.browser_url {
         Some(text) => judged_url("browser_url", text)?,
         None => url.clone(),
@@ -310,13 +347,14 @@ fn judged(written: WrittenConnector) -> Result<Connector, String> {
     if written.read.is_empty() {
         return Err("read is empty. Name at least one thing to read, such as alerts".into());
     }
-    let every = written.every_minutes.unwrap_or(EVERY_MINUTES);
+    let every = written
+        .every_minutes
+        .unwrap_or(written.kind.every_minutes());
     if !(1..=MOST_MINUTES).contains(&every) {
         return Err(format!(
             "every_minutes is not valid. Write a number from 1 to {MOST_MINUTES}"
         ));
     }
-    is_for_its_kind(&written)?;
     if let Some(uid) = &written.metrics_source {
         if !is_a_uid(uid) {
             return Err(format!(
@@ -342,24 +380,28 @@ fn judged(written: WrittenConnector) -> Result<Connector, String> {
     })
 }
 
-/// Refuse a field that only another kind of tool has.
-fn is_for_its_kind(written: &WrittenConnector) -> Result<(), String> {
-    let of_signoz = [
-        ("otlp_url", written.otlp_url.is_some()),
-        ("otlp_key_file", written.otlp_key_file.is_some()),
+/// Refuse a field that the kind of the entry has no use for: a person who
+/// writes it expects it to do something. A field that is not here is for
+/// every kind.
+fn of_its_kind(written: &WrittenConnector) -> Result<(), String> {
+    let fields: [(&str, bool, &[Kind]); 3] = [
+        (
+            "browser_url",
+            written.browser_url.is_some(),
+            &[Kind::Signoz, Kind::Grafana],
+        ),
+        ("otlp_url", written.otlp_url.is_some(), &[Kind::Signoz]),
+        (
+            "metrics_source",
+            written.metrics_source.is_some(),
+            &[Kind::Grafana],
+        ),
     ];
-    let of_grafana = [
-        ("metrics_source", written.metrics_source.is_some()),
-        ("write_key_file", written.write_key_file.is_some()),
-    ];
-    let of_others = match written.kind {
-        Kind::Signoz => of_grafana,
-        Kind::Grafana => of_signoz,
-    };
-    for (field, is_there) in of_others {
-        if is_there {
+    for (field, is_there, kinds) in fields {
+        if is_there && !kinds.contains(&written.kind) {
             return Err(format!(
-                "{field} is not for {}. Take it out",
+                "{field} is not for {}. Take it out. The table of the fields in the docs says \
+                 what each kind of tool needs",
                 written.kind.title()
             ));
         }
@@ -367,9 +409,9 @@ fn is_for_its_kind(written: &WrittenConnector) -> Result<(), String> {
     Ok(())
 }
 
-/// Where to tell the tool at `url` of runs, when the entry turns that on. The other
-/// fields for it are judged also when it is off, so that a wrong one is
-/// found before it is needed.
+/// Where to tell the tool at `url` of runs, when the entry turns that on.
+/// The other fields for it are judged also when it is off, so that a wrong
+/// one is found before it is needed.
 fn write_back_of(written: &WrittenConnector, url: &Url) -> Result<Option<WriteBack>, String> {
     let address = |field, text: &Option<String>| {
         text.as_deref()
@@ -377,9 +419,6 @@ fn write_back_of(written: &WrittenConnector, url: &Url) -> Result<Option<WriteBa
             .transpose()
     };
     let otlp_url = address("otlp_url", &written.otlp_url)?;
-    if let Some(file) = &written.otlp_key_file {
-        is_a_full_path("otlp_key_file", file)?;
-    }
     if let Some(file) = &written.write_key_file {
         is_a_full_path("write_key_file", file)?;
     }
@@ -391,21 +430,30 @@ fn write_back_of(written: &WrittenConnector, url: &Url) -> Result<Option<WriteBa
     if !written.write_back {
         return Ok(None);
     }
-    if written.kind == Kind::Grafana {
-        let key_file = written.write_key_file.as_ref();
-        return Ok(Some(WriteBack {
-            url: url.clone(),
-            key_file: Some(key_file.unwrap_or(&written.key_file).clone()),
-            kronika_url,
-        }));
-    }
-    let otlp_url = otlp_url.ok_or(
-        "write_back is on, and otlp_url is not there. Write the address where the tool takes \
-         OTLP over HTTP, such as http://signoz-ingester:4318",
-    )?;
+    let own_key = written.write_key_file.clone();
+    let (url, key_file) = match written.kind {
+        Kind::Signoz => {
+            let otlp_url = otlp_url.ok_or(
+                "write_back is on, and otlp_url is not there. Write the address where the tool \
+                 takes OTLP over HTTP, such as http://signoz-ingester:4318",
+            )?;
+            (otlp_url, own_key)
+        }
+        Kind::Grafana => {
+            let key_file = own_key.unwrap_or_else(|| written.key_file.clone());
+            (url.clone(), Some(key_file))
+        }
+        Kind::Dynatrace => {
+            let key_file = own_key.ok_or(
+                "write_back is on, and write_key_file is not there. Write the full path of a \
+                 file that holds a token that may send events, and nothing else",
+            )?;
+            (dynatrace::events_url(url), Some(key_file))
+        }
+    };
     Ok(Some(WriteBack {
-        url: otlp_url,
-        key_file: written.otlp_key_file.clone(),
+        url,
+        key_file,
         kronika_url,
     }))
 }

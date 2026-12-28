@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::http_stub::{HttpStub, Reply};
 
+mod dynatrace;
+
 /// The replies to each method and path, in turn. The last one stays.
 type Taught = HashMap<(String, String), Vec<ToWord>>;
 
@@ -310,11 +312,17 @@ fn next_reply(taught: &Mutex<Taught>, request: &str) -> Reply {
     let method = line.next().unwrap_or_default().to_string();
     let path = line.next().unwrap_or_default();
     let path = path.split('?').next().unwrap_or_default().to_string();
+    next_reply_to(taught, &(method, path), request)
+}
+
+/// The next reply that is taught for `key`, a method and a path, and for a
+/// word of `request`.
+fn next_reply_to(taught: &Mutex<Taught>, key: &(String, String), request: &str) -> Reply {
     let mut taught = taught.lock().expect("what is taught");
     let nothing = || Reply::json(404, r#"{"status":"error","error":"no such page"}"#);
-    let known = taught.get_mut(&(method, path));
-    let mut known = known.into_iter().flatten();
-    let Some(ToWord { replies, .. }) = known.find(|known| request.contains(&known.word)) else {
+    let known = taught.get_mut(key).into_iter().flatten();
+    let mut known = known.filter(|known| request.contains(&known.word));
+    let Some(ToWord { replies, .. }) = known.next() else {
         return nothing();
     };
     let last = replies.len() <= 1;

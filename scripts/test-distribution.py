@@ -1216,6 +1216,7 @@ PORT_SETTINGS = {
     ("demo-app", 8080): ("DEMO_APP_PORT", 8080),
     ("demo-sshd", 22): ("DEMO_SSH_PORT", 2222),
     ("signoz", 8080): ("SIGNOZ_PORT", 3301),
+    ("dynatrace-stand-in", 8080): ("DYNATRACE_STAND_IN_PORT", 3302),
     ("tumult-collector", 8888): ("COLLECTOR_METRICS_PORT", 18888),
     ("tumult-mcp", 3100): ("TUMULT_MCP_PORT", 3100),
     ("tumultd", 4317): ("KRONIKA_HOST_GRPC_PORT", 14317),
@@ -1516,7 +1517,9 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         # Every volume of the project, the ones of the profiles too.
         down = self.at(
-            calls, f"{ONE_STACK} --profile forecast down -v --remove-orphans\n"
+            calls,
+            f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in down -v"
+            " --remove-orphans\n",
         )
         self.assertLess(down, self.at(calls, BUILD_BASE))
         self.assertLess(down, self.at(calls, UP))
@@ -1529,7 +1532,9 @@ class DemoLauncherTests(unittest.TestCase):
         result, env, calls = run_demo_up(SET_ENV, args=["--check"])
         self.assertEqual(result.returncode, 0, result.stderr)
         down = self.at(
-            calls, f"{ONE_STACK} --profile forecast down -v --remove-orphans\n"
+            calls,
+            f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in down -v"
+            " --remove-orphans\n",
         )
         self.assertLess(down, self.at(calls, BUILD_BASE))
         self.assertLess(self.at(calls, BUILD_BASE), self.at(calls, UP))
@@ -2995,11 +3000,12 @@ class OneStackTests(unittest.TestCase):
 
     def test_signoz_runs_by_default_on_loopback_3301(self):
         services = stack_services()
-        # Only forecastd waits for a profile; SigNoz is in the default set.
+        # forecastd and the stand-in for Dynatrace wait for a profile; SigNoz
+        # is in the default set.
         profiled = {
             name for name, block in services.items() if "    profiles:" in block
         }
-        self.assertEqual(profiled, {"forecastd"})
+        self.assertEqual(profiled, {"forecastd", "dynatrace-stand-in"})
         self.assertEqual(
             list_items(services["signoz"], "ports"),
             ['"127.0.0.1:${SIGNOZ_PORT:-3301}:8080"'],
@@ -3191,7 +3197,7 @@ class OneStackTests(unittest.TestCase):
     def test_demo_stop_stops_every_service_and_keeps_the_data(self):
         self.assertEqual(
             make_dry_run("demo-stop"),
-            [f"{ONE_STACK} --profile forecast down"],
+            [f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in down"],
         )
 
     def test_the_ui_targets_are_aliases_of_the_demo_targets(self):
@@ -3247,7 +3253,9 @@ class OneStackTests(unittest.TestCase):
         down = [line for line in make_dry_run("demo-down") if " down " in line]
         self.assertEqual(len(down), 1, down)
         self.assertTrue(
-            down[0].startswith(f"{ONE_STACK} --profile forecast down -v"),
+            down[0].startswith(
+                f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in down -v"
+            ),
             down,
         )
 
@@ -3677,7 +3685,7 @@ class LabTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             file = Path(directory) / "connectors.toml"
             copy = Path(directory) / "with-connectors.sh"
-            copy.write_text(script.replace("/data/connectors.toml", str(file)))
+            copy.write_text(script.replace("/data/", f"{directory}/"))
 
             def start(**env):
                 shown = 'echo "$TUMULT_CONNECTORS_FILE"'
@@ -3700,11 +3708,37 @@ class LabTests(unittest.TestCase):
             self.assertEqual(moved["browser_url"], "http://localhost:9301")
             self.assertEqual(moved["kronika_url"], "http://localhost:24318")
             self.assertEqual(start(SIGNOZ="0"), [])
+            # The stand-in for Dynatrace: off, but with its profile.
+            for profiles in ("forecast", "not-dynatrace-stand-in"):
+                self.assertEqual(start(SIGNOZ="0", COMPOSE_PROFILES=profiles), [])
+            [tool, other] = start(COMPOSE_PROFILES="forecast,dynatrace-stand-in")
+            self.assertEqual(tool, plain)
+            [alone] = start(SIGNOZ="0", COMPOSE_PROFILES="dynatrace-stand-in")
+            self.assertEqual(alone, other)
+            self.assertEqual(other["name"], "dynatrace-stand-in")
+            self.assertEqual(other["kind"], "dynatrace")
+            self.assertEqual(other["url"], "http://dynatrace-stand-in:8080")
+            self.assertTrue(other["write_back"])
+            # The script writes the tokens that the stand-in knows.
+            stand_in = (ROOT / "docker/dynatrace-stand-in/server.py").read_text()
+            for field, name in (
+                ("key_file", "READ_TOKEN"),
+                ("write_key_file", "EVENTS_TOKEN"),
+            ):
+                key = Path(other[field])
+                self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+                self.assertIn(f'{name} = "{key.read_text().strip()}"', stand_in)
         # The launcher writes the key where the file says it is.
-        self.assertIn(plain["key_file"], LAUNCHER.read_text())
+        key_file = plain["key_file"].replace(f"{directory}/", "/data/")
+        self.assertIn(key_file, LAUNCHER.read_text())
         labs = service(LABS.read_text(), "tumultd")
         self.assertIn('command: ["sh", "/signoz/with-connectors.sh", "tumultd"]', labs)
-        for name in ("SIGNOZ", "SIGNOZ_PORT", "KRONIKA_HOST_HTTP_PORT"):
+        for name in (
+            "SIGNOZ",
+            "SIGNOZ_PORT",
+            "COMPOSE_PROFILES",
+            "KRONIKA_HOST_HTTP_PORT",
+        ):
             self.assertRegex(labs, rf"\n      {name}: \$\{{{name}:-")
 
     def test_every_dashboard_has_the_schema_and_a_name_of_its_own(self):

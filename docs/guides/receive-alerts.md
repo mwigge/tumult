@@ -134,7 +134,7 @@ to its end.
 
 | Field | Where it comes from |
 |---|---|
-| Source | `alertmanager` for version 4 of the message, `grafana` for version 1, and `grafana` or `signoz` when a connector finds the alert there |
+| Source | `alertmanager` for version 4 of the message, `grafana` for version 1, and `grafana`, `signoz` or `dynatrace` when a connector finds the alert there |
 | Environment | The token, never the alert |
 | Service | The first of these labels that is there: `service_name`, `service`, `deployment`, `container`, `job` |
 | Name, severity | The labels `alertname` and `severity` |

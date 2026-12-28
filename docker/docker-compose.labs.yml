@@ -106,10 +106,11 @@ services:
       # The files that a step names, such as the backup of the example
       # postgres-restore-rpo. The home of the user is read-only here.
       TUMULT_FILES_DIR: /data/files
-      # What with-connectors.sh needs: whether there is a SigNoz, and the
-      # ports of the links.
+      # What with-connectors.sh needs: whether there is a SigNoz, whether
+      # the stand-in for Dynatrace runs, and the ports of the links.
       SIGNOZ: ${SIGNOZ:-1}
       SIGNOZ_PORT: ${SIGNOZ_PORT:-3301}
+      COMPOSE_PROFILES: ${COMPOSE_PROFILES:-}
       KRONIKA_HOST_HTTP_PORT: ${KRONIKA_HOST_HTTP_PORT:-14318}
     # demo-timewarp-entropy loads four workers for 20 seconds, next to the
     # daemon. The memory of docker-compose.kronika.yml is enough: a step

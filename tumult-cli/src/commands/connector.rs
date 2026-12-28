@@ -57,7 +57,8 @@ pub async fn cmd_connector_check(name: &str, file: Option<PathBuf>) -> Result<()
             Access::Nothing(why) => crate::outln!("  {feed:<11} nothing to read now: {why}"),
             Access::Partial => crate::outln!(
                 "  {feed:<11} the key may read them, but the tool warned that its answer is only \
-                 a part. Look at the tool: one of its stores may be slow or off"
+                 a part. {}",
+                connector.kind.why_a_part()
             ),
             Access::No(problem) => {
                 crate::outln!("  {feed:<11} not read: {problem}");

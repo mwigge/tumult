@@ -33,13 +33,14 @@ export const ALERT_SOURCES = [
     { value: 'alertmanager', label: 'Alertmanager' },
     { value: 'grafana', label: 'Grafana' },
     { value: 'signoz', label: 'SigNoz' },
+    { value: 'dynatrace', label: 'Dynatrace' },
 ] as const;
 
 /** The name of the tool `source`. */
 export const sourceLabel = (source: Alert['source']): string =>
     ALERT_SOURCES.find((known) => known.value === source)?.label ?? source;
 
-/** The guide that connects SigNoz and Grafana. */
+/** The guide that connects a tool, such as SigNoz. */
 export const CONNECT_GUIDE_URL = 'https://tumult.rs/operate/connect-your-tools.html';
 
 /** What a feed of a connector is called in a sentence. */

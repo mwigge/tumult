@@ -216,7 +216,7 @@
             <p class="dim">
                 For Grafana, and for what Tumult does with an alert, see
                 <a href={ALERTS_GUIDE_URL}>Receive alerts</a>. Tumult can also read the alerts in
-                SigNoz and Grafana by itself, see
+                SigNoz, Grafana and Dynatrace by itself, see
                 <a href={CONNECT_GUIDE_URL}>Connect Tumult to your tools</a>.
             </p>
         </Panel>
@@ -265,7 +265,12 @@
                                     {lasted === null ? 'still open' : `lasted ${lasted}`}
                                 </div>
                             </td>
-                            <td>{sourceLabel(alert.source)}</td>
+                            <td>
+                                {sourceLabel(alert.source)}
+                                {#if alert.connector}
+                                    <div class="dim">{alert.connector}</div>
+                                {/if}
+                            </td>
                             <td class="wide">
                                 {#if alert.run}
                                     <a href="/experiments/{encodeURIComponent(alert.run.id)}">

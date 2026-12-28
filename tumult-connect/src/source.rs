@@ -8,6 +8,7 @@ use serde::Deserialize;
 use tumult_http::{Resolve, SystemResolver};
 
 use crate::client::Limits;
+use crate::dynatrace::Dynatrace;
 use crate::file::{Connector, Kind};
 use crate::grafana::Grafana;
 use crate::outside::OutsideText;
@@ -249,5 +250,6 @@ pub fn open_with(
     match connector.kind {
         Kind::Signoz => Box::new(Signoz::new(connector, limits, &resolver)),
         Kind::Grafana => Box::new(Grafana::new(connector, limits, &resolver)),
+        Kind::Dynatrace => Box::new(Dynatrace::new(connector, limits, &resolver)),
     }
 }

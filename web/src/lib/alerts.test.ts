@@ -88,6 +88,7 @@ test('a source has the name of its tool', () => {
     expect(sourceLabel('grafana')).toBe('Grafana');
     expect(sourceLabel('alertmanager')).toBe('Alertmanager');
     expect(sourceLabel('signoz')).toBe('SigNoz');
+    expect(sourceLabel('dynatrace')).toBe('Dynatrace');
 });
 
 describe('a connector', () => {

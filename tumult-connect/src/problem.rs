@@ -135,6 +135,12 @@ pub enum Problem {
          and that the version of the tool is one Tumult knows"
     )]
     OtherForm,
+    /// The tool took the question and gave no result.
+    #[error(
+        "the tool took the question and gave no result. Try again later. If it \
+         stays so, look in the tool whether it has a problem of its own"
+    )]
+    NoResult,
     /// The client could not be made.
     #[error(
         "the request could not be made on this machine. Look at the TLS settings of the system"

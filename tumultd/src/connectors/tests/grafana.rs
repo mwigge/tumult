@@ -31,6 +31,12 @@ fn busy_grafana() -> StandIn {
     server
 }
 
+/// The job that reads the Grafana `server`, with the lines `more` in its
+/// entry.
+fn lab_of(server: &StandIn, more: &str) -> Lab {
+    Lab::of(|dir| connector_of("grafana", dir, server, more))
+}
+
 /// How many requests with `method` `server` got on `path`.
 fn count(server: &StandIn, method: &str, path: &str) -> usize {
     let to = |request: &String| {
@@ -43,7 +49,7 @@ fn count(server: &StandIn, method: &str, path: &str) -> usize {
 #[tokio::test]
 async fn each_feed_of_a_grafana_reaches_the_lake() {
     let server = busy_grafana();
-    let mut lab = Lab::of("grafana", &server, EVERYTHING);
+    let mut lab = lab_of(&server, EVERYTHING);
     lab.insert(&[run("first", "shop", -HOUR_NS)]);
 
     lab.turn(0).await;
@@ -74,7 +80,7 @@ async fn each_feed_of_a_grafana_reaches_the_lake() {
 #[tokio::test]
 async fn a_grafana_without_a_service_graph_works_and_says_what_is_missing() {
     let server = StandIn::grafana(KEY);
-    let mut lab = Lab::of("grafana", &server, EVERYTHING);
+    let mut lab = lab_of(&server, EVERYTHING);
     lab.insert(&[run("first", "shop", -HOUR_NS)]);
     lab.turn(0).await;
     let known = lab.rows("outside_calls");
@@ -104,7 +110,7 @@ async fn a_grafana_without_a_service_graph_works_and_says_what_is_missing() {
 #[tokio::test]
 async fn a_run_is_marked_once_also_when_the_daemon_stopped_before_it_noted_the_mark() {
     let server = StandIn::grafana(KEY);
-    let mut lab = Lab::of("grafana", &server, WRITES);
+    let mut lab = lab_of(&server, WRITES);
     lab.insert(&[run("first", "shop", -HOUR_NS)]);
     lab.turn(0).await;
     lab.turn(MINUTE_NS).await;
@@ -112,7 +118,7 @@ async fn a_run_is_marked_once_also_when_the_daemon_stopped_before_it_noted_the_m
     assert_eq!(lab.rows("connector_runs").len(), 1);
 
     // A daemon that knows nothing of the mark: Grafana has it.
-    let mut other = Lab::of("grafana", &server, WRITES);
+    let mut other = lab_of(&server, WRITES);
     other.insert(&[run("first", "shop", -HOUR_NS)]);
     server.teach("GET", MARKS, [Reply::json(200, r#"[{"id":7}]"#)]);
     other.turn(0).await;
@@ -127,7 +133,7 @@ async fn a_run_is_marked_once_also_when_the_daemon_stopped_before_it_noted_the_m
 #[tokio::test]
 async fn an_hour_of_a_grafana_costs_no_more_than_a_hundred_requests() {
     let server = busy_grafana();
-    let mut lab = Lab::of("grafana", &server, EVERYTHING);
+    let mut lab = lab_of(&server, EVERYTHING);
     lab.insert(&[run("first", "shop", -HOUR_NS)]);
     lab.turn(0).await;
     let before = server.requests().len();

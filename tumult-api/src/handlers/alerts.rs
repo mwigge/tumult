@@ -205,9 +205,10 @@ impl AlertsQuery {
             Some("alertmanager") => Some(AlertSource::Alertmanager),
             Some("grafana") => Some(AlertSource::Grafana),
             Some("signoz") => Some(AlertSource::Signoz),
+            Some("dynatrace") => Some(AlertSource::Dynatrace),
             Some(_) => {
                 return Err(bad_request(
-                    "source must be 'alertmanager', 'grafana' or 'signoz'",
+                    "source must be 'alertmanager', 'grafana', 'signoz' or 'dynatrace'",
                 ))
             }
         };

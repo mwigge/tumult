@@ -158,6 +158,15 @@
       "box-shadow": "rgb(197, 206, 214) -1px 0px 0px 0px",
       "padding": "4px 12px"
     },
+    "div.shell > main[main].main > div.filters > div[group].seg \"source of the alerts\" > button[button] \"Dynatrace\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "box-shadow": "rgb(197, 206, 214) -1px 0px 0px 0px",
+      "padding": "4px 12px"
+    },
     "div.shell > main[main].main > div.filters > div[group].seg \"time range\"": {
       "display": "flex",
       "border-top": "1px solid rgb(197, 206, 214)",

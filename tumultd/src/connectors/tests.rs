@@ -15,6 +15,7 @@ use tumult_test_utils::{until, Reply, StandIn};
 
 use super::*;
 
+mod dynatrace;
 mod grafana;
 
 const KEY: &str = "k3y-that-nobody-may-see";
@@ -51,17 +52,17 @@ impl Lab {
     /// The job that reads the `SigNoz` `server`, with the lines `more` in
     /// its entry.
     fn new(server: &StandIn, more: &str) -> Self {
-        Self::of("signoz", server, more)
+        Self::of(|dir| connector_for(dir, server, more))
     }
 
-    /// [`Lab::new`] for a tool of the kind `kind`.
-    fn of(kind: &str, server: &StandIn, more: &str) -> Self {
+    /// The job for the connector that `made` writes into a folder.
+    fn of(made: impl FnOnce(&Path) -> Connector) -> Self {
         CLOCK.set(NOW);
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("lake.duckdb");
         let writer = Store::open(&db_path).unwrap().writer().unwrap();
         let (ingest, _) = IngestWriter::spawn(writer, 8);
-        let connector = connector_of(kind, dir.path(), server, more);
+        let connector = made(dir.path());
         let limits = Limits {
             time: Duration::from_secs(5),
             tries: 1,
@@ -139,8 +140,13 @@ fn connector_of(kind: &str, dir: &Path, server: &StandIn, more: &str) -> Connect
         server.url(""),
         key.display()
     );
-    private(&file, &text);
-    Connectors::read(&file).unwrap().all()[0].clone()
+    connector_in(&file, &text)
+}
+
+/// The one connector of the file `file` with the text `text`.
+fn connector_in(file: &Path, text: &str) -> Connector {
+    private(file, text);
+    Connectors::read(file).unwrap().all()[0].clone()
 }
 
 /// The bodies of the questions that `server` got on `path`.

@@ -241,7 +241,8 @@ test('each connector has a line with its state, and what fails says why', async 
     await expect(line).toContainText('It last worked 1h ago.');
     await expect(line.locator('img')).toHaveCount(0);
     const row = page.getByRole('row', { name: /CheckoutSlow/ });
-    await expect(row).toContainText('SigNoz');
+    // Two connectors can read the same kind of tool, and one can be a stand-in.
+    await expect(row.getByRole('cell', { name: 'SigNoz signoz-demo' })).toBeVisible();
     await row.getByRole('button', { name: 'CheckoutSlow' }).click();
     await expect(page.getByTestId('alert-detail')).toContainText('by the connector signoz-demo');
     await expect(page.locator('.page-head')).toContainText(

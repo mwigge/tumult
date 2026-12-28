@@ -99,6 +99,46 @@ fn a_check_says_who_the_key_is_and_what_it_may_read() {
 }
 
 #[test]
+fn a_check_of_dynatrace_says_what_each_token_may_do_and_shows_none() {
+    const EVENTS_KEY: &str = "dt0c01.events.that-nobody-may-see";
+    let server = StandIn::dynatrace(KEY, EVENTS_KEY);
+    server.teach(
+        "POST",
+        "/api/v2/events/ingest",
+        [Reply::json(400, "{}"), Reply::json(403, EVENTS_KEY)],
+    );
+    let lab = lab_for(&server.url(""), "write_back = true");
+    let events_key = lab.path(".tumult/keys/events");
+    let file = lab.path(".tumult/connectors.toml");
+    let text = std::fs::read_to_string(&file).expect("a file");
+    let text = text.replace("\"signoz\"", "\"dynatrace\"");
+    let text = format!("{text}write_key_file = \"{}\"\n", events_key.display());
+    std::fs::write(&file, text).expect("a file");
+    std::fs::write(&events_key, EVENTS_KEY).expect("a file");
+    std::fs::set_permissions(&events_key, std::fs::Permissions::from_mode(0o600)).expect("a mode");
+
+    let check = ["connector", "check", "signoz-lab"];
+    let (code, good) = tumult(&lab, &check);
+    let (refused, bad) = tumult(&lab, &check);
+
+    assert_eq!(code, Some(0), "{good}");
+    let goes = format!("  write back  runs go to {}/", server.url(""));
+    for line in [
+        "signoz-lab (Dynatrace)",
+        goes.as_str(),
+        "  signed in   yes, as the user of the token",
+        "  alerts      the key may read them",
+        "  services    the key may read them",
+        "  runs        the tool takes them",
+    ] {
+        assert!(good.lines().any(|told| told == line), "{line}: {good}");
+    }
+    assert_eq!(refused, Some(1), "{bad}");
+    assert!(bad.contains("  runs        not sent: the key has no right to this"));
+    assert!(!format!("{good}{bad}").contains(EVENTS_KEY));
+}
+
+#[test]
 fn a_check_names_each_thing_the_key_may_not_read_and_fails() {
     let server = StandIn::signoz(KEY);
     server.teach("GET", "/api/v1/alerts", [Reply::json(403, "{}")]);
