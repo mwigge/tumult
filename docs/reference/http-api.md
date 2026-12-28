@@ -476,9 +476,9 @@ Major ICT incidents of a legal entity. Formats:
 | `GET /api/incidents/{lei}/{ref}` | viewer | One incident with its `state` and its `history`: each report, in the order it was sent, with `time_given`. For an incident of a tool `{lei}` is `tool:<connector>`, and the answer has `tool_incident`, with its `post_mortem`. |
 | `POST /api/incidents/{lei}/{ref}/links` | operator | Link an incident to a function, service, workload or test. The answer is `{"added", "warnings"}`. |
 | `DELETE /api/incidents/{lei}/{ref}/links` | operator | Remove a link. Query: `kind`, `target`. The answer is `{"removed"}`. |
-| `GET /api/incidents/{lei}/{ref}/causes` | viewer | The confirmed `causes`, and the `tests` of each on each linked service: `tested`, `missing`, `run_again` or `no_test`. A missing one has its `summary` and the `candidate` for `GET /api/candidates/{id}`. `symptoms` lists the ones to choose from. |
-| `POST /api/incidents/{lei}/{ref}/causes/read` | operator | Read a text such as a [post-mortem](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem). The answer has `proposals` and the `text_sha256`. Nothing is stored. |
-| `POST /api/incidents/{lei}/{ref}/causes` | operator | Confirm a symptom. The answer is `{"confirmed"}`. |
+| `GET /api/incidents/{lei}/{ref}/causes` | viewer | The confirmed `causes`, and the `tests` of each on each linked service: `tested`, `missing`, `run_again` or `no_test`. A missing one has its `summary` and the `candidate` for `GET /api/candidates/{id}`. `no_test` says why no test is looked for: an incident of a tool is `unknown` or was taken back. `symptoms` lists the ones to choose from. |
+| `POST /api/incidents/{lei}/{ref}/causes/read` | operator | Read a text such as a [post-mortem](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem). Without `text` it reads the post-mortem that Tumult keeps of an incident of a tool. The answer has `proposals` and the `text_sha256`. Nothing is stored. |
+| `POST /api/incidents/{lei}/{ref}/causes` | operator | Confirm a symptom. The answer is `{"confirmed"}`. A 409 when the tool took the incident back, for this route and the read. |
 | `DELETE /api/incidents/{lei}/{ref}/causes` | operator | Take a symptom back. Query: `symptom`. The answer is `{"withdrawn"}`. |
 
 | Who reads | `view` | What the answer holds |
@@ -678,7 +678,7 @@ The CLI does the same with `tumult rollback retry <RUN_ID>`, and with
 | `POST /api/manual/plans/{id}/cancel` | `{"by"?, "reason"?}` |
 | `POST /api/incidents/import` | The file as `application/octet-stream`, at most 4 MiB. A larger one is a 413. Query: `format` (`tumult`, `fi-se-v2` or `cssf-dictir-v1`) and `link=<kind>=<target>`, once per link. For a report to an authority also `lei` (once per affected entity, one import each), `reference` (field 2.1) and `submitted_at` (RFC 3339). |
 | `POST /api/incidents/{lei}/{ref}/links` | `{"kind", "target"}`. The kind is `function`, `service`, `workload` or `test`. Any other field is a 422. |
-| `POST /api/incidents/{lei}/{ref}/causes/read` | `{"text"}`, at most 200,000 characters. A body over 1 MiB is a 413. |
+| `POST /api/incidents/{lei}/{ref}/causes/read` | `{"text"?}`, at most 200,000 characters. A body over 1 MiB is a 413. |
 | `POST /api/incidents/{lei}/{ref}/causes` | `{"symptom", "words"?, "text_sha256"?}`. The words and the digest are those of the read. Any other text is a 400. |
 | `POST /api/risks/{id}/suppress` | `{"reason", "expires_in_days"?}` |
 | `POST /api/alerts/suggestions/{id}/put-away` | `{"reason"}`, at most 500 characters. One that is put away already is a 422. |

@@ -1,11 +1,12 @@
 //! What went wrong in an incident, and which test is missing.
 //!
-//! * `POST /api/incidents/{lei}/{ref}/causes/read {"text"}` (Operator): the
-//!   symptoms that the text, such as a post-mortem, may speak of. The words
-//!   of a fixed table propose them, and no model reads the text. Nothing is
-//!   stored and nothing of the text is logged. The answer has the
-//!   `proposals`, each with the sentence it comes from, and the
-//!   `text_sha256` to confirm them with.
+//! * `POST /api/incidents/{lei}/{ref}/causes/read {"text"?}` (Operator): the
+//!   symptoms that the text, such as a post-mortem, may speak of. Without
+//!   `text` it reads the post-mortem that the lake keeps of an incident of a
+//!   tool. The words of a fixed table propose the symptoms, and no model
+//!   reads the text. Nothing is stored and nothing of the text is logged. The
+//!   answer has the `proposals`, each with the sentence it comes from, and
+//!   the `text_sha256` to confirm them with.
 //! * `POST /api/incidents/{lei}/{ref}/causes {"symptom", "words",
 //!   "text_sha256"}` (Operator): confirm one. Only a symptom and words of
 //!   the table are taken, so no text from outside is stored. Without `words`
@@ -19,6 +20,18 @@
 //!   test for each environment and the `candidate` that its page shows. It is
 //!   there to `run_again` when it ran before. Else there is `no_test`, with
 //!   the same `why_not` and `what_to_do` as for an alert.
+//!
+//! An incident that a connector read from a tool has the same routes, by its
+//! state:
+//!
+//! * over: as above. When the tool gives no end, its last change counts.
+//! * open: a person may know already what went wrong, and sees the test. No
+//!   test counts as one since the incident.
+//! * `unknown`: the causes stay and can change. No test is looked for, since
+//!   nobody can tell if the incident ended: `no_test` says so.
+//! * taken back: the causes stay, as they are what a person said and hold no
+//!   text of the tool, and a person can take them back. There is no text to
+//!   read and nothing to confirm (409), and no test: `no_test` says so.
 
 use std::collections::BTreeMap;
 
@@ -29,11 +42,11 @@ use serde_json::{json, Value};
 use tumult_compliance::dora::incident as derived;
 use tumult_core::compliance::incidents::LinkKind;
 use tumult_intelligence::generator::{Candidate, Causes, NoTest, TestOfCause, TestState};
-use tumult_lake::{CauseChange, IncidentCause, Reader};
+use tumult_lake::{AlertReader, CauseChange, IncidentCause, Reader};
 
-use super::{no_incident, on_writer, time};
+use super::{no_incident, on_writer, time, tools};
 use crate::auth::Principal;
-use crate::error::{bad_request, store_error, ApiError};
+use crate::error::{bad_request, conflict, store_error, ApiError};
 use crate::handlers::alerts::suggestions::refused_of;
 use crate::sql_util::{internal, now_ns, with_reader};
 use crate::ApiState;
@@ -53,7 +66,37 @@ fn table() -> Result<Causes, ApiError> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TextToRead {
-    text: String,
+    /// `None`: the post-mortem that the lake keeps.
+    text: Option<String>,
+}
+
+/// An incident as its causes need it.
+pub(super) struct ForCauses {
+    /// When it was over: a later test is one since the incident. `None` when
+    /// it is not over, and no test is.
+    pub(super) over_at_ns: Option<i64>,
+    /// Why no test is looked for.
+    pub(super) no_test: Option<NoTest>,
+    /// Its tool took it back.
+    pub(super) is_taken_back: bool,
+    /// The post-mortem that the lake keeps, for an Operator only.
+    pub(super) post_mortem: Option<String>,
+}
+
+/// The incident `reference` of `lei`, or a 404 when the lake keeps none, and
+/// a 409 when its tool took it back: nothing is read or confirmed of it.
+async fn still_there(state: &ApiState, lei: &str, reference: &str) -> Result<ForCauses, ApiError> {
+    let readers = state.connectors.incident_readers();
+    let (at, of) = (lei.to_owned(), reference.to_owned());
+    let found = with_reader(&state.db_path, move |reader| {
+        incident(reader, &at, &of, readers.as_deref())
+    })
+    .await?;
+    let found = found.ok_or_else(|| no_incident(lei, reference))?;
+    match found.no_test {
+        Some(no) if found.is_taken_back => Err(conflict(no.why_not)),
+        _ => Ok(found),
+    }
 }
 
 /// `POST /api/incidents/{lei}/{ref}/causes/read`: see the module docs.
@@ -63,6 +106,8 @@ pub(crate) async fn read(
     Path((lei, reference)): Path<(String, String)>,
     Json(TextToRead { text }): Json<TextToRead>,
 ) -> Result<Json<Value>, ApiError> {
+    let kept = still_there(&state, &lei, &reference).await?;
+    let text = text.or(kept.post_mortem).unwrap_or_default();
     if text.trim().is_empty() {
         return Err(bad_request(
             "there is no text to read. Paste the post-mortem of the incident",
@@ -73,14 +118,6 @@ pub(crate) async fn read(
             "the text is longer than {TEXT_MAX_CHARS} characters. Paste only the part that says \
              what went wrong"
         )));
-    }
-    let (at, of) = (lei.clone(), reference.clone());
-    let kept = with_reader(&state.db_path, move |reader| {
-        Ok(ended_ns(reader, &at, &of)?.is_some())
-    })
-    .await?;
-    if !kept {
-        return Err(no_incident(&lei, &reference));
     }
     let causes = table()?;
     let answer = tokio::task::spawn_blocking(move || {
@@ -163,6 +200,7 @@ pub(crate) async fn confirm(
         words,
         text_sha256,
     } = request.checked(&table()?)?;
+    still_there(&state, &lei, &reference).await?;
     let cause = IncidentCause {
         reference: reference.clone(),
         symptom: symptom.clone(),
@@ -221,24 +259,43 @@ pub(crate) async fn withdraw(
     Ok(Json(json!({ "withdrawn": withdrawn })))
 }
 
-/// When the incident `reference` of `lei` was over, as its reports tell, or
-/// `None` when the lake keeps no such incident.
-fn ended_ns(reader: &Reader, lei: &str, reference: &str) -> Result<Option<i64>, String> {
+/// The incident `reference` of `lei`, or `None` when the lake keeps no such
+/// incident. The reports of one to an authority tell when it was over.
+fn incident(
+    reader: &Reader,
+    lei: &str,
+    reference: &str,
+    readers: Option<&[AlertReader]>,
+) -> Result<Option<ForCauses>, String> {
+    if tools::is_a_tool(lei) {
+        return tools::for_causes(reader, lei, reference, readers);
+    }
     let mut versions = reader.incident_versions(lei).map_err(|e| e.to_string())?;
     versions.retain(|version| version.reference == reference);
     let incidents = derived::from_lake(&versions, &[], i64::MAX);
-    Ok(incidents.first().map(|incident| incident.ended_ns))
+    Ok(incidents.first().map(|incident| ForCauses {
+        over_at_ns: Some(incident.ended_ns),
+        no_test: None,
+        is_taken_back: false,
+        post_mortem: None,
+    }))
 }
 
 /// What the lake keeps of an incident for the tests of its causes.
 struct Known {
     causes: Vec<IncidentCause>,
     services: Vec<String>,
-    ended_ns: i64,
+    over_at_ns: Option<i64>,
+    no_test: Option<NoTest>,
 }
 
-fn known(reader: &Reader, lei: &str, reference: &str) -> Result<Option<Known>, String> {
-    let Some(ended_ns) = ended_ns(reader, lei, reference)? else {
+fn known(
+    reader: &Reader,
+    lei: &str,
+    reference: &str,
+    readers: Option<&[AlertReader]>,
+) -> Result<Option<Known>, String> {
+    let Some(incident) = incident(reader, lei, reference, readers)? else {
         return Ok(None);
     };
     let links = reader.incident_links(lei).map_err(|e| e.to_string())?;
@@ -250,7 +307,8 @@ fn known(reader: &Reader, lei: &str, reference: &str) -> Result<Option<Known>, S
             .filter(|link| link.reference == reference && link.kind == LinkKind::Service)
             .map(|link| link.target)
             .collect(),
-        ended_ns,
+        over_at_ns: incident.over_at_ns,
+        no_test: incident.no_test,
     }))
 }
 
@@ -260,7 +318,11 @@ pub(crate) async fn list(
     Path((lei, reference)): Path<(String, String)>,
 ) -> Result<Json<Value>, ApiError> {
     let (at, of) = (lei.clone(), reference.clone());
-    let known = with_reader(&state.db_path, move |reader| known(reader, &at, &of)).await?;
+    let readers = state.connectors.incident_readers();
+    let known = with_reader(&state.db_path, move |reader| {
+        known(reader, &at, &of, readers.as_deref())
+    })
+    .await?;
     let Some(known) = known else {
         return Err(no_incident(&lei, &reference));
     };
@@ -274,7 +336,7 @@ pub(crate) async fn list(
                 "symptom": cause.symptom,
                 "says": says(&cause.symptom),
                 "words": cause.words,
-                "from_a_text": cause.text_sha256.is_some(),
+                "from_a_text": cause.text_sha256.is_some() || !cause.words.is_empty(),
                 "confirmed_by": cause.confirmed_by,
                 "confirmed_at": time(cause.confirmed_at_ns),
             })
@@ -286,26 +348,30 @@ pub(crate) async fn list(
         .map(|row| json!({ "symptom": row.id, "says": row.says }))
         .collect();
     let services = known.services.clone();
+    let why_none = known.no_test.as_ref().map(reason);
     let tests = tests_of(&state, known).await?;
     Ok(Json(json!({
         "causes": causes,
         "services": services,
         "tests": tests,
+        "no_test": why_none,
         "symptoms": symptoms,
     })))
 }
 
 /// The test of each cause on each service. The lake is asked only when there
-/// is a cause.
+/// is a cause and a test is looked for.
 async fn tests_of(state: &ApiState, known: Known) -> Result<Vec<Value>, ApiError> {
-    if known.causes.is_empty() {
+    if known.causes.is_empty() || known.no_test.is_some() {
         return Ok(Vec::new());
     }
     let lake = crate::drafts::read_lake(state, Vec::new()).await?;
     let found = tokio::task::spawn_blocking(move || {
         let causes = known.causes.into_iter();
         let confirmed: Vec<String> = causes.map(|cause| cause.symptom).collect();
-        lake.tests_for(&confirmed, &known.services, known.ended_ns)
+        // No run is after the last moment that there is.
+        let since_ns = known.over_at_ns.unwrap_or(i64::MAX);
+        lake.tests_for(&confirmed, &known.services, since_ns)
     })
     .await
     .map_err(|e| internal(format!("the generator failed: {e}")))?;
@@ -332,8 +398,14 @@ fn shown(test: &TestOfCause, refused: &BTreeMap<String, NoTest>) -> Value {
     told
 }
 
+fn reason(no: &NoTest) -> Value {
+    json!({ "why_not": no.why_not, "what_to_do": no.what_to_do })
+}
+
 fn no_test(no: &NoTest) -> Value {
-    json!({ "state": "no_test", "why_not": no.why_not, "what_to_do": no.what_to_do })
+    let mut told = reason(no);
+    told["state"] = json!("no_test");
+    told
 }
 
 fn missing(tests: &[Candidate], refused: &BTreeMap<String, NoTest>) -> Value {

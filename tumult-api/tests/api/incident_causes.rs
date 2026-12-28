@@ -111,7 +111,7 @@ fn drill() -> Experiment {
 }
 
 /// A passed run of [`drill`] at `at_ns`.
-fn passed_run(at_ns: i64) -> crate::risks::StoredRun {
+pub(crate) fn passed_run(at_ns: i64) -> crate::risks::StoredRun {
     let mut journal =
         tumult_lake::duckdb_store::sample_journal("connections", ExperimentStatus::Completed);
     journal.started_at_ns = at_ns;
@@ -122,7 +122,7 @@ fn passed_run(at_ns: i64) -> crate::risks::StoredRun {
 }
 
 /// Register [`drill`], so Tumult knows `orders-db`.
-async fn register_the_drill(srv: &TestServer) {
+pub(crate) async fn register_the_drill(srv: &TestServer) {
     let toon = tumult_authoring::encode_experiment(&drill()).unwrap();
     let hash = tumult_lake::definition_hash(&toon);
     let definition = tumult_lake::RegisteredDefinition {
@@ -356,6 +356,9 @@ async fn text_from_outside_is_refused_as_a_symptom_a_word_or_a_digest() {
 async fn an_empty_and_a_too_long_text_are_refused_in_plain_words() {
     let (srv, operator, _) = with_an_incident().await;
     let read = causes_path("/read");
+    let (status, answer) = post_auth(&srv.base, &read, &operator, json!({})).await;
+    assert_eq!(status, 400, "no text at all: {answer}");
+    assert!(answer.to_string().contains("there is no text to read"));
     for (text, status, says) in [
         (" \n".to_string(), 400, "there is no text to read"),
         ("a".repeat(200_001), 400, "longer than 200000 characters"),

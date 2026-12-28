@@ -12,13 +12,15 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 use tumult_core::compliance::incidents::LinkKind;
+use tumult_intelligence::generator::NoTest;
 use tumult_lake::{
     connector_of, AlertReader, IncidentLink, IncidentSource, IncidentStatus, Reader,
     StoredToolIncident,
 };
 
-use super::{link_json, time, View};
-use crate::error::{not_found, ApiError};
+use super::causes::ForCauses;
+use super::{link_json, no_incident, time, View};
+use crate::error::ApiError;
 use crate::handlers::alerts::suggestions::{alert_tests, no_test, AlertTests};
 use crate::sql_util::with_reader;
 use crate::ApiState;
@@ -56,34 +58,46 @@ impl Linked {
         self.incident.status == IncidentStatus::Open && !self.is_read
     }
 
+    /// When it was over, or `None` when nobody said that it is. A tool that
+    /// gives no end changed it last after its end, so that time stands in: no
+    /// test from before the end counts by it.
+    fn over_at_ns(&self) -> Option<i64> {
+        let one = &self.incident;
+        (one.status == IncidentStatus::Over).then(|| one.ended_at_ns.unwrap_or(one.changed_at_ns))
+    }
+
+    /// Why no test is looked for, whatever the incident was about.
+    fn no_test(&self) -> Option<NoTest> {
+        if self.incident.status == IncidentStatus::Withdrawn {
+            return Some(NoTest {
+                why_not: "Its tool took it back or no longer shows it to Tumult: it is declined, \
+                          cancelled, merged into another one, private or deleted."
+                    .to_owned(),
+                what_to_do: "Nothing.".to_owned(),
+            });
+        }
+        self.is_unknown().then(|| NoTest {
+            why_not: "No connector reads this incident any more, so Tumult can not tell if this \
+                      incident ended."
+                .to_owned(),
+            what_to_do: format!(
+                "Look for it in its tool. To let Tumult read it again, put the connector \"{}\" \
+                 back into the connectors file with incidents in its list read, and start tumultd \
+                 again.",
+                self.incident.connector
+            ),
+        })
+    }
+
     /// The test that the incident leads to, or why there is none. With
     /// several services it is the first one that Tumult can make.
     fn test(&self, tests: &AlertTests) -> Value {
+        if let Some(no) = self.no_test() {
+            return no_test(&no.why_not, &no.what_to_do);
+        }
         let StoredToolIncident {
-            title,
-            environment,
-            status,
-            ..
+            title, environment, ..
         } = &self.incident;
-        if *status == IncidentStatus::Withdrawn {
-            return no_test(
-                "Its tool took it back or no longer shows it to Tumult: it is declined, cancelled, \
-                 merged into another one, private or deleted.",
-                "Nothing.",
-            );
-        }
-        if self.is_unknown() {
-            return no_test(
-                "No connector reads this incident any more, so Tumult can not tell if this \
-                 incident ended.",
-                &format!(
-                    "Look for it in its tool. To let Tumult read it again, put the connector \
-                     \"{}\" back into the connectors file with incidents in its list read, and \
-                     start tumultd again.",
-                    self.incident.connector
-                ),
-            );
-        }
         let title = title.as_deref().unwrap_or_default();
         let of_each: Vec<Value> = self
             .services()
@@ -183,6 +197,34 @@ fn linked(
     Ok(incidents.into_iter().map(with_links).collect())
 }
 
+/// The incident `reference` of the connector `owner`, as [`linked`].
+fn one_linked(
+    reader: &Reader,
+    owner: &str,
+    reference: &str,
+    readers: Option<&[AlertReader]>,
+) -> Result<Option<Linked>, String> {
+    let found = reader.tool_incident(owner, reference);
+    let found = found.map_err(|e| e.to_string())?;
+    Ok(linked(reader, found.into_iter().collect(), readers)?.pop())
+}
+
+/// The incident `reference` of the connector `owner` as its causes need it.
+pub(super) fn for_causes(
+    reader: &Reader,
+    owner: &str,
+    reference: &str,
+    readers: Option<&[AlertReader]>,
+) -> Result<Option<ForCauses>, String> {
+    let found = one_linked(reader, owner, reference, readers)?;
+    Ok(found.map(|one| ForCauses {
+        over_at_ns: one.over_at_ns(),
+        no_test: one.no_test(),
+        is_taken_back: one.incident.status == IncidentStatus::Withdrawn,
+        post_mortem: one.incident.post_mortem,
+    }))
+}
+
 /// The incidents of every tool, the newest first, and whether there are more.
 pub(super) async fn list(state: &ApiState, view: View) -> Result<Value, ApiError> {
     let readers = state.connectors.incident_readers();
@@ -213,19 +255,14 @@ pub(super) async fn detail(
     reference: String,
     view: View,
 ) -> Result<Value, ApiError> {
-    let missing = format!(
-        "no incident '{reference}' of the connector {}",
-        connector_of(&owner).unwrap_or_default()
-    );
+    let missing = no_incident(&owner, &reference);
     let readers = state.connectors.incident_readers();
     let found = with_reader(&state.db_path, move |reader| {
-        let found = reader.tool_incident(&owner, &reference);
-        let found = found.map_err(|e| e.to_string())?;
-        linked(reader, found.into_iter().collect(), readers.as_deref())
+        one_linked(reader, &owner, &reference, readers.as_deref())
     })
     .await?;
-    let Some(one) = found.first() else {
-        return Err(not_found(missing));
+    let Some(one) = found else {
+        return Err(missing);
     };
     let tests = alert_tests(state, Vec::new()).await?;
     let mut shown = one.shown(view, &tests);
