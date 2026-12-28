@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { BAND } from '#lib/chart-theme.js';
 import { chartTokens } from '#lib/echarts.js';
 import {
     experimentOverlay,
@@ -8,6 +9,7 @@ import {
     outcomeBars,
     outcomeColor,
     outcomeLegend,
+    outcomeLineLegend,
     spacedLabels,
 } from './overlays';
 import type { DayRuns, ExperimentWindow } from './types';
@@ -34,7 +36,7 @@ interface Marker {
     xAxis: number | string;
     name: string;
     runId: string | null;
-    lineStyle: { color: string };
+    lineStyle: { color: string; type?: string };
     label?: { show?: boolean; align?: string };
 }
 interface Overlay {
@@ -63,7 +65,7 @@ describe('experimentOverlay', () => {
         const markers = overlayOf([run(1), run(2, 'failed')]).markLine.data;
         expect(markers.map((m) => m.name)).toEqual(['exp-1 — completed', 'exp-2 — failed']);
         expect(markers.map((m) => m.runId)).toEqual(['run-1', 'run-2']);
-        expect(markers[1]?.lineStyle.color).toBe(DARK.fail);
+        expect(markers[1]?.lineStyle.color).toBe(BAND.poor);
     });
 
     it('GIVEN many runs on one day column WHEN building THEN one marker counts them', () => {
@@ -92,10 +94,10 @@ describe('experimentOverlay', () => {
     it('GIVEN the light tokens WHEN building THEN bands, lines and labels are drawn in them', () => {
         const overlay = overlayOf([run(1), run(2, 'failed')], undefined, 0, undefined, LIGHT);
         expect(overlay.markArea.data.map(([from]) => from?.itemStyle?.color)).toEqual([
-            `${LIGHT.ok}1a`,
-            `${LIGHT.fail}1a`,
+            `${BAND.good}1a`,
+            `${BAND.poor}1a`,
         ]);
-        expect(overlay.markLine.data.map((m) => m.lineStyle.color)).toEqual([LIGHT.ok, LIGHT.fail]);
+        expect(overlay.markLine.data.map((m) => m.lineStyle.color)).toEqual([BAND.good, BAND.poor]);
         expect(overlay.markLine.label.color).toBe(LIGHT.text);
     });
 });
@@ -197,16 +199,16 @@ describe('experimentOverlay labels at the edge of the axis', () => {
 describe('outcomeLegend', () => {
     it('names each band colour with the statuses it stands for', () => {
         expect(outcomeLegend(DARK)).toEqual([
-            { label: 'completed', color: DARK.ok },
-            { label: 'deviated, failed, halted', color: DARK.fail },
+            { label: 'completed', color: BAND.good },
+            { label: 'deviated, failed, halted', color: BAND.poor },
             { label: 'aborted, interrupted, not ended', color: DARK.text },
         ]);
     });
 
     it('names the band colours in the tokens of the light theme', () => {
         expect(outcomeLegend(LIGHT).map((item) => item.color)).toEqual([
-            LIGHT.ok,
-            LIGHT.fail,
+            BAND.good,
+            BAND.poor,
             LIGHT.text,
         ]);
     });
@@ -259,6 +261,39 @@ describe('outcomeBars', () => {
             undefined,
             'stripes',
             undefined,
+        ]);
+    });
+});
+
+// A band of a run is a light tint, and its name is hidden where names would
+// touch: the line at its start says how the run ended without a colour.
+describe('the line at the start of a run', () => {
+    const lineOf = (...outcomes: (string | null)[]) =>
+        overlayOf(
+            outcomes.map((outcome, i) => run(i, outcome)),
+            undefined,
+            HOUR_MS * 100,
+        ).markLine.data.map((marker) => marker.lineStyle.type);
+
+    it('GIVEN runs that ended in each way WHEN building THEN each way has a line of its own', () => {
+        expect(lineOf('completed', 'failed', 'aborted', null)).toEqual([
+            'solid',
+            'dashed',
+            'dotted',
+            'dotted',
+        ]);
+    });
+
+    it('GIVEN runs on one place that ended in more than one way WHEN building THEN the line is plain', () => {
+        const [marker] = overlayOf([run(1), run(2, 'failed')], toDay).markLine.data;
+        expect(marker?.lineStyle).toMatchObject({ color: DARK.text, type: 'solid' });
+    });
+
+    it('GIVEN the legend WHEN shown THEN it has the line of each way and its words', () => {
+        expect(outcomeLineLegend(DARK)).toEqual([
+            { label: 'completed', color: BAND.good, mark: 'line' },
+            { label: 'deviated, failed, halted', color: BAND.poor, mark: 'dashed' },
+            { label: 'aborted, interrupted, not ended', color: DARK.text, mark: 'dotted' },
         ]);
     });
 });

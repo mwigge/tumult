@@ -14,7 +14,7 @@ const SAID_BY: Record<string, string> = {
     'lib/chart-theme.ts': 'nothing: it names the colours and draws none',
     'lib/components/Waterfall.svelte': 'a mark and a word before the time of each span',
     'lib/overlays.ts':
-        'stripes in the failed part of a bar, and the outcome after the name of a run',
+        'stripes in the failed part of a bar, and a line of its own kind for how a run ended',
     'routes/logs/+page.svelte': 'stripes in the bars of an error',
 };
 

@@ -5,12 +5,13 @@
     import { api } from '#lib/api.js';
     import type { ExperimentWindow, MetricCatalogEntry, MetricQueryResult } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
+    import ChartLegend from '#lib/components/ChartLegend.svelte';
     import RangeSwitch from '#lib/components/RangeSwitch.svelte';
     import Segmented from '#lib/components/Segmented.svelte';
     import EChart from '#lib/components/EChart.svelte';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { EChartsCoreOption } from '#lib/echarts.js';
-    import { experimentOverlay, labelGap, overlayRunId } from '#lib/overlays.js';
+    import { experimentOverlay, labelGap, outcomeLineLegend, overlayRunId } from '#lib/overlays.js';
     import { RANGE_SECONDS, rangeAxis } from '#lib/ranges.js';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
@@ -233,6 +234,10 @@
             onclick={onChartClick}
             label="Metric values over time"
         />
+        {#if runs.length > 0}
+            <p class="runs">Runs in this time, by how they ended. The line is the start:</p>
+            <ChartLegend id="metric" items={outcomeLineLegend(tokens)} />
+        {/if}
     {/if}
 </Panel>
 
@@ -244,6 +249,11 @@
 {/if}
 
 <style>
+    .runs {
+        margin: var(--space-3) 0 0;
+        color: var(--text-dim);
+        font-size: var(--font-size-xs);
+    }
     .controls {
         margin-left: auto;
         display: flex;

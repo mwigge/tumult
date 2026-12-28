@@ -1,6 +1,7 @@
 // Experiment-run chart overlays (research pattern 2): runs overlapping the
 // visible window render as outcome-coloured markArea bands plus a markLine
-// at each run's start; clicking a band/line navigates to the run.
+// at each run's start, solid, dashed or dotted by outcome; clicking a
+// band/line navigates to the run.
 //
 // One helper, used by the Metrics page. Attach the returned series to any
 // chart with a time x-axis (for a category axis, pass `toX` mapping ms →
@@ -9,22 +10,22 @@
 // width, so the Overview draws its runs per day as bars split by outcome
 // (`outcomeBars`), under the same legend.
 
-import { STRIPES } from '#lib/chart-theme.js';
+import { BAND, STRIPES } from '#lib/chart-theme.js';
 import type { chartTokens, EChartsCoreOption } from '#lib/echarts.js';
-import type { LegendItem } from '#lib/legend.js';
+import type { LegendItem, LegendMark } from '#lib/legend.js';
 import { RUN_TONE, runTone, type Tone } from '#lib/tone.js';
 import type { DayRuns, ExperimentWindow } from '#lib/types.js';
 
 type Series = EChartsCoreOption['series'] extends Array<infer S> ? S : Record<string, unknown>;
 
 /** The tokens an overlay is drawn with. */
-export type OverlayTokens = Pick<
-    ReturnType<typeof chartTokens>,
-    'ok' | 'warn' | 'fail' | 'text' | 'font'
->;
+export type OverlayTokens = Pick<ReturnType<typeof chartTokens>, 'text' | 'font'>;
+
+/** The colour of each tone: one that people with colour blindness can tell apart. */
+const TONE_COLOR = { ok: BAND.good, warn: BAND.fair, fail: BAND.poor } as const;
 
 function toneColor(tone: Tone, t: OverlayTokens): string {
-    return tone === 'neutral' ? t.text : t[tone];
+    return tone === 'neutral' ? t.text : TONE_COLOR[tone];
 }
 
 /** Outcome → band color in the tokens `t`, in the tone of its verdict. */
@@ -55,7 +56,26 @@ export function outcomeLegend(t: OverlayTokens): LegendItem[] {
 
 /** The legend of `outcomeBars`: the failed part has stripes, there as in the bar. */
 export const outcomeBarLegend = (t: OverlayTokens): LegendItem[] =>
-    outcomeLegend(t).map((item) => (item.color === t.fail ? { ...item, mark: 'stripes' } : item));
+    outcomeLegend(t).map((item) =>
+        item.color === BAND.poor ? { ...item, mark: 'stripes' } : item,
+    );
+
+/** How the line at the start of a run is drawn, by its outcome. */
+const LINES = {
+    ok: { type: 'solid', mark: 'line' },
+    warn: { type: 'dashed', mark: 'dashed' },
+    fail: { type: 'dashed', mark: 'dashed' },
+    neutral: { type: 'dotted', mark: 'dotted' },
+} as const satisfies Record<Tone, { type: string; mark: LegendMark }>;
+
+const lineOf = (outcome: string | null) => LINES[runTone(outcome) ?? 'neutral'];
+
+/** The legend of `experimentOverlay`: each line with the statuses it is drawn for. */
+export const outcomeLineLegend = (t: OverlayTokens): LegendItem[] =>
+    outcomeLegend(t).map((item) => ({
+        ...item,
+        mark: lineOf(item.label.split(', ')[0] ?? null).mark,
+    }));
 
 /** The parts of a bar of runs, bottom up: each count of `DayRuns` and its tone. */
 const PARTS: { key: 'pass' | 'fail' | 'no_evidence'; tone: Tone }[] = [
@@ -103,9 +123,12 @@ function groupByX(runs: ExperimentWindow[], toX: (ms: number) => X): Map<X, Expe
 /** One start marker per x: a lone run is named, a group is counted. */
 function startMarker(x: X, group: ExperimentWindow[], t: OverlayTokens): Record<string, unknown> {
     const colors = new Set(group.map((r) => outcomeColor(r.outcome, t)));
-    const color = colors.size === 1 ? [...colors][0] : t.text;
-    const base = { xAxis: x, lineStyle: { color, type: 'dashed', width: 1 } };
     const [only] = group;
+    // Runs that ended in more than one way have a plain line: their label counts them.
+    const mixed = colors.size !== 1 || only === undefined;
+    const color = mixed ? t.text : [...colors][0];
+    const type = mixed ? 'solid' : lineOf(only.outcome).type;
+    const base = { xAxis: x, lineStyle: { color, type, width: 1.5 } };
     if (group.length !== 1 || only === undefined) {
         return { ...base, name: `${group.length} runs`, runId: null };
     }
