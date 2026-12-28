@@ -108,18 +108,18 @@ pub(super) fn measure(
     let context = opentelemetry::Context::current_with_span(span);
     let _guard = context.clone().attach();
 
-    if !wait(times.warmup, stop, || {
+    let warmed_up = watch(times.warmup, times.interval, stop, || {
         sample_probe_round(hypothesis, executor);
-        times.interval
-    }) {
+    });
+    if !warmed_up {
         return None;
     }
     let started_at_ns = epoch_nanos_now();
     let mut samples = ProbeSampleMap::new();
-    if !wait(times.window, stop, || {
+    let measured = watch(times.window, times.interval, stop, || {
         append_round(&mut samples, sample_probe_round(hypothesis, executor).0);
-        times.interval
-    }) {
+    });
+    if !measured {
         return None;
     }
     let result = result_of(block, hypothesis, &samples, started_at_ns);
@@ -136,25 +136,41 @@ pub(super) fn measure(
     Some(result.0)
 }
 
-/// Do `round` again and again for `window`, with the pause it answers
-/// between two of them. Returns false once the run is stopped.
-fn wait(
+/// Do `round` every `interval` for `window`. Returns false once the run is
+/// stopped.
+fn watch(
     window: Duration,
+    interval: Duration,
     stop: Option<&CancellationToken>,
-    mut round: impl FnMut() -> Duration,
+    mut round: impl FnMut(),
 ) -> bool {
-    let stopped = || stop.is_some_and(CancellationToken::is_cancelled);
     let end = Instant::now() + window;
-    while Instant::now() < end {
-        let next = (Instant::now() + round()).min(end);
-        while Instant::now() < next {
-            if stopped() {
-                return false;
-            }
-            std::thread::sleep(LOOK_FOR_STOP.min(next.saturating_duration_since(Instant::now())));
+    while !left_until(end).is_zero() {
+        let next = Instant::now() + interval;
+        round();
+        if !wait_until(next.min(end), stop) {
+            return false;
         }
     }
-    !stopped()
+    true
+}
+
+fn left_until(end: Instant) -> Duration {
+    end.saturating_duration_since(Instant::now())
+}
+
+/// Wait until `end`. Returns false once the run is stopped.
+fn wait_until(end: Instant, stop: Option<&CancellationToken>) -> bool {
+    loop {
+        if stop.is_some_and(CancellationToken::is_cancelled) {
+            return false;
+        }
+        let left = left_until(end);
+        if left.is_zero() {
+            return true;
+        }
+        std::thread::sleep(LOOK_FOR_STOP.min(left));
+    }
 }
 
 /// The result of `samples`, and each reason why the target does not look
@@ -319,4 +335,158 @@ fn percentile(sorted: &[f64], percent: f64) -> f64 {
     let below = place.floor() as usize;
     let above = (below + 1).min(last);
     sorted[below] + place.fract() * (sorted[above] - sorted[below])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{ActivityType, SpanId, TraceId};
+
+    fn block(method: BaselineMethod, sigma: Option<f64>) -> BaselineConfig {
+        BaselineConfig {
+            duration_s: 60.0,
+            warmup_s: None,
+            interval_s: 1.0,
+            method,
+            sigma,
+            confidence: None,
+        }
+    }
+
+    fn look(output: &str, status: ActivityStatus) -> ActivityResult {
+        ActivityResult {
+            name: "depth".into(),
+            activity_type: ActivityType::Probe,
+            status,
+            started_at_ns: 1,
+            duration_ms: 42,
+            output: Some(output.into()),
+            error: None,
+            trace_id: TraceId::default(),
+            span_id: SpanId::default(),
+        }
+    }
+
+    fn near(found: f64, want: f64) -> bool {
+        (found - want).abs() < 1e-9
+    }
+
+    #[test]
+    fn each_method_derives_its_own_bounds() {
+        let values = [10.0, 20.0, 30.0, 40.0, 50.0];
+        let of = |method, sigma| bounds(&values, &block(method, sigma));
+        let is = |found: Option<(f64, f64)>, low: f64, high: f64| {
+            found.is_some_and(|(a, b)| near(a, low) && near(b, high))
+        };
+
+        let reach = 250.0_f64.sqrt();
+        let two = of(BaselineMethod::MeanStddev, None);
+        assert!(is(two, 30.0 - 2.0 * reach, 30.0 + 2.0 * reach), "{two:?}");
+        let three = of(BaselineMethod::MeanStddev, Some(3.0));
+        assert!(is(three, 30.0 - 3.0 * reach, 30.0 + 3.0 * reach));
+        // The 95th percentile is 48, and a fifth more is 57.6.
+        let percentile = of(BaselineMethod::Percentile, None);
+        assert!(is(percentile, 0.0, 57.6), "{percentile:?}");
+        // The quartiles are 20 and 40.
+        let iqr = of(BaselineMethod::Iqr, None);
+        assert!(is(iqr, -10.0, 70.0), "{iqr:?}");
+        assert_eq!(of(BaselineMethod::Static, None), None);
+        assert_eq!(of(BaselineMethod::Learned, None), None);
+        assert_eq!(bounds(&[], &block(BaselineMethod::Iqr, None)), None);
+    }
+
+    #[test]
+    fn the_numbers_of_a_probe_come_from_its_looks() {
+        let looks = [
+            look("10", ActivityStatus::Succeeded),
+            look("20", ActivityStatus::Failed),
+            look("40", ActivityStatus::Succeeded),
+            look("30", ActivityStatus::Succeeded),
+        ];
+        let found = statistics(
+            "depth",
+            &looks,
+            &[10.0, 20.0, 30.0, 40.0],
+            &block(BaselineMethod::Static, None),
+        );
+
+        assert!(near(found.error_rate, 0.25), "{found:?}");
+        assert_eq!(found.samples, 4);
+        assert!(near(found.mean, 25.0) && near(found.p50, 25.0));
+        assert!(near(found.stddev, (500.0_f64 / 3.0).sqrt()));
+        assert!(near(found.p95, 38.5) && near(found.p99, 39.7));
+        assert!(near(found.min, 10.0) && near(found.max, 40.0));
+    }
+
+    #[test]
+    fn a_sample_is_the_number_a_probe_reads_else_the_time_it_took() {
+        let read = look("7.5", ActivityStatus::Succeeded);
+        assert_eq!(value(&read, true), Some(7.5));
+        assert_eq!(value(&read, false), Some(42.0));
+        assert_eq!(value(&look("inf", ActivityStatus::Succeeded), true), None);
+    }
+
+    #[test]
+    fn a_target_is_odd_when_it_jumps_about_and_when_little_is_known() {
+        let why = |values: &[f64], reads| why_odd(values, reads).map(|(why, _)| why);
+
+        assert_eq!(
+            why(&[1.0; 4], true).as_deref(),
+            Some("insufficient data: 4 samples, fewer than 5")
+        );
+        assert_eq!(why(&[1.0; 5], true), None);
+        assert_eq!(why(&[0.0; 5], true), None);
+        // The mean is 2 and the spread is 1: at the limit, and past it.
+        assert_eq!(why(&[1.0, 1.0, 2.0, 3.0, 3.0], true), None);
+        let past = why(&[1.0, 1.0, 1.0, 3.0, 4.0], true);
+        assert_eq!(
+            past.as_deref(),
+            Some("high variance: coefficient of variation 0.71 exceeds 0.50")
+        );
+        // The sign of what a probe reads does not matter.
+        assert!(why(&[-4.0, -3.0, -1.0, -1.0, -1.0], true).is_some());
+        assert_eq!(why(&[-3.0, -3.0, -2.0, -1.0, -1.0], true), None);
+    }
+
+    #[test]
+    fn one_far_value_among_many_is_a_range_and_a_few_milliseconds_are_none() {
+        let with = |far: f64, reads| {
+            let mut values = vec![10.0; 999];
+            values.push(far);
+            why_odd(&values, reads).map(|(why, _)| why)
+        };
+        assert_eq!(with(110.0, true), None, "ten medians are the limit");
+        assert_eq!(
+            with(111.0, true).as_deref(),
+            Some("extreme range: 101.00 exceeds 10 x median 10.00")
+        );
+        // Times within ten milliseconds of each other say nothing.
+        let times = |last: f64| why_odd(&[1.0, 1.0, 1.0, 1.0, last], false).is_some();
+        assert!(!times(11.0));
+        assert!(times(12.0));
+        // A mean and a median of 0 have no share.
+        assert!(why_odd(&[-5.0, -5.0, 0.0, 5.0, 5.0], true).is_none());
+        assert!(near(stddev(&[5.0]), 0.0) && near(stddev(&[4.0, 6.0]), 2.0_f64.sqrt()));
+    }
+
+    #[test]
+    fn a_run_watches_an_hour_at_most_with_the_warmup() {
+        let fits = |warmup_s, duration_s, interval_s| {
+            let block = BaselineConfig {
+                warmup_s,
+                duration_s,
+                interval_s,
+                ..block(BaselineMethod::Iqr, None)
+            };
+            Times::of(&block).is_some()
+        };
+        assert!(fits(None, 3600.0, 3600.0));
+        assert!(fits(Some(0.0), 1.0, 1.0));
+        assert!(fits(Some(600.0), 3000.0, 1.0));
+        assert!(!fits(Some(601.0), 3000.0, 1.0));
+        assert!(!fits(None, 3600.0, 3601.0));
+        assert!(!fits(Some(-1.0), 10.0, 1.0));
+        assert!(!fits(None, 0.0, 1.0));
+        assert!(!fits(None, 1.0, 0.0));
+    }
 }

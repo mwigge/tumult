@@ -99,6 +99,8 @@ fn a_run_with_a_baseline_block_measures_what_is_normal_before_its_fault() {
     let probe = &measured.probes[0];
     assert_eq!(probe.name, "depth");
     assert_eq!(probe.samples, measured.samples);
+    assert!((5..=31).contains(&probe.samples), "every 0.01 s for 0.3 s");
+    assert_eq!(measured.sigma, Some(2.0));
     assert!((probe.min - 10.0).abs() < 1e-9 && (probe.max - 12.0).abs() < 1e-9);
     assert!(probe.error_rate.abs() < 1e-9);
     let (lower, upper) = (probe.derived_lower.unwrap(), probe.derived_upper.unwrap());
@@ -120,6 +122,7 @@ fn a_baseline_that_jumps_about_is_marked_with_the_reason_and_the_run_goes_on() {
 
     let measured = journal.baseline_result.expect("the run took a baseline");
     assert!(measured.anomaly_detected);
+    assert_eq!(measured.sigma, None, "iqr has no sigma");
     let why = &measured.anomalies;
     assert_eq!(why.len(), 1, "{why:?}");
     assert!(
@@ -217,6 +220,73 @@ fn a_stop_ends_the_baseline_and_no_fault_runs() {
     assert!(journal.method_results.is_empty());
 }
 
+/// An executor whose fault lasts until the run is ended: by its guard, which
+/// reads `down`, or by a stop that the fault asks for itself.
+struct EndsInTheFault {
+    asks_for_a_stop: Option<CancellationToken>,
+}
+
+impl ActivityExecutor for EndsInTheFault {
+    fn execute(&self, activity: &Activity) -> ActivityOutcome {
+        let guarded = activity.name == "guard-probe";
+        ActivityOutcome {
+            success: true,
+            output: Some(if guarded { "down" } else { "10" }.into()),
+            error: None,
+            duration_ms: 1,
+        }
+    }
+
+    fn execute_until(&self, activity: &Activity, stop: &CancellationToken) -> ActivityOutcome {
+        if let Some(token) = &self.asks_for_a_stop {
+            token.cancel();
+        }
+        let begun = Instant::now();
+        while !stop.is_cancelled() {
+            assert!(
+                begun.elapsed() < Duration::from_secs(30),
+                "nothing ended it"
+            );
+            // sleep: gives the guard its turn
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.execute(activity)
+    }
+}
+
+#[test]
+fn a_run_that_ends_in_its_fault_keeps_its_baseline() {
+    let mut exp = experiment(baseline(BaselineMethod::Iqr));
+    let run = |exp: &Experiment, token: Option<CancellationToken>| {
+        let executor: Arc<dyn ActivityExecutor> = Arc::new(EndsInTheFault {
+            asks_for_a_stop: token.clone(),
+        });
+        let config = RunConfig {
+            cancellation_token: token,
+            ..RunConfig::without_policy_file()
+        };
+        run_experiment(exp, &executor, &Arc::new(ControlRegistry::new()), &config).unwrap()
+    };
+
+    let stopped = run(&exp, Some(CancellationToken::new()));
+    assert_eq!(stopped.status, ExperimentStatus::Interrupted);
+    assert!(stopped.baseline_result.is_some());
+
+    let mut probe = test_probe("guard-probe");
+    probe.tolerance = Some(Tolerance::Regex {
+        pattern: "^up$".into(),
+    });
+    exp.guards = vec![Guard {
+        name: "safety".into(),
+        probe,
+        min_breaches: 1,
+        back_within_s: None,
+    }];
+    let halted = run(&exp, None);
+    assert_eq!(halted.status, ExperimentStatus::Halted);
+    assert!(halted.baseline_result.is_some());
+}
+
 #[test]
 fn times_that_no_run_can_watch_take_no_baseline_and_the_run_goes_on() {
     for (duration_s, interval_s, warmup_s) in [
@@ -234,7 +304,19 @@ fn times_that_no_run_can_watch_take_no_baseline_and_the_run_goes_on() {
             ..baseline(BaselineMethod::MeanStddev)
         });
 
-        let journal = run_of(&exp, &Reads::new(&["10"]));
+        // A run that did watch such a time is stopped, and is no completed one.
+        let token = CancellationToken::new();
+        let stop = token.clone();
+        std::thread::spawn(move || {
+            // sleep: far longer than a run that takes no baseline
+            std::thread::sleep(Duration::from_secs(10));
+            stop.cancel();
+        });
+        let config = RunConfig {
+            cancellation_token: Some(token),
+            ..RunConfig::without_policy_file()
+        };
+        let journal = run_with(&exp, &Reads::new(&["10"]), &config);
 
         assert_eq!(journal.baseline_result, None, "{duration_s} {interval_s}");
         assert_eq!(journal.status, ExperimentStatus::Completed);
