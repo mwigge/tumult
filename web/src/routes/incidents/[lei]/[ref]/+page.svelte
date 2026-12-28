@@ -25,6 +25,7 @@
     } from '#lib/incidents.js';
     import type { IncidentDetail, IncidentLink, IncidentLinkKind, MeResponse } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
+    import IncidentCauses from '#lib/components/IncidentCauses.svelte';
     import IncidentLinks from '#lib/components/IncidentLinks.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
@@ -178,6 +179,7 @@
                 {/if}
             </Panel>
         </div>
+        <IncidentCauses {lei} {reference} links={incident.links} canChange={canLink} />
         <Panel title="Reports" tag="section" scroll data-testid="incident-reports">
             <table class="data">
                 <thead>

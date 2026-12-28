@@ -12,6 +12,7 @@ import type {
     IncidentList,
     IncidentVersion,
 } from '../src/lib/types';
+import { NO_CAUSES } from './odd-data';
 
 export const LEI = '529900T8BM49AURSDO55';
 export const REFERENCE = 'DEMO-INC-1';
@@ -173,6 +174,7 @@ export async function serveIncidents(
         else if (url.pathname === '/api/incidents') body = answers.list ?? list(view);
         else if (method === 'POST') body = answers.added ?? { added: true, warnings: [] };
         else if (method === 'DELETE') body = { removed: true };
+        else if (url.pathname.endsWith('/causes')) body = NO_CAUSES;
         else if (url.pathname.startsWith('/api/incidents/')) body = answers.detail ?? detail(view);
         await route.fulfill({ status: 200, json: body });
     });
