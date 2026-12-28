@@ -3,11 +3,14 @@
 
 use std::collections::HashSet;
 
+use chrono::{DateTime, Utc};
 use url::Url;
 
 use crate::outside::{OutsidePage, OutsideText};
 use crate::problem::Problem;
-use crate::source::{Access, Answer, Checked, Facts, Feed, PostMortem, SeenIncident, Window};
+use crate::source::{
+    Access, Answer, Checked, EveryIncident, Facts, Feed, PostMortem, SeenIncident, Window,
+};
 
 /// How many incidents one page of a list has.
 pub(crate) const PAGE: usize = 100;
@@ -47,6 +50,9 @@ pub(crate) enum Part {
 pub(crate) trait IncidentTool: Sync {
     /// The incidents of `window`, each once, and whether these are all.
     async fn list(&self, window: Window) -> Result<(Vec<Listed>, bool), Problem>;
+
+    /// Which incidents a whole list from `since` on has, each of them.
+    fn every(&self, since: DateTime<Utc>) -> EveryIncident;
 
     /// The post-mortem with the id `id`, without `people`. `None` when it is
     /// empty.
@@ -108,6 +114,7 @@ pub(crate) async fn read_incidents(
     Ok(Answer {
         facts: Facts::Incidents {
             seen: listed.into_iter().map(|one| one.incident).collect(),
+            every: complete.then(|| tool.every(window.from)),
             asked,
             note,
         },

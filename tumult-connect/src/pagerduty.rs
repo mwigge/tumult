@@ -25,7 +25,8 @@ use crate::people::without_people;
 use crate::problem::Problem;
 use crate::signoz::form_of;
 use crate::source::{
-    Answer, Checked, Feed, IncidentState, PostMortem, RunMark, SeenIncident, Source, Window,
+    Answer, Checked, EveryIncident, Feed, IncidentState, PostMortem, RunMark, SeenIncident, Source,
+    Window,
 };
 
 const INCIDENTS: &str = "/incidents";
@@ -250,6 +251,10 @@ impl IncidentTool for PagerDuty {
             .map(|one| one.seen(self.pages.as_ref()))
             .collect();
         Ok((listed?, all_open && all_over))
+    }
+
+    fn every(&self, since: DateTime<Utc>) -> EveryIncident {
+        EveryIncident::OpenOrOverSince(since)
     }
 
     /// The review of the incident `id`, with a heading for each section that

@@ -23,8 +23,9 @@ use tumult_api::{
     AlertLabels, ConnectorsFile, FoundAlert, KnownConnector, MAX_ALERTS, RUNNER_SERVICES,
 };
 use tumult_connect::{
-    Answer, Connector, Facts, Feed, HourOfSeries, IncidentState, Kind, Numbers, OpenAlert,
-    OutsideText, PostMortem, Problem, RunMark, SeenCall, SeenIncident, SeenService, Source, Window,
+    Answer, Connector, EveryIncident, Facts, Feed, HourOfSeries, IncidentState, Kind, Numbers,
+    OpenAlert, OutsideText, PostMortem, Problem, RunMark, SeenCall, SeenIncident, SeenService,
+    Source, Window,
 };
 use tumult_ingest::{daemon_metrics, Batch, IngestWriter};
 use tumult_lake::{
@@ -47,7 +48,7 @@ const DAY_NS: i64 = 24 * HOUR_NS;
 const LONGEST_WINDOW_NS: i64 = DAY_NS;
 
 /// How far back the incidents are read, each time: a post-mortem comes days
-/// after its incident.
+/// after its incident. Once a day it is further.
 const INCIDENTS_BACK_NS: i64 = 30 * DAY_NS;
 
 /// The most post-mortems that one read asks for.
@@ -262,13 +263,16 @@ impl ConnectorJob {
     ) -> Result<ConnectorFeed> {
         let every = nanos(tool.connector.every);
         let next = next_read(feed, now, every);
-        let Some((from, to)) = window_of(feed, before.read_to_ns, now) else {
+        let Some((mut from, to)) = window_of(feed, before.read_to_ns, now) else {
             // The hour is not complete yet.
             return Ok(ConnectorFeed {
                 next_try_ns: next,
                 ..before.clone()
             });
         };
+        if feed == Feed::Incidents && is_first_of_the_day(before.read_to_ns, now) {
+            from = from.min(self.oldest_text(&tool.connector).await?.unwrap_or(from));
+        }
         let names = self.names_for(feed, &tool.connector, now).await?;
         let answer = if feed == Feed::Metrics && names.is_empty() {
             Ok(Answer {
@@ -316,6 +320,14 @@ impl ConnectorJob {
         };
         store(ingest, &after, read).await?;
         Ok(after)
+    }
+
+    /// How far back the lake keeps the text of an incident of `connector`.
+    async fn oldest_text(&self, connector: &Connector) -> Result<Option<i64>> {
+        let name = connector.name.clone();
+        self.ask_the_lake(move |reader| reader.oldest_incident_text(&name))
+            .await
+            .context("read how far back the text of incidents goes")
     }
 
     /// What the read of `feed` is about: the services whose series to read,
@@ -389,7 +401,9 @@ impl ConnectorJob {
                 let hours = hours.into_iter().map(hour_for_the_lake);
                 (OutsideFacts::Hours(hours.collect()), 0)
             }
-            Facts::Incidents { seen, asked, .. } => {
+            Facts::Incidents {
+                seen, every, asked, ..
+            } => {
                 let Some(source) = incident_source_of(connector.kind) else {
                     return (no_facts_of(Feed::Incidents), seen.len());
                 };
@@ -402,6 +416,8 @@ impl ConnectorJob {
                 let facts = OutsideFacts::Incidents {
                     source,
                     seen,
+                    // One that is left out is not gone.
+                    every: every.filter(|_| left_out == 0).map(every_for_the_lake),
                     asked,
                 };
                 (facts, left_out)
@@ -530,6 +546,13 @@ fn window_of(feed: Feed, read_to: Option<i64>, now: i64) -> Option<(i64, i64)> {
     (from < to).then_some((from, to))
 }
 
+/// Whether a feed that was read to `read_to` is read for the first time on
+/// the UTC day of `now`. The incidents are then read as far back as the lake
+/// has a text of one: an old one can have become private.
+fn is_first_of_the_day(read_to: Option<i64>, now: i64) -> bool {
+    read_to.is_none_or(|at| at.div_euclid(DAY_NS) != now.div_euclid(DAY_NS))
+}
+
 fn start_of_hour(at: i64) -> i64 {
     at - at.rem_euclid(HOUR_NS)
 }
@@ -654,6 +677,14 @@ fn sane_time(at: DateTime<Utc>, now: i64) -> Option<i64> {
     (EARLIEST_SIGHT_NS..=now + nanos(CLOCK_SKEW))
         .contains(&at)
         .then_some(at)
+}
+
+fn every_for_the_lake(every: EveryIncident) -> tumult_lake::EveryIncident {
+    let ns = |at: DateTime<Utc>| at.timestamp_nanos_opt().unwrap_or(i64::MAX);
+    match every {
+        EveryIncident::ChangedSince(at) => tumult_lake::EveryIncident::ChangedSince(ns(at)),
+        EveryIncident::OpenOrOverSince(at) => tumult_lake::EveryIncident::OpenOrOverSince(ns(at)),
+    }
 }
 
 /// `seen` as the lake keeps it, or `None` when its start is no time that can

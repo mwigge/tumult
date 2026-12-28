@@ -14,6 +14,10 @@
 //! table functions of `TABLE_FUNCTIONS`: `query`, `query_table` and the
 //! table macros over them pick their table while the query binds, so the
 //! plan of the check may differ from the plan of the run.
+//!
+//! One part of the evidence is not for everybody: the text of the reports of
+//! incidents to an authority. [`refuse_text_of_reports`] refuses it to a
+//! caller below an Operator.
 
 use duckdb::Connection;
 use serde_json::Value;
@@ -95,12 +99,13 @@ pub const EVIDENCE_TABLES: &[&str] = &[
 /// user sees, where events go and with which key (`webhooks`, its cursors
 /// and its dead letters), the credential fingerprints and the cleanup
 /// bindings of runs, the alerts of other tools and what the connectors read
-/// there, whose text comes from outside, and the state the lake keeps for
-/// itself.
+/// there, whose text comes from outside, the titles and the post-mortems of
+/// the incidents of other tools, and the state the lake keeps for itself.
 pub const PRIVATE_TABLES: &[&str] = &[
     "alert_events",
     "connector_feeds",
     "connector_runs",
+    "incident_texts",
     "outside_calls",
     "outside_series_hourly",
     "outside_services",
@@ -117,6 +122,12 @@ pub const PRIVATE_TABLES: &[&str] = &[
     "webhook_dead_letters",
     "webhooks",
 ];
+
+/// The table of evidence with the reports to an authority, and its columns
+/// that hold their text. The pages give the text to an Operator and up, so
+/// SQL of a Viewer may not use them ([`refuse_text_of_reports`]).
+const REPORTS: &str = "incident_versions";
+const TEXT_OF_REPORTS: &[&str] = &["fields_json", "records_json"];
 
 /// The sources of a plan that read no table: the one row of a `SELECT`
 /// with no `FROM`, the rows of a CTE of the query itself, and the rows a
@@ -181,6 +192,115 @@ pub fn refuse_private_reads(
         ))),
         None => Ok(()),
     }
+}
+
+/// Refuse `sql` when it uses a column with the text of the reports to an
+/// authority, by itself or through a view. Call it for a caller below an
+/// Operator, after [`refuse_private_reads`] let the query through.
+///
+/// The plan of a scan says which columns it reads only when the optimizer
+/// left out the others, and that setting holds for a whole database. So the
+/// query is planned on an empty copy of the lake, and no other query of this
+/// process is touched.
+///
+/// # Errors
+///
+/// As [`refuse_private_reads`].
+pub fn refuse_text_of_reports(
+    conn: &Connection,
+    sql: &str,
+    params: &[String],
+) -> Result<(), AnalyticsError> {
+    let planner = conn.try_clone()?;
+    let bound = bound_plan(&planner, sql, params)?;
+    let reads = scans_of(&bound, REPORTS).len();
+    if reads == 0 {
+        return Ok(());
+    }
+    if picks_columns(&one_select(&planner, sql)?) {
+        return Err(AnalyticsError::Refused(format!(
+            "the query uses COLUMNS or a pattern after *, which picks the columns while the query \
+             binds. Name the columns that you need from {REPORTS}"
+        )));
+    }
+    let copy = empty_copy(&planner)?;
+    let plan = physical_plan(&copy, sql, params)?;
+    let scans = scans_of(&plan, REPORTS);
+    let columns = scans.iter().flat_map(|scan| columns_of(scan));
+    let reads_text = columns.into_iter().any(|c| TEXT_OF_REPORTS.contains(&c));
+    // A scan that this plan does not show could read anything.
+    if !reads_text && scans.len() >= reads {
+        return Ok(());
+    }
+    Err(AnalyticsError::Refused(format!(
+        "the query reads the text of the reports to an authority ({} of {REPORTS}). Only an \
+         Operator may read it, and the roles above. Name the other columns that you need from \
+         {REPORTS}, and not from the view incident_latest",
+        TEXT_OF_REPORTS.join(" and ")
+    )))
+}
+
+/// Whether `node` of a parse tree, or a node below it, picks columns by a
+/// value, as `COLUMNS(...)` and `* LIKE 'a%'` do. `DuckDB` finds that value
+/// while it binds, and it can differ between the check and the run. Only a
+/// plain `*` that stands alone in a list picks nothing: it is every column,
+/// but those that it names.
+fn picks_columns(node: &Value) -> bool {
+    match node {
+        Value::Array(items) => items.iter().any(picks_columns),
+        Value::Object(fields) => {
+            node["class"] == "STAR"
+                || fields.iter().any(|(name, value)| match value {
+                    Value::Array(listed) if name == "select_list" => {
+                        listed.iter().any(picks_columns_in_a_list)
+                    }
+                    _ => picks_columns(value),
+                })
+        }
+        _ => false,
+    }
+}
+
+/// [`picks_columns`] for `node`, which stands in the list of a `SELECT`.
+fn picks_columns_in_a_list(node: &Value) -> bool {
+    let is_plain = node["class"] == "STAR" && node["columns"] != true && node["expr"].is_null();
+    match node.as_object() {
+        Some(fields) if is_plain => fields.values().any(picks_columns),
+        _ => picks_columns(node),
+    }
+}
+
+/// A database in memory with the tables and the views of the one of `conn`,
+/// and with no row. A view that can not be made there is left out, and then
+/// no query of it can be planned.
+fn empty_copy(conn: &Connection) -> Result<Connection, AnalyticsError> {
+    let mut statement = conn.prepare(sql::SCHEMA)?;
+    let made = statement.query_map([], |row| row.get(0))?;
+    let mut to_make: Vec<String> = made.collect::<Result<_, _>>()?;
+    let copy = Connection::open_in_memory()?;
+    // A view can read one that comes after it, so there are more rounds.
+    loop {
+        let before = to_make.len();
+        to_make.retain(|statement| copy.execute_batch(statement).is_err());
+        if to_make.is_empty() || to_make.len() == before {
+            return Ok(copy);
+        }
+    }
+}
+
+/// The physical plan of `sql` on `copy`, a database that nothing else uses.
+/// The one step of the optimizer that runs leaves out the columns that the
+/// query does not use.
+fn physical_plan(
+    copy: &Connection,
+    sql: &str,
+    params: &[String],
+) -> Result<Vec<Value>, AnalyticsError> {
+    let others: String = copy.query_row(sql::OTHER_OPTIMIZERS, [], |row| row.get(0))?;
+    copy.execute_batch(&sql::turn_off(&others))?;
+    copy.execute_batch(crate::sql::analytics::DENY_EXTERNAL_ACCESS)?;
+    copy.execute_batch(sql::EXPLAIN_PHYSICAL_PLAN)?;
+    explained(copy, sql, params)
 }
 
 /// The parse tree of `sql`, made by `DuckDB` on `planner`, when it is one
@@ -253,6 +373,15 @@ fn bound_plan(
 ) -> Result<Vec<Value>, AnalyticsError> {
     planner.execute_batch(sql::EXPLAIN_LOGICAL_PLAN)?;
     planner.execute_batch(sql::NO_OPTIMIZER)?;
+    explained(planner, sql, params)
+}
+
+/// The plan of `sql` that `planner` is set to show.
+fn explained(
+    planner: &Connection,
+    sql: &str,
+    params: &[String],
+) -> Result<Vec<Value>, AnalyticsError> {
     let mut stmt = planner.prepare(&sql::explain(sql))?;
     let mut rows = stmt.query(duckdb::params_from_iter(params))?;
     let Some(row) = rows.next()? else {
@@ -285,6 +414,31 @@ fn private_read(node: &Value) -> Option<String> {
         None => {}
     }
     children.iter().find_map(private_read)
+}
+
+/// The name of the table that `node` of a plan scans.
+fn table_of(node: &Value) -> Option<&str> {
+    let table = node["extra_info"].get("Table")?.as_str()?;
+    table.rsplit('.').next()
+}
+
+/// Each scan of `table` in the nodes `plan` and below them.
+fn scans_of<'p>(plan: &'p [Value], table: &str) -> Vec<&'p Value> {
+    let below = |node: &'p Value| {
+        let children = node["children"].as_array().map_or(&[][..], Vec::as_slice);
+        let own = (table_of(node) == Some(table)).then_some(node);
+        own.into_iter().chain(scans_of(children, table))
+    };
+    plan.iter().flat_map(below).collect()
+}
+
+/// The columns that `scan` of a physical plan reads.
+fn columns_of(scan: &Value) -> Vec<&str> {
+    match &scan["extra_info"]["Projections"] {
+        Value::Array(names) => names.iter().filter_map(Value::as_str).collect(),
+        Value::String(name) => vec![name],
+        _ => Vec::new(),
+    }
 }
 
 #[cfg(test)]
@@ -470,6 +624,111 @@ mod tests {
                 "{reason}"
             );
         }
+    }
+
+    /// Why SQL of a Viewer is refused, or `None` when it may run.
+    fn refused_to_a_viewer(store: &AnalyticsStore, sql: &str) -> Option<String> {
+        store.refuse_private_reads(sql).unwrap();
+        match store.refuse_text_of_reports(sql) {
+            Ok(()) => None,
+            Err(AnalyticsError::Refused(reason)) => Some(reason),
+            Err(other) => panic!("{sql}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_viewer_may_use_no_column_with_the_text_of_a_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = lake(&dir);
+
+        for sql in [
+            "SELECT fields_json FROM incident_versions",
+            "SELECT * FROM incident_versions",
+            "SELECT * EXCLUDE (records_json) FROM incident_versions",
+            "SELECT g FROM incident_versions AS t (a, b, c, d, e, f, g)",
+            "SELECT v FROM incident_versions AS v",
+            "SELECT count(records_json) FROM incident_versions",
+            "SELECT lei FROM incident_versions WHERE fields_json LIKE '%a%'",
+            "SELECT lei FROM incident_versions WHERE fields_json = 'a' AND false",
+            "SELECT lei FROM incident_versions ORDER BY fields_json",
+            "SELECT DISTINCT ON (fields_json) lei FROM incident_versions",
+            "SELECT row_number() OVER (ORDER BY fields_json) FROM incident_versions",
+            "SELECT i.lei FROM incident_links AS i SEMI JOIN incident_versions AS v \
+             ON i.lei = v.fields_json",
+            "SELECT (SELECT max(v.fields_json) FROM incident_versions AS v WHERE v.lei = i.lei) \
+             FROM incident_links AS i",
+            "WITH RECURSIVE r AS (SELECT lei FROM incident_versions UNION ALL SELECT r.lei \
+             FROM r JOIN incident_versions AS i ON i.records_json = r.lei) SELECT * FROM r",
+            "SELECT stats(fields_json) FROM incident_versions",
+            "SELECT lei FROM incident_versions UNION ALL SELECT fields_json FROM incident_versions",
+            "SELECT fields_json FROM incident_latest",
+        ] {
+            let reason = refused_to_a_viewer(&store, sql);
+            let reason = reason.unwrap_or_else(|| panic!("{sql} was not refused"));
+            assert!(reason.contains("Only an Operator may read it"), "{reason}");
+        }
+    }
+
+    #[test]
+    fn a_viewer_may_use_the_other_columns_and_tables() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = lake(&dir);
+
+        for sql in [
+            "SELECT 1",
+            "SELECT * FROM experiments",
+            "SELECT COLUMNS('.*_id') FROM experiments",
+            "SELECT count(*) FROM incident_versions",
+            "SELECT lei, incident_ref, stage, tool_json FROM incident_versions WHERE stage = 'final'",
+            "SELECT * EXCLUDE (records_json, fields_json) FROM incident_versions",
+            "SELECT lei FROM (SELECT * FROM incident_versions)",
+            "SELECT v.* EXCLUDE (records_json, fields_json) FROM incident_versions AS v",
+            "SELECT v.stage, l.target FROM incident_versions AS v JOIN incident_links AS l \
+             ON v.lei = l.lei AND v.incident_ref = l.incident_ref",
+        ] {
+            assert_eq!(refused_to_a_viewer(&store, sql), None, "{sql}");
+        }
+    }
+
+    /// `DuckDB` finds which columns these are while it binds, so the check and
+    /// the run could find others.
+    #[test]
+    fn a_viewer_may_not_pick_columns_of_the_reports_by_a_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = lake(&dir);
+
+        for sql in [
+            "SELECT COLUMNS('lei') FROM incident_versions",
+            "SELECT max(COLUMNS(lambda c: c = IF(current_setting('disabled_optimizers') = '', \
+             'fields_json', 'lei'))) FROM incident_versions",
+            "SELECT * LIKE 'lei%' FROM incident_versions",
+            "SELECT * NOT GLOB 'fields*' FROM incident_versions",
+            "SELECT 1 FROM (SELECT COLUMNS('lei') FROM incident_versions)",
+        ] {
+            let reason = refused_to_a_viewer(&store, sql);
+            let reason = reason.unwrap_or_else(|| panic!("{sql} was not refused"));
+            assert!(
+                reason.contains("Name the columns that you need"),
+                "{reason}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_check_for_a_viewer_leaves_the_optimizer_of_the_lake_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = lake(&dir);
+
+        store
+            .refuse_text_of_reports("SELECT lei FROM incident_versions")
+            .unwrap();
+
+        let settings = names(
+            store.__connection(),
+            "SELECT current_setting('disabled_optimizers') || ' ' \
+             || CAST(current_setting('enable_optimizer') AS VARCHAR)",
+        );
+        assert_eq!(settings, [" true"]);
     }
 
     #[test]

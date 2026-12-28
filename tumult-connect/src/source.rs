@@ -214,6 +214,17 @@ pub struct HourOfSeries {
     pub points: u32,
 }
 
+/// Which incidents an answer has, each of them: one of these that Tumult
+/// knows and that is not in the answer is no longer shown to its key. It
+/// became private, or somebody deleted it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EveryIncident {
+    /// Each one that the tool changed at this time or later.
+    ChangedSince(DateTime<Utc>),
+    /// Each open one, and each one that was over at this time or later.
+    OpenOrOverSince(DateTime<Utc>),
+}
+
 /// The facts of one feed.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Facts {
@@ -231,6 +242,9 @@ pub enum Facts {
     Incidents {
         /// Each incident once.
         seen: Vec<SeenIncident>,
+        /// Which incidents are in `seen` for sure. `None` when it is only a
+        /// part, which says nothing of the others.
+        every: Option<EveryIncident>,
         /// The references of those whose post-mortem was asked for.
         asked: Vec<String>,
         /// What a person should know, such as that the key may read no

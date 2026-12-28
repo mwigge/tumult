@@ -127,6 +127,9 @@ const EXCLUDED: &[&str] = &[
     "webhooks",
     "run_recovery_plans",
     "run_execution_pins",
+    // The text of the incidents of other tools: it goes from the lake when an
+    // incident becomes private, and a snapshot would keep it.
+    "incident_texts",
     // How far the read of old spans into `service_version_sightings` has come.
     "sightings_backfill",
     "schema_meta",

@@ -291,6 +291,11 @@ column incident_links 4 target VARCHAR NOT NULL
 column incident_links 5 added_by VARCHAR NOT NULL
 column incident_links 6 added_at_ns BIGINT NOT NULL
 column incident_links 7 import_id VARCHAR NULL
+table incident_texts
+column incident_texts 1 lei VARCHAR NOT NULL
+column incident_texts 2 incident_ref VARCHAR NOT NULL
+column incident_texts 3 title VARCHAR NOT NULL
+column incident_texts 4 post_mortem VARCHAR NULL
 table incident_versions
 column incident_versions 1 lei VARCHAR NOT NULL
 column incident_versions 2 incident_ref VARCHAR NOT NULL

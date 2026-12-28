@@ -7,8 +7,19 @@
 -- tool_json what the tool says of the incident beside its text: its status,
 -- its severity, its times, its services and its page. text_asked_ns is when
 -- Tumult last asked for its post-mortem, NULL before the first time. All
--- three are NULL for a report to an authority. The statements are IF NOT
--- EXISTS, like the DDL of step 26.
+-- three are NULL for a report to an authority.
+--
+-- The title and the post-mortem are in incident_texts, one row for each
+-- incident that has a text, because not everybody may read them: no SQL of
+-- a caller reads that table. No key and no index, like the other tables of
+-- the incidents. The statements are IF NOT EXISTS, like the DDL of step 26.
 ALTER TABLE incident_versions ADD COLUMN IF NOT EXISTS environment VARCHAR;
 ALTER TABLE incident_versions ADD COLUMN IF NOT EXISTS tool_json VARCHAR;
 ALTER TABLE incident_versions ADD COLUMN IF NOT EXISTS text_asked_ns BIGINT;
+
+CREATE TABLE IF NOT EXISTS incident_texts (
+    lei VARCHAR NOT NULL,
+    incident_ref VARCHAR NOT NULL,
+    title VARCHAR NOT NULL,
+    post_mortem VARCHAR
+);

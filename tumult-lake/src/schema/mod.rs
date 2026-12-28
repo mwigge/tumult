@@ -208,8 +208,8 @@
 //! v42 keeps the incidents that a connector reads from an incident tool in
 //! `incident_versions`, step 42 of `crate::migrate`, with `environment`,
 //! `tool_json` and `text_asked_ns`, NULL for a report to an authority
-//! (`crate::tool_incidents`). The view `incident_latest` reads the reports
-//! only.
+//! (`crate::tool_incidents`). Their titles and post-mortems are in
+//! `incident_texts`. The view `incident_latest` reads the reports only.
 //!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),

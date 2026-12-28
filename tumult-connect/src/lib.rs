@@ -37,8 +37,9 @@ pub use file::{
 pub use outside::{OutsidePage, OutsideText};
 pub use problem::{Certificate, Problem};
 pub use source::{
-    open, open_with, Access, Answer, Checked, Facts, Feed, HourOfSeries, IncidentState, Numbers,
-    OpenAlert, PostMortem, RunMark, SeenCall, SeenIncident, SeenService, Source, Window,
+    open, open_with, Access, Answer, Checked, EveryIncident, Facts, Feed, HourOfSeries,
+    IncidentState, Numbers, OpenAlert, PostMortem, RunMark, SeenCall, SeenIncident, SeenService,
+    Source, Window,
 };
 
 #[cfg(all(test, unix))]

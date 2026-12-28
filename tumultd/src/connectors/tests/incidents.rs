@@ -66,7 +66,7 @@ async fn the_incidents_of_both_tools_reach_the_lake_with_their_post_mortem() {
         let first = lab.incident(open);
         assert_eq!(first.source.as_str(), kind);
         assert_eq!((&*first.connector, &*first.environment), ("lab", "staging"));
-        assert_eq!(first.title, "orders-db is down");
+        assert_eq!(first.title.as_deref(), Some("orders-db is down"));
         assert_eq!(first.status, IncidentStatus::Open);
         assert_eq!(first.first_seen_ns, NOW);
         assert_eq!(lab.incident(over).post_mortem, None);
@@ -120,7 +120,7 @@ async fn an_incident_is_there_once_also_after_a_restart_and_follows_its_tool() {
     assert_eq!(lab.rows("incident_versions").len(), 1);
     let now = lab.incident("P1");
     assert_eq!((now.status, now.first_seen_ns), (IncidentStatus::Over, NOW));
-    assert_eq!(now.title, "Shop was down");
+    assert_eq!(now.title.as_deref(), Some("Shop was down"));
     assert_eq!(now.ended_at_ns, Some(NOW - 30 * MINUTE_NS));
 }
 
@@ -279,7 +279,7 @@ async fn a_tool_with_more_incidents_than_tumult_reads_says_so() {
     assert_eq!(feed.facts, 2, "each one once");
     let note = feed.note.unwrap();
     assert!(
-        note.starts_with("PagerDuty has more incidents than"),
+        note.starts_with("PagerDuty stand-in has more incidents than"),
         "{note}"
     );
 }
@@ -299,4 +299,131 @@ async fn an_incident_tool_that_fails_keeps_what_was_known() {
     assert!(problem.contains("does not take the key") && !problem.contains(KEY));
     assert_eq!((feed.failures, feed.last_good_ns), (1, Some(NOW)));
     assert_eq!(lab.rows("incident_versions"), before);
+}
+
+impl Lab {
+    /// Every row of the lake that can hold a text of an incident.
+    fn told(&self) -> String {
+        let sql = "SELECT table_name AS name FROM information_schema.tables \
+                   WHERE starts_with(table_name, 'incident') ORDER BY 1";
+        let tables = self.reader().query_json_rows(sql).unwrap();
+        let rows = tables
+            .iter()
+            .map(|table| self.rows(table["name"].as_str().unwrap()));
+        json!(rows.collect::<Vec<_>>()).to_string()
+    }
+}
+
+/// The incident of incident.io that is over in the stand-in, as it is after
+/// `change`, alone in the list.
+fn incident_io_list(change: impl Fn(&mut Value)) -> String {
+    let mut incident = json!({"id": "01STANDIN2", "reference": "INC-40",
+        "name": "Checkout is slow", "visibility": "public",
+        "created_at": "2026-12-27T10:00:00Z", "updated_at": "2026-12-28T06:20:00Z",
+        "incident_status": {"category": "learning"},
+        "postmortem_document_ids": ["01STANDINDOC"]});
+    change(&mut incident);
+    json!({ "incidents": [incident] }).to_string()
+}
+
+#[tokio::test]
+async fn the_text_of_an_incident_that_became_private_or_went_away_is_gone_after_the_next_read() {
+    type Change = fn(&StandIn);
+    let cases: [(&str, &str, Change); 5] = [
+        ("incident_io", "INC-40", |server| {
+            let list = incident_io_list(|one| one["visibility"] = json!("private"));
+            server.teach("GET", "/v2/incidents", [Reply::json(200, &list)]);
+        }),
+        ("incident_io", "INC-40", |server| {
+            let list =
+                incident_io_list(|one| one["incident_status"] = json!({"category": "declined"}));
+            server.teach("GET", "/v2/incidents", [Reply::json(200, &list)]);
+        }),
+        // A key that may not see private incidents gets no word of one.
+        ("incident_io", "INC-40", |server| {
+            let none = r#"{"incidents":[]}"#;
+            server.teach("GET", "/v2/incidents", [Reply::json(200, none)]);
+        }),
+        ("pagerduty", "PSTAND2", |server| teach(server, &[], &[])),
+        ("pagerduty", "PSTAND1", |server| teach(server, &[], &[])),
+    ];
+    for (n, (kind, reference, change)) in cases.into_iter().enumerate() {
+        let server = match kind {
+            "pagerduty" => StandIn::pagerduty(KEY),
+            _ => StandIn::incident_io(KEY),
+        };
+        let mut lab = lab_of(kind, &server);
+        lab.turn(0).await;
+        lab.turn(5 * MINUTE_NS).await;
+        let title = match reference {
+            "PSTAND1" => "orders-db is down",
+            _ => "Checkout is slow",
+        };
+        let before = lab.told();
+        assert!(before.contains(title), "{n} {kind}: {before}");
+        assert!(before.contains("found a lock"), "{n} {kind}: {before}");
+        change(&server);
+
+        lab.turn(10 * MINUTE_NS).await;
+
+        let after = lab.told();
+        assert!(!after.contains(title), "{n} {kind}: {after}");
+        assert!(!after.contains("found a lock"), "{n} {kind}: {after}");
+        let status = lab.incident(reference).status;
+        assert_eq!(status, IncidentStatus::Withdrawn, "{n} {kind}");
+        assert_eq!(lab.feed(FEED).problem, None, "{n} {kind}");
+        assert_eq!(count(&server, REVIEW) <= 1, true);
+    }
+}
+
+#[tokio::test]
+async fn an_incident_that_is_missing_in_a_part_of_the_list_keeps_its_text() {
+    let server = StandIn::pagerduty(KEY);
+    let mut lab = lab_of("pagerduty", &server);
+    lab.turn(0).await;
+    lab.turn(5 * MINUTE_NS).await;
+    let created = "2026-12-28T05:00:00Z";
+    let page = json!({"incidents": [one("P1", "triggered", created, json!({}))], "more": true});
+    let page = Reply::json(200, &page.to_string());
+    server.teach_for("triggered", "GET", LIST, [page]);
+
+    lab.turn(10 * MINUTE_NS).await;
+
+    assert_eq!(lab.incident("PSTAND1").status, IncidentStatus::Open);
+
+    // Nor does one go because the clock of this machine makes the list odd.
+    let late = one("LATE", "triggered", "2026-12-28T09:00:00Z", json!({}));
+    teach(&server, &[late], &[]);
+    lab.turn(15 * MINUTE_NS).await;
+    assert_eq!(lab.incident("PSTAND1").status, IncidentStatus::Open);
+    let text = lab.incident("PSTAND2").post_mortem;
+    assert!(text.unwrap().contains("found a lock"));
+}
+
+#[tokio::test]
+async fn an_old_incident_is_looked_for_once_a_day_and_its_text_goes_with_it() {
+    for (kind, reference) in [("pagerduty", "PSTAND2"), ("incident_io", "INC-40")] {
+        let server = match kind {
+            "pagerduty" => StandIn::pagerduty(KEY),
+            _ => StandIn::incident_io(KEY),
+        };
+        let mut lab = lab_of(kind, &server);
+        lab.turn(0).await;
+        lab.turn(5 * MINUTE_NS).await;
+        // It ended on 2026-12-27. The stand-in still lists it after 39 days.
+        lab.turn(39 * DAY_NS).await;
+        assert!(lab.told().contains("found a lock"), "{kind}");
+        teach(&server, &[], &[]);
+        let none = Reply::json(200, r#"{"incidents":[]}"#);
+        server.teach("GET", "/v2/incidents", [none]);
+
+        // A read of the same day asks for 30 days and does not miss it.
+        lab.turn(39 * DAY_NS + 5 * MINUTE_NS).await;
+        assert!(lab.told().contains("found a lock"), "{kind}");
+        assert_eq!(lab.incident(reference).status, IncidentStatus::Over);
+        lab.turn(40 * DAY_NS).await;
+
+        assert!(!lab.told().contains("found a lock"), "{kind}");
+        assert_eq!(lab.incident(reference).status, IncidentStatus::Withdrawn);
+    }
 }

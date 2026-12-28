@@ -8,8 +8,8 @@ use tumult_test_utils::{Reply, StandIn};
 
 use super::{quick, Names, Operator, KEY};
 use crate::{
-    open_with, Access, Answer, Facts, Feed, IncidentState, OutsideText, PostMortem, Problem,
-    RunMark, SeenIncident, Source, Window,
+    open_with, Access, Answer, EveryIncident, Facts, Feed, IncidentState, OutsideText, PostMortem,
+    Problem, RunMark, SeenIncident, Source, Window,
 };
 
 const READS: &str = r#"read = ["incidents"]"#;
@@ -56,7 +56,10 @@ async fn read(kind: &str, server: &StandIn, names: &[&str]) -> Result<Answer, Pr
 
 /// The incidents of `answer`, what was asked for, and the note.
 fn taken(answer: Answer) -> (Vec<SeenIncident>, Vec<String>, Option<&'static str>) {
-    let Facts::Incidents { seen, asked, note } = answer.facts else {
+    let Facts::Incidents {
+        seen, asked, note, ..
+    } = answer.facts
+    else {
         panic!("{answer:?}");
     };
     (seen, asked, note)
@@ -434,6 +437,28 @@ async fn an_incident_that_was_over_between_two_questions_is_there_once() {
     assert_eq!(incidents[0].changed_at, at("2026-12-28T06:00:00Z"));
 }
 
+/// Which incidents `answer` has for sure.
+fn every(answer: &Answer) -> Option<EveryIncident> {
+    let Facts::Incidents { every, .. } = &answer.facts else {
+        panic!("{answer:?}");
+    };
+    *every
+}
+
+/// `PagerDuty` lists what is open and what was over, and incident.io what
+/// changed.
+#[tokio::test]
+async fn a_whole_answer_says_which_incidents_would_be_in_it() {
+    let since = window().from;
+    for (kind, has) in [
+        ("pagerduty", EveryIncident::OpenOrOverSince(since)),
+        ("incident_io", EveryIncident::ChangedSince(since)),
+    ] {
+        let answer = read(kind, &stand_in(kind), &[]).await.unwrap();
+        assert_eq!(every(&answer), Some(has), "{kind}");
+    }
+}
+
 #[tokio::test]
 async fn a_tool_with_more_incidents_than_a_thousand_gives_a_part() {
     let server = stand_in("pagerduty");
@@ -442,6 +467,7 @@ async fn a_tool_with_more_incidents_than_a_thousand_gives_a_part() {
     server.teach_for("resolved", "GET", PAGERDUTY, pages);
     let answer = read("pagerduty", &server, &[]).await.unwrap();
     assert!(answer.partial);
+    assert_eq!(every(&answer), None);
     assert_eq!(taken(answer).0.len(), 1001);
 
     let server = stand_in("incident_io");

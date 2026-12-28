@@ -25,7 +25,8 @@ use crate::people::without_people;
 use crate::problem::Problem;
 use crate::signoz::form_of;
 use crate::source::{
-    Answer, Checked, Feed, IncidentState, PostMortem, RunMark, SeenIncident, Source, Window,
+    Answer, Checked, EveryIncident, Feed, IncidentState, PostMortem, RunMark, SeenIncident, Source,
+    Window,
 };
 
 const IDENTITY: &str = "/v1/identity";
@@ -323,6 +324,10 @@ impl IncidentTool for IncidentIo {
             }
         }
         Ok((listed, false))
+    }
+
+    fn every(&self, since: DateTime<Utc>) -> EveryIncident {
+        EveryIncident::ChangedSince(since)
     }
 
     /// The document `id` as markdown. Its editors are asked for first, since

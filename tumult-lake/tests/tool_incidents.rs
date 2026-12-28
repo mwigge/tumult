@@ -6,6 +6,7 @@
 
 use serde_json::{json, Value};
 use tumult_core::compliance::incidents::{parse, LinkKind, SourceFormat};
+use tumult_lake::caller_sql::PRIVATE_TABLES;
 use tumult_lake::{
     connector_of, tool_owner, ConnectorFeed, IncidentImport, IncidentLink, IncidentOnService,
     IncidentSource, IncidentStatus, LinkChange, OutsideFacts, OutsideRead, PostMortem, SpanRow,
@@ -65,6 +66,7 @@ impl Lake {
         let facts = OutsideFacts::Incidents {
             source: IncidentSource::PagerDuty,
             seen: seen.to_vec(),
+            every: None,
             asked: asked.iter().map(ToString::to_string).collect(),
         };
         let read = OutsideRead {
@@ -98,7 +100,7 @@ impl Lake {
     }
 
     fn by_service(&self) -> Vec<IncidentOnService> {
-        self.reader().incidents_by_service(&[]).unwrap()
+        self.reader().incidents_by_service(&[], None).unwrap()
     }
 
     /// The references that lead to a test.
@@ -165,7 +167,7 @@ fn an_incident_of_a_tool_is_in_the_tables_of_the_incidents_with_its_source() {
             reference: "P1".into(),
             source: IncidentSource::PagerDuty,
             environment: "staging".into(),
-            title: "Shop is down".into(),
+            title: Some("Shop is down".into()),
             post_mortem: None,
             status: IncidentStatus::Open,
             severity: Some("P1".into()),
@@ -184,11 +186,9 @@ fn an_incident_of_a_tool_is_in_the_tables_of_the_incidents_with_its_source() {
     assert_eq!(version["stage"], "none");
     assert_eq!(version["authority_ref"], Value::Null);
     let fields: Value = serde_json::from_str(version["fields_json"].as_str().unwrap()).unwrap();
-    // The fields that say how grave it is for an authority are not there.
-    assert_eq!(
-        fields,
-        json!({"2.1": "P1", "2.2": "2026-11-18T00:00:00Z", "2.4": "Shop is down"})
-    );
+    // The text is not there, nor the fields that say how grave it is for an
+    // authority.
+    assert_eq!(fields, json!({"2.1": "P1", "2.2": "2026-11-18T00:00:00Z"}));
     let imports = lake.rows("incident_imports");
     assert_eq!(imports.len(), 1);
     assert_eq!(imports[0]["import_id"], version["import_id"]);
@@ -238,7 +238,7 @@ fn an_update_changes_the_incident_that_is_there() {
 
     assert_eq!(lake.rows("incident_versions").len(), 1);
     let now = lake.one("P1");
-    assert_eq!(now.title, "Shop lost its database");
+    assert_eq!(now.title.as_deref(), Some("Shop lost its database"));
     assert_eq!(now.status, IncidentStatus::Over);
     assert_eq!(now.ended_at_ns, Some(T0 + HOUR_NS));
     assert_eq!(now.changed_at_ns, T0 + HOUR_NS);
@@ -337,7 +337,7 @@ fn a_post_mortem_stays_until_the_tool_has_another_one() {
     assert_eq!(text(&lake).as_deref(), Some("## Cause\nA lock."));
     let row = &lake.rows("incident_versions")[0];
     let fields: Value = serde_json::from_str(row["fields_json"].as_str().unwrap()).unwrap();
-    assert_eq!(fields["4.5"], "## Cause\nA lock.");
+    assert_eq!(fields["4.5"], Value::Null);
     assert_eq!(fields["4.8"], "2026-11-18T01:00:00Z");
 
     // A read that did not ask for it says nothing of it.
@@ -347,6 +347,73 @@ fn a_post_mortem_stays_until_the_tool_has_another_one() {
     assert_eq!(text(&lake).as_deref(), Some("A lock."));
     lake.read(T0 + 50, &[with(PostMortem::None)]);
     assert_eq!(text(&lake), None);
+}
+
+/// Each table and view of the lake that holds one of `words`.
+fn tables_with(lake: &Lake, words: &[&str]) -> Vec<String> {
+    let sql = "SELECT table_name AS name FROM information_schema.tables ORDER BY 1";
+    let tables = lake.reader().query_json_rows(sql).unwrap();
+    let names = tables.iter().map(|row| row["name"].as_str().unwrap());
+    names
+        .filter(|name| {
+            let rows = json!(lake.rows(name)).to_string();
+            words.iter().any(|word| rows.contains(word))
+        })
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+const CAUSE: &str = "A lock on the orders of Kim.";
+
+fn with_text(reference: &str) -> ToolIncident {
+    ToolIncident {
+        post_mortem: PostMortem::Text(CAUSE.into()),
+        ..over(reference, T0)
+    }
+}
+
+#[test]
+fn the_text_of_an_incident_is_in_no_table_that_sql_of_a_caller_may_read() {
+    let lake = lake();
+    lake.read(T0 + 10, &[with_text("P1")]);
+
+    let found = tables_with(&lake, &["Shop is down", CAUSE]);
+
+    assert_eq!(found, ["incident_texts"]);
+    assert!(PRIVATE_TABLES.contains(&"incident_texts"));
+    // What anybody may read does not tell a text by its digest either.
+    let public = |lake: &Lake| {
+        ["incident_versions", "incident_imports", "incident_links"].map(|table| lake.rows(table))
+    };
+    let other = self::lake();
+    let renamed = ToolIncident {
+        title: "Mail is slow".into(),
+        post_mortem: PostMortem::Text("Another one.".into()),
+        ..with_text("P1")
+    };
+    other.read(T0 + 10, &[renamed]);
+    assert_eq!(public(&other), public(&lake));
+}
+
+#[test]
+fn an_incident_that_its_tool_took_back_leaves_no_text_in_the_lake() {
+    let lake = lake();
+    lake.read(T0 + 10, &[with_text("P1"), with_text("P2")]);
+    let back = ToolIncident {
+        status: IncidentStatus::Withdrawn,
+        title: "a private incident".into(),
+        post_mortem: PostMortem::NotRead,
+        ..with_text("P1")
+    };
+
+    lake.read(T0 + 20, &[back, with_text("P2")]);
+
+    let texts = lake.rows("incident_texts");
+    let whose: Vec<&Value> = texts.iter().map(|row| &row["incident_ref"]).collect();
+    assert_eq!(whose, ["P2"]);
+    // The tool can show it again.
+    lake.read(T0 + 30, &[with_text("P1")]);
+    assert_eq!(lake.one("P1").post_mortem.as_deref(), Some(CAUSE));
 }
 
 #[test]
@@ -429,7 +496,7 @@ fn an_incident_counts_for_each_service_it_is_linked_to() {
             first_seen_ns: T0 + 10,
         }
     );
-    let scoped = |env: &str| lake.reader().incidents_by_service(&[env.to_string()]);
+    let scoped = |env: &str| lake.reader().incidents_by_service(&[env.to_string()], None);
     assert_eq!(scoped("staging").unwrap().len(), 2);
     assert!(scoped("production").unwrap().is_empty());
 }
@@ -570,6 +637,6 @@ fn a_lake_of_a_release_before_has_no_incident_of_a_tool() {
     )
     .unwrap();
     drop(conn);
-    let found = store.read_only().unwrap().incidents_by_service(&[]);
+    let found = store.read_only().unwrap().incidents_by_service(&[], None);
     assert!(found.unwrap().is_empty());
 }

@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::alerts::AlertNotice;
 use crate::error::StoreError;
 use crate::sql::outside as statements;
-use crate::{IncidentSource, Reader, SqlParam, ToolIncident, Writer};
+use crate::{EveryIncident, IncidentSource, Reader, SqlParam, ToolIncident, Writer};
 
 /// The most services the lake keeps of one source.
 pub const OUTSIDE_SERVICES: usize = 5_000;
@@ -124,6 +124,10 @@ pub enum OutsideFacts {
         source: IncidentSource,
         /// Each incident of the window.
         seen: Vec<ToolIncident>,
+        /// Which incidents are in `seen` for sure: one of these that the lake
+        /// keeps and that is not there is taken back, and its text goes.
+        /// `None` when `seen` is only a part.
+        every: Option<EveryIncident>,
         /// The references of those whose post-mortem was asked for.
         asked: Vec<String>,
     },
@@ -262,8 +266,9 @@ impl Writer {
             OutsideFacts::Incidents {
                 source,
                 seen,
+                every,
                 asked,
-            } => self.keep_tool_incidents(feed, *source, seen, asked, read.asked_ns),
+            } => self.keep_tool_incidents(feed, *source, (seen, *every), asked, read.asked_ns),
             OutsideFacts::Hours(hours) => {
                 let source = &feed.connector;
                 self.conn.execute(

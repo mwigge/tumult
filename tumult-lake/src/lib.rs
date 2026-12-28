@@ -252,8 +252,9 @@ pub(crate) use store::{query_json_rows_bound, with_tx};
 pub use store::{EngineVersions, SqlParam, Store};
 #[cfg(feature = "duckdb")]
 pub use tool_incidents::{
-    connector_of, tool_owner, IncidentOnService, IncidentSource, IncidentStatus, PostMortem,
-    StoredToolIncident, ToolIncident, INCIDENTS_BY_SERVICE_WINDOW, INCIDENTS_OF_A_SERVICE,
+    connector_of, tool_owner, EveryIncident, IncidentOnService, IncidentSource, IncidentStatus,
+    PostMortem, StoredToolIncident, ToolIncident, INCIDENTS_BY_SERVICE_WINDOW,
+    INCIDENTS_OF_A_SERVICE,
 };
 #[cfg(feature = "duckdb")]
 pub use version_order::version_cmp;

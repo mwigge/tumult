@@ -5,10 +5,17 @@
 //! incident, and no score of DORA reads it: no tool says that an incident is
 //! major, or that an authority got a report of it.
 //!
+//! Its title and its post-mortem are in a table of their own,
+//! `incident_texts`, that no SQL of a caller reads
+//! ([`crate::caller_sql::PRIVATE_TABLES`]). The other tables have what
+//! everybody may read, and no digest of the text. When its tool takes an
+//! incident back or no longer shows it, its text goes.
+//!
 //! An incident has one row. An update in the tool changes that row, and when
 //! Tumult first saw the incident stays. The links that a person made or
 //! removed stay as the person left them.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use duckdb::{params, OptionalExt as _};
@@ -16,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use tumult_core::compliance::incidents::{FieldValue, LinkKind};
 
-use crate::alerts::{envs_param, ALERT_AFTER_RUN};
+use crate::alerts::{envs_param, readers_param, AlertReader, ALERT_AFTER_RUN};
 use crate::error::StoreError;
 use crate::ict::input_hash;
 use crate::incidents::IncidentLink;
@@ -39,11 +46,9 @@ pub const INCIDENTS_OF_A_SERVICE: u32 = 1000;
 const FIRST_SCHEMA: i64 = 42;
 
 /// The numbers of the fields of the incident template that a row of a tool
-/// uses, so that its text and its times stand where those of a report do.
+/// uses, so that its times stand where those of a report do.
 const REFERENCE: &str = "2.1";
 const STARTED: &str = "2.2";
-const TITLE: &str = "2.4";
-const POST_MORTEM: &str = "4.5";
 const ENDED: &str = "4.8";
 
 /// The owner of the incidents that the connector `connector` reads: what
@@ -91,8 +96,19 @@ pub enum IncidentStatus {
     /// It is over.
     Over,
     /// The tool says that it was none: declined, cancelled or merged into
-    /// another one.
+    /// another one. Or it no longer shows it: it is private now, or deleted.
+    /// The lake keeps no text of it.
     Withdrawn,
+}
+
+/// Which incidents a read has, each of them. The times are in unix
+/// nanoseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EveryIncident {
+    /// Each one that the tool changed at this time or later.
+    ChangedSince(i64),
+    /// Each open one, and each one that was over at this time or later.
+    OpenOrOverSince(i64),
 }
 
 /// What a read says of the post-mortem of an incident.
@@ -152,7 +168,8 @@ pub struct StoredToolIncident {
     pub source: IncidentSource,
     /// The environment of the connector.
     pub environment: String,
-    pub title: String,
+    /// `None` when its tool took it back.
+    pub title: Option<String>,
     /// Its post-mortem, when Tumult read one.
     pub post_mortem: Option<String>,
     pub status: IncidentStatus,
@@ -173,8 +190,9 @@ struct Row {
     reference: String,
     source: IncidentSource,
     environment: String,
-    fields_json: String,
     tool_json: String,
+    title: Option<String>,
+    post_mortem: Option<String>,
     changed_at_ns: i64,
     first_seen_ns: i64,
 }
@@ -197,26 +215,47 @@ pub struct IncidentOnService {
     pub first_seen_ns: i64,
 }
 
+/// The text of an incident, which not everybody may read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Text {
+    title: String,
+    post_mortem: Option<String>,
+}
+
 /// What the lake keeps of an incident before a read.
 struct Before {
     environment: String,
     fields_json: String,
     tool_json: String,
+    text: Option<Text>,
 }
 
 impl ToolIncident {
-    /// The text and the times as fields of the template, by number.
-    fn fields(&self, post_mortem: Option<&str>) -> Value {
+    /// The text to keep, when the lake kept `before`. None of one that its
+    /// tool took back.
+    fn text(&self, before: Option<&Text>) -> Option<Text> {
+        if self.status == IncidentStatus::Withdrawn {
+            return None;
+        }
+        let post_mortem = match &self.post_mortem {
+            PostMortem::NotRead => before.and_then(|text| text.post_mortem.clone()),
+            PostMortem::None => None,
+            PostMortem::Text(text) => Some(text.clone()),
+        };
+        Some(Text {
+            title: self.title.clone(),
+            post_mortem,
+        })
+    }
+
+    /// The times as fields of the template, by number.
+    fn fields(&self) -> Value {
         let mut fields = Map::new();
         let mut put = |id: &str, value: Value| {
             fields.insert(id.to_owned(), value);
         };
         put(REFERENCE, json!(self.reference));
         put(STARTED, FieldValue::Time(self.started_at_ns).to_json());
-        put(TITLE, json!(self.title));
-        if let Some(text) = post_mortem {
-            put(POST_MORTEM, json!(text));
-        }
         if let Some(ended) = self.ended_at_ns {
             put(ENDED, FieldValue::Time(ended).to_json());
         }
@@ -235,12 +274,6 @@ impl ToolIncident {
     }
 }
 
-/// The text of the field `id` in `fields_json`.
-fn field(fields_json: &str, id: &str) -> Result<Option<String>, StoreError> {
-    let fields: Value = serde_json::from_str(fields_json)?;
-    Ok(fields[id].as_str().map(ToOwned::to_owned))
-}
-
 /// The one import that a read makes of what is new or changed in it.
 struct Import<'a> {
     id: String,
@@ -252,13 +285,14 @@ struct Import<'a> {
 
 impl Writer {
     /// Keep the incidents `incidents` that `feed` read from a tool of the
-    /// kind `source` at `asked_ns`, and note that the post-mortem of each of
-    /// `asked` was asked for. Call it in a transaction.
+    /// kind `source` at `asked_ns`, take back what is missing in them by
+    /// `every`, and note that the post-mortem of each of `asked` was asked
+    /// for. Call it in a transaction.
     pub(crate) fn keep_tool_incidents(
         &self,
         feed: &ConnectorFeed,
         source: IncidentSource,
-        incidents: &[ToolIncident],
+        (incidents, every): (&[ToolIncident], Option<EveryIncident>),
         asked: &[String],
         asked_ns: i64,
     ) -> Result<(), StoreError> {
@@ -269,8 +303,12 @@ impl Writer {
             by: format!("connector {}", feed.connector),
             at_ns: asked_ns,
         };
+        let missing = match every {
+            Some(every) => self.missing_in(incidents, &owner, every)?,
+            None => Vec::new(),
+        };
         let mut changed: Vec<String> = Vec::new();
-        for incident in incidents {
+        for incident in incidents.iter().chain(&missing) {
             let now = self.keep_tool_incident(&import, &feed.environment, source, incident)?;
             changed.extend(now);
         }
@@ -299,8 +337,48 @@ impl Writer {
         Ok(())
     }
 
-    /// Keep one incident, and give its new content, or `None` when the lake
-    /// keeps it so already.
+    /// The incidents of `owner` that the lake keeps, that a read has by
+    /// `every` and that are not in `seen`, each as one that its tool took
+    /// back.
+    fn missing_in(
+        &self,
+        seen: &[ToolIncident],
+        owner: &str,
+        every: EveryIncident,
+    ) -> Result<Vec<ToolIncident>, StoreError> {
+        let (or_open, since) = match every {
+            EveryIncident::ChangedSince(at) => (false, at),
+            EveryIncident::OpenOrOverSince(at) => (true, at),
+        };
+        let mut statement = self.conn.prepare(statements::IN_THE_READ)?;
+        let kept = statement
+            .query_map(params![owner, or_open, since], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?
+            .collect::<Result<Vec<(String, String, i64)>, _>>()?;
+        let seen: HashSet<&str> = seen.iter().map(|one| one.reference.as_str()).collect();
+        kept.into_iter()
+            .filter(|(reference, ..)| !seen.contains(reference.as_str()))
+            .map(|(reference, said, changed_at_ns)| {
+                let said: Said = serde_json::from_str(&said)?;
+                Ok(ToolIncident {
+                    reference,
+                    title: String::new(),
+                    status: IncidentStatus::Withdrawn,
+                    severity: None,
+                    link: said.link,
+                    services: Vec::new(),
+                    started_at_ns: said.started_at_ns,
+                    ended_at_ns: said.ended_at_ns,
+                    changed_at_ns,
+                    post_mortem: PostMortem::None,
+                })
+            })
+            .collect()
+    }
+
+    /// Keep one incident, and give its new content without its text, or
+    /// `None` when the lake keeps it so already.
     fn keep_tool_incident(
         &self,
         import: &Import<'_>,
@@ -313,16 +391,12 @@ impl Writer {
         if before.is_none() && incident.status == IncidentStatus::Withdrawn {
             return Ok(None);
         }
-        let kept_text = match &before {
-            Some(before) => field(&before.fields_json, POST_MORTEM)?,
-            None => None,
-        };
-        let text = match &incident.post_mortem {
-            PostMortem::NotRead => kept_text.as_deref(),
-            PostMortem::None => None,
-            PostMortem::Text(text) => Some(text.as_str()),
-        };
-        let fields = incident.fields(text).to_string();
+        let text_before = before.as_ref().and_then(|before| before.text.as_ref());
+        let text = incident.text(text_before);
+        if text.as_ref() != text_before {
+            self.keep_text(import.owner, reference, text.as_ref())?;
+        }
+        let fields = incident.fields().to_string();
         let said = serde_json::to_string(&incident.said())?;
         let content = format!("{fields}{said}");
         let hash = input_hash(&content);
@@ -345,8 +419,16 @@ impl Writer {
             self.link_to_services(import, reference, &incident.services, &[])?;
             return Ok(Some(content));
         };
-        let same = (&before.environment, &before.fields_json, &before.tool_json)
-            == (&environment.to_owned(), &fields, &said);
+        let Before {
+            environment: environment_before,
+            fields_json,
+            tool_json,
+            text: text_before,
+        } = before;
+        let same = environment_before == environment
+            && fields_json == fields
+            && tool_json == said
+            && text_before == text;
         if same {
             return Ok(None);
         }
@@ -363,9 +445,25 @@ impl Writer {
                 reference,
             ],
         )?;
-        let said_before: Said = serde_json::from_str(&before.tool_json)?;
+        let said_before: Said = serde_json::from_str(&tool_json)?;
         self.link_to_services(import, reference, &incident.services, &said_before.services)?;
         Ok(Some(content))
+    }
+
+    /// Keep `text` as the text of the incident `reference`, or none.
+    fn keep_text(
+        &self,
+        owner: &str,
+        reference: &str,
+        text: Option<&Text>,
+    ) -> Result<(), StoreError> {
+        self.conn
+            .execute(statements::DELETE_TEXT, params![owner, reference])?;
+        if let Some(Text { title, post_mortem }) = text {
+            let row = params![owner, reference, title, post_mortem];
+            self.conn.execute(statements::INSERT_TEXT, row)?;
+        }
+        Ok(())
     }
 
     fn tool_incident_before(
@@ -376,10 +474,13 @@ impl Writer {
         let row = self
             .conn
             .query_row(statements::KEPT, params![owner, reference], |row| {
+                let title: Option<String> = row.get(3)?;
+                let post_mortem = row.get(4)?;
                 Ok(Before {
                     environment: row.get(0)?,
                     fields_json: row.get(1)?,
                     tool_json: row.get(2)?,
+                    text: title.map(|title| Text { title, post_mortem }),
                 })
             });
         Ok(row.optional()?)
@@ -435,8 +536,8 @@ impl TryFrom<Row> for StoredToolIncident {
         } = serde_json::from_str(&row.tool_json)?;
         Ok(Self {
             connector: connector_of(&row.owner).unwrap_or_default().to_owned(),
-            title: field(&row.fields_json, TITLE)?.unwrap_or_default(),
-            post_mortem: field(&row.fields_json, POST_MORTEM)?,
+            title: row.title,
+            post_mortem: row.post_mortem,
             owner: row.owner,
             reference: row.reference,
             source: row.source,
@@ -521,9 +622,23 @@ impl Reader {
         Ok(rows.into_iter().filter_map(reference).collect())
     }
 
+    /// When the oldest incident of `connector` with a text in the lake was
+    /// over, or when its tool last changed it, whichever came first.
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
+    pub fn oldest_incident_text(&self, connector: &str) -> Result<Option<i64>, StoreError> {
+        let owner = SqlParam::Text(tool_owner(connector));
+        let rows = self.query_json_rows_bound(statements::OLDEST_TEXT, &[owner])?;
+        Ok(rows.first().and_then(|row| row["oldest_ns"].as_i64()))
+    }
+
     /// The incidents of tools in `envs` (every environment when empty) by
     /// service, the one that started last first: those that no run of Tumult
-    /// was near and that their tool did not take back. They started within
+    /// was near and that their tool did not take back. An open one that none
+    /// of `readers`, the connectors that read incidents now, reads is left
+    /// out: nobody can tell if it ended. `None` when the caller does not know
+    /// them. They started within
     /// [`INCIDENTS_BY_SERVICE_WINDOW`] of the newest one. A lake of a release
     /// without them has none.
     ///
@@ -532,12 +647,17 @@ impl Reader {
     pub fn incidents_by_service(
         &self,
         envs: &[String],
+        readers: Option<&[AlertReader]>,
     ) -> Result<Vec<IncidentOnService>, StoreError> {
         let version = self.query_json_rows(sql::store::SCHEMA_VERSION_AS_V)?;
         let version = version.first().and_then(|row| row["v"].as_i64());
         if version.is_none_or(|version| version < FIRST_SCHEMA) {
             return Ok(Vec::new());
         }
+        let owners = readers.map(|readers| {
+            let owner = |(name, environment): &AlertReader| (tool_owner(name), environment.clone());
+            readers.iter().map(owner).collect::<Vec<AlertReader>>()
+        });
         let ns = |time: Duration| i64::try_from(time.as_nanos()).unwrap_or(i64::MAX);
         let rows = self.query_json_rows_bound(
             statements::INCIDENTS_BY_SERVICE,
@@ -546,6 +666,7 @@ impl Reader {
                 SqlParam::Int(ns(INCIDENTS_BY_SERVICE_WINDOW)),
                 SqlParam::Int(ns(ALERT_AFTER_RUN)),
                 SqlParam::Int(i64::from(INCIDENTS_OF_A_SERVICE)),
+                readers_param(owners.as_deref())?,
             ],
         )?;
         rows.into_iter()
