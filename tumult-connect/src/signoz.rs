@@ -127,7 +127,8 @@ impl Signoz {
     async fn may_read(&self, feed: Feed) -> Access {
         let to = Utc::now();
         let from = to - Duration::minutes(1);
-        match self.read(feed, Window { from, to }, &[]).await {
+        let of_tumult = ["tumult".to_owned()];
+        match self.read(feed, Window { from, to }, &of_tumult).await {
             Ok(answer) if answer.partial => Access::Partial,
             Ok(_) => Access::Yes,
             Err(problem) => Access::No(problem),
@@ -210,8 +211,15 @@ impl Signoz {
     async fn metrics(&self, window: Window, services: &[String]) -> Result<Answer, Problem> {
         let mut hours = Vec::new();
         let mut partial = false;
+        let filter = only(services);
+        if filter.is_empty() {
+            return Ok(Answer {
+                facts: Facts::Metrics(hours),
+                partial,
+            });
+        }
         for series in &SERIES {
-            let question = question_of(series, window, services);
+            let question = question_of(series, window, &filter);
             let answer = success(self.client.ask(QUERY, &question).await?)?;
             partial |= has_a_warning(&answer);
             hours.extend(hours_of(series, answer)?);
@@ -330,8 +338,9 @@ fn in_nanoseconds(window: Window) -> Value {
     json!({"start": nanos(window.from), "end": nanos(window.to), "tags": []})
 }
 
-/// The question for `series` of `services` in `window`.
-fn question_of(series: &Series, window: Window, services: &[String]) -> Value {
+/// The question for `series` in `window`, of the services that `filter`
+/// keeps.
+fn question_of(series: &Series, window: Window, filter: &str) -> Value {
     json!({
         "schemaVersion": "v1",
         "start": window.from.timestamp_millis(),
@@ -346,14 +355,15 @@ fn question_of(series: &Series, window: Window, services: &[String]) -> Value {
                 "timeAggregation": "rate",
                 "spaceAggregation": series.space,
             }],
-            "filter": {"expression": only(services)},
+            "filter": {"expression": filter},
             "groupBy": [{"name": "service.name"}],
         }}]},
     })
 }
 
-/// The filter that keeps `services`. A name with a character that could end
-/// its text is left out: the names come from the telemetry of others.
+/// The filter that keeps `services`: empty when there is none to ask for. A
+/// name with a character that could end its text is left out: the names come
+/// from the telemetry of others.
 fn only(services: &[String]) -> String {
     let plain = |name: &&String| {
         name.chars()
@@ -365,8 +375,7 @@ fn only(services: &[String]) -> String {
         .map(|name| format!("'{name}'"))
         .collect();
     if names.is_empty() {
-        // No service has this name: the question then reads nothing.
-        return "service.name IN ('')".into();
+        return String::new();
     }
     format!("service.name IN ({})", names.join(", "))
 }

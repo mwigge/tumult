@@ -59,7 +59,7 @@ async fn a_key_of_a_viewer_may_read_every_feed() {
 }
 
 #[tokio::test]
-async fn a_check_asks_for_one_minute_and_for_the_series_of_no_service() {
+async fn a_check_asks_for_one_minute_and_for_no_series_of_the_team() {
     let server = StandIn::signoz(KEY);
     let read = r#"read = ["services", "metrics"]"#;
 
@@ -73,7 +73,7 @@ async fn a_check_asks_for_one_minute_and_for_the_series_of_no_service() {
     assert_eq!(nanos("end") - nanos("start"), 60_000_000_000);
     let series = body_of(&requests[2]);
     let query = &series["compositeQuery"]["queries"][0]["spec"];
-    assert_eq!(query["filter"]["expression"], "service.name IN ('')");
+    assert_eq!(query["filter"]["expression"], "service.name IN ('tumult')");
 }
 
 #[tokio::test]
@@ -336,6 +336,17 @@ async fn a_series_becomes_the_low_the_mean_and_the_high_of_each_hour() {
     };
     assert_eq!(metric(0), ("signoz_calls_total".into(), "sum".into()));
     assert_eq!(metric(1), ("signoz_latency.bucket".into(), "p99".into()));
+}
+
+#[tokio::test]
+async fn no_series_is_asked_for_when_no_name_can_be() {
+    let server = StandIn::signoz(KEY);
+    for services in [&[][..], &["o'dd"][..]] {
+        let answer = read(&server, Feed::Metrics, services).await.unwrap();
+        assert_eq!(answer.facts, Facts::Metrics(Vec::new()));
+        assert!(!answer.partial);
+    }
+    assert!(server.requests().is_empty());
 }
 
 fn run() -> RunMark {
