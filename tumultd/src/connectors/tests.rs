@@ -748,3 +748,119 @@ fn the_api_lists_each_feed_once_and_the_runs_only_when_they_go_back() {
     assert_eq!(known[1].feeds, ["alerts", "services", RUNS]);
     assert_eq!((known[0].name.as_str(), known[0].kind), ("lab", "SigNoz"));
 }
+
+#[tokio::test]
+async fn what_the_lake_does_not_take_is_asked_for_again_a_minute_later() {
+    let server = StandIn::signoz(KEY);
+    let mut lab = Lab::new(&server, r#"read = ["services"]"#);
+    let change = |lab: &Lab, sql: &str| {
+        let writer = Store::at(&lab.job.db_path).writer().unwrap();
+        writer.execute(sql, []).unwrap();
+    };
+    change(&lab, "ALTER TABLE outside_services RENAME TO away");
+
+    lab.turn(0).await;
+    lab.turn(MINUTE_NS - 1).await;
+    assert_eq!(asked(&server, SERVICES).len(), 1);
+    assert!(lab.rows("connector_feeds").is_empty(), "nothing is kept");
+
+    change(&lab, "ALTER TABLE away RENAME TO outside_services");
+    lab.turn(MINUTE_NS).await;
+    assert_eq!(asked(&server, SERVICES).len(), 2);
+    assert_eq!(lab.rows("outside_services").len(), 2);
+}
+
+#[tokio::test]
+async fn an_hour_that_is_not_over_yet_is_not_asked_for() {
+    let server = busy_signoz();
+    let mut lab = Lab::new(&server, r#"read = ["metrics"]"#);
+    lab.insert(&[run("first", "shop", -HOUR_NS)]);
+    lab.turn(0).await;
+    let before = lab.feed("metrics");
+    let questions = server.requests().len();
+    let key = ("lab".to_owned(), "metrics");
+    let held = lab.progress.as_mut().unwrap().get_mut(&key).unwrap();
+    held.next_try_ns = NOW;
+
+    lab.turn(MINUTE_NS).await;
+
+    assert_eq!(server.requests().len(), questions);
+    let held = &lab.progress.as_ref().unwrap()[&key];
+    assert_eq!(held, &before);
+}
+
+#[tokio::test]
+async fn a_service_that_sent_spans_in_the_last_week_is_one_that_tumult_knows() {
+    let server = busy_signoz();
+    let mut lab = Lab::new(&server, r#"read = ["metrics"]"#);
+    let span = |service: &str, before_ns: i64| SpanRow {
+        span_name: "GET /".into(),
+        service_name: service.into(),
+        experiment_id: None,
+        ..run(service, "", -before_ns)
+    };
+    lab.insert(&[
+        span("this-week", 7 * DAY_NS - 1),
+        span("long-ago", 7 * DAY_NS + 1),
+    ]);
+
+    lab.turn(0).await;
+
+    let question = &asked(&server, SERIES)[0]["compositeQuery"]["queries"][0]["spec"];
+    let filter = &question["filter"]["expression"];
+    assert_eq!(filter, "service.name IN ('this-week')");
+}
+
+#[tokio::test]
+async fn finished_runs_are_looked_for_every_half_minute_and_a_late_one_for_a_week() {
+    let (server, collector) = (StandIn::signoz(KEY), StandIn::collector());
+    let more = format!(
+        "read = [\"alerts\"]\nwrite_back = true\notlp_url = \"{}\"",
+        collector.url("")
+    );
+    let mut lab = Lab::new(&server, &more);
+    let sent = || asked(&collector, TRACES).len();
+    // Three weeks after the first look, which goes back a day.
+    lab.turn(0).await;
+    let later = 21 * DAY_NS;
+    lab.turn(later).await;
+    let ended = later - 7 * DAY_NS - MINUTE_NS;
+    lab.insert(&[
+        run("just-late", "shop", ended),
+        run("too-late", "shop", ended - 1),
+    ]);
+
+    lab.turn(later + 30 * SECOND_NS - 1).await;
+    assert_eq!(sent(), 0);
+    lab.turn(later + 30 * SECOND_NS).await;
+
+    assert_eq!(sent(), 1);
+    assert_eq!(lab.rows("connector_runs")[0]["run_id"], "just-late");
+    // The next look, after one that sent something, is half a minute later.
+    lab.insert(&[run("fresh", "shop", later)]);
+    lab.turn(later + 60 * SECOND_NS - 1).await;
+    assert_eq!(sent(), 1);
+    lab.turn(later + 60 * SECOND_NS).await;
+    assert_eq!(sent(), 2);
+    assert_eq!(lab.feed(RUNS).facts, 2);
+}
+
+#[tokio::test]
+async fn a_job_with_nothing_to_send_writes_to_the_lake_as_often_as_it_reads() {
+    let (server, collector) = (StandIn::signoz(KEY), StandIn::collector());
+    let more = format!(
+        "read = [\"alerts\"]\nwrite_back = true\notlp_url = \"{}\"",
+        collector.url("")
+    );
+    let mut lab = Lab::new(&server, &more);
+    lab.turn(0).await;
+    lab.turn(5 * MINUTE_NS - 1).await;
+    assert_eq!(lab.feed(RUNS).last_try_ns, NOW);
+
+    lab.turn(5 * MINUTE_NS + 30 * SECOND_NS).await;
+
+    let feed = lab.feed(RUNS);
+    assert_eq!(feed.last_try_ns, NOW + 5 * MINUTE_NS + 30 * SECOND_NS);
+    assert_eq!(feed.last_good_ns, Some(feed.last_try_ns));
+    assert!(collector.requests().is_empty());
+}

@@ -3310,3 +3310,29 @@ fn a_caller_sees_only_what_other_tools_saw_in_its_environments() {
     assert_eq!(sources(&call.seen_by), [("signoz", 5)]);
     assert!(!has_node(&map, "svc:secret") && !has_node(&map, "svc:hidden"));
 }
+
+#[test]
+fn of_two_environments_of_one_tool_the_one_seen_last_counts_whatever_the_order_of_the_rows() {
+    let row = |environment: &str, last_seen_ns: i64, calls_per_s: f64| {
+        let seen = SeenBy {
+            calls_per_s: Some(calls_per_s),
+            ..seen("signoz", last_seen_ns)
+        };
+        outside_service("shop", environment, seen)
+    };
+    let shown = |rows: [OutsideServiceRow; 2]| {
+        let inputs = StarInputs {
+            outside_services: rows.to_vec(),
+            ..StarInputs::default()
+        };
+        node(&build(&inputs), "svc:shop").seen_by[0].calls_per_s
+    };
+    for (first, second, expected) in [
+        (row("demo", 9, 1.0), row("test", 5, 2.0), 1.0),
+        (row("demo", 5, 1.0), row("test", 9, 2.0), 2.0),
+        (row("demo", 5, 1.0), row("test", 5, 2.0), 1.0),
+    ] {
+        assert_eq!(shown([first.clone(), second.clone()]), Some(expected));
+        assert_eq!(shown([second, first]), Some(expected));
+    }
+}

@@ -1095,7 +1095,9 @@ impl<'a> Builder<'a> {
     /// it changes no count of the telemetry of Tumult.
     fn add_outside(&mut self) {
         let inputs = self.inputs;
-        for row in &inputs.outside_services {
+        let mut services: Vec<&OutsideServiceRow> = inputs.outside_services.iter().collect();
+        services.sort_by(|a, b| (&a.service, &a.environment).cmp(&(&b.service, &b.environment)));
+        for row in services {
             self.add_outside_service(row);
         }
         let mut calls: Vec<&OutsideCallRow> = inputs
@@ -1103,7 +1105,9 @@ impl<'a> Builder<'a> {
             .iter()
             .filter(|row| in_scope(self.scope, Some(&row.environment)))
             .collect();
-        calls.sort_by(|a, b| (&a.client, &a.server).cmp(&(&b.client, &b.server)));
+        calls.sort_by(|a, b| {
+            (&a.client, &a.server, &a.environment).cmp(&(&b.client, &b.server, &b.environment))
+        });
         for row in &calls {
             let seen_ns = row.seen.last_seen_ns;
             self.outside_service(&row.client, &row.environment, seen_ns);
@@ -1290,7 +1294,8 @@ impl<'a> Builder<'a> {
 }
 
 /// Add `seen` to `list`, which is sorted by source and has each source
-/// once: of two environments, the one that was seen last.
+/// once: of two environments, the one that was seen last, and the first of
+/// two that were seen at the same time.
 fn add_seen_by(list: &mut Vec<SeenBy>, seen: &SeenBy) {
     match list.binary_search_by(|held| held.source.cmp(&seen.source)) {
         Err(at) => list.insert(at, seen.clone()),
