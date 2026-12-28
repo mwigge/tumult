@@ -471,8 +471,8 @@ fn an_alert_that_nobody_reads_any_more_does_not_count_by_its_name() {
     let lake = lake();
     let writer = lake.writer();
     // The one that is not read started much later than the one that was sent.
-    let late = alert("read", T0 + 40 * DAY_NS);
-    keep(&writer, "signoz", T0 + 40 * DAY_NS, open(&[late]));
+    let unread = alert("read", T0 + 40 * DAY_NS);
+    keep(&writer, "signoz", T0 + 40 * DAY_NS, open(&[unread]));
     writer.keep_alerts(&[message("sent", T0)], T0).unwrap();
     let starts = |readers: Option<&[(String, String)]>| -> Vec<(i64, i64)> {
         let reader = lake.store.read_only().unwrap();
