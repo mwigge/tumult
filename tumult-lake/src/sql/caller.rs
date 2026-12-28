@@ -35,19 +35,19 @@ SELECT made.sql AS statement
 FROM (
     SELECT
         t.sql,
-        t.table_name AS name,
+        t.table_name AS made_name,
         1 AS turn
     FROM duckdb_tables() AS t
     WHERE t.database_name = current_database() AND NOT t.internal
     UNION ALL
     SELECT
         v.sql,
-        v.view_name AS name,
+        v.view_name AS made_name,
         2 AS turn
     FROM duckdb_views() AS v
     WHERE v.database_name = current_database() AND NOT v.internal
 ) AS made
-ORDER BY made.turn ASC, made.name ASC
+ORDER BY made.turn ASC, made.made_name ASC
 ";
 
 /// The parse tree of the SQL bound to the placeholder, as JSON: the
