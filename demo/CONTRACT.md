@@ -100,6 +100,7 @@ failure and leaves the stack up.
 | `seed`, `report` | One-shot services of Krönika: the demo suite and the reports | none |
 | `report-folder` | One-shot at each start, opens the folder `demo-out` for the user of `report` | No network |
 | `forecastd` | The forecast sidecar of Krönika, profile `forecast` only | none |
+| `incident-stand-ins` | Our own small server in the place of PagerDuty and incident.io (`docker/incident-stand-ins/server.py`), profile `incident-stand-ins` only. It answers `tumultd` with made-up incidents, and its page lists them | 3303:8080 |
 
 ## Limits (memory, CPU) of each service
 | Service | Memory | CPUs |
@@ -119,6 +120,7 @@ failure and leaves the stack up.
 | signoz-clickhouse | 2560M | 4 |
 | signoz-ingester | 512M | 2 |
 | forecastd (profile) | 2G | 4 |
+| incident-stand-ins (profile) | 64M | 0.25 |
 | labs | 768M | 2 |
 | chaos-target | 128M | 1 |
 | shop | 128M | 1 |

@@ -43,6 +43,7 @@ ALLOWED = {
     "Grafana",
     "Helm",
     "Jaeger",
+    "PagerDuty",
     "Kafka",
     "Kronika",
     "Krönika",

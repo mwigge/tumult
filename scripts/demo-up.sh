@@ -307,6 +307,7 @@ port_use() {
         demo-app:8080) echo "DEMO_APP_PORT the demo app" ;;
         demo-sshd:22) echo "DEMO_SSH_PORT the SSH target of the demo" ;;
         signoz:8080) echo "SIGNOZ_PORT SigNoz, traces and metrics" ;;
+        incident-stand-ins:8080) echo "INCIDENT_STAND_INS_PORT the stand-ins for PagerDuty and incident.io, which are neither" ;;
         tumult-collector:8888) echo "COLLECTOR_METRICS_PORT the metrics of the collector" ;;
         tumult-mcp:3100) echo "TUMULT_MCP_PORT Tumult MCP" ;;
         tumultd:4317) echo "KRONIKA_HOST_GRPC_PORT OTLP gRPC of Krönika" ;;
@@ -644,7 +645,7 @@ warn_memory
 
 if [ "$MODE" = "--reset" ] || [ "$MODE" = "--check" ]; then
     echo "Deleting all the data of the demo stack: Krönika, SigNoz and the demo..."
-    $COMPOSE --profile forecast down -v --remove-orphans
+    $COMPOSE --profile forecast --profile incident-stand-ins down -v --remove-orphans
     for volume in $(old_signoz_volumes); do
         docker volume rm "$volume" >/dev/null
     done

@@ -37,7 +37,11 @@ tumult-mcp sends its journals with too, and keeps `SIGNOZ` and
 
 The limits of memory of the stack add up to 11 GB, 3.5 GB of them for
 SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it 3.5 GB. `make demo`
-warns when Docker has less memory than the limits. The
+warns when Docker has less memory than the limits.
+`COMPOSE_PROFILES=incident-stand-ins` starts one small server more, our own, in
+the place of PagerDuty and incident.io: see
+[Try them with no account](../docs/operate/connect-your-tools.md#try-them-with-no-account).
+The
 [README](../README.md#what-the-install-starts) lists every service with its
 limit.
 
@@ -252,6 +256,7 @@ follow these settings.
 | 2222 | demo-sshd | `DEMO_SSH_PORT` |
 | 3100 | tumult-mcp (HTTP) | `TUMULT_MCP_PORT` |
 | 3301 | SigNoz UI, not with `SIGNOZ=0` | `SIGNOZ_PORT` |
+| 3303 | incident-stand-ins, only with its profile. It is not PagerDuty and not incident.io | `INCIDENT_STAND_INS_PORT` |
 | 14317 | Krönika (tumultd): OTLP gRPC | `KRONIKA_HOST_GRPC_PORT` |
 | 14318 | Krönika (tumultd): OTLP HTTP, the web UI and the API | `KRONIKA_HOST_HTTP_PORT` |
 | 18888 | Collector self-telemetry | `COLLECTOR_METRICS_PORT` |
