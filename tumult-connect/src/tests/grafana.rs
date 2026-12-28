@@ -81,6 +81,17 @@ fn vector(result: &Value) -> Reply {
     result_of("vector", result)
 }
 
+/// The question for the p99 of `counters` by the labels `by`. A time in the
+/// lowest bucket is not known, so it is no answer: a call of 5 ms read as
+/// 99 ms on a real Tempo.
+fn p99_question(by: &str, counters: &str) -> String {
+    let buckets = format!("sum by ({by}, le) (rate({counters}))");
+    format!(
+        "histogram_quantile(0.99, {buckets}) and on ({by}) count by ({by}) \
+         ({buckets} < on ({by}) group_left () 0.99 * max by ({by}) ({buckets}))"
+    )
+}
+
 #[tokio::test]
 async fn a_key_of_a_viewer_may_read_every_feed_and_a_check_writes_nothing() {
     let server = StandIn::grafana(KEY);
@@ -133,9 +144,11 @@ async fn a_service_has_the_numbers_of_the_requests_it_took() {
         [
             "sum by (service, span_kind, status_code) \
              (rate(traces_spanmetrics_calls_total[7200s]))",
-            "histogram_quantile(0.99, sum by (service, le) \
-             (rate(traces_spanmetrics_latency_bucket\
-             {span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[7200s])))",
+            &p99_question(
+                "service",
+                "traces_spanmetrics_latency_bucket\
+                 {span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\"}[7200s]",
+            ),
         ]
     );
 }
@@ -225,8 +238,10 @@ async fn a_call_says_what_kind_of_end_it_has_and_nobody_is_a_service_named_user(
              (rate(traces_service_graph_request_total[7200s]))",
             "sum by (client, server, connection_type) \
              (rate(traces_service_graph_request_failed_total[7200s]))",
-            "histogram_quantile(0.99, sum by (client, server, connection_type, le) \
-             (rate(traces_service_graph_request_server_seconds_bucket[7200s])))",
+            &p99_question(
+                "client, server, connection_type",
+                "traces_service_graph_request_server_seconds_bucket[7200s]",
+            ),
         ]
     );
 }
@@ -455,10 +470,12 @@ async fn a_series_becomes_whole_hours_of_the_services_that_tumult_names() {
         sent(&server, "query"),
         [
             format!("sum by (service) (rate(traces_spanmetrics_calls_total{{{only}}}[5m]))"),
-            format!(
-                "histogram_quantile(0.99, sum by (service, le) \
-                 (rate(traces_spanmetrics_latency_bucket\
-                 {{span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\",{only}}}[5m])))"
+            p99_question(
+                "service",
+                &format!(
+                    "traces_spanmetrics_latency_bucket\
+                     {{span_kind=~\"SPAN_KIND_SERVER|SPAN_KIND_CONSUMER\",{only}}}[5m]"
+                ),
             ),
         ]
     );

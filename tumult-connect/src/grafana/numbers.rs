@@ -267,9 +267,15 @@ fn length_of(window: Window) -> i64 {
 }
 
 /// The question for the time that 99 of 100 stay under, by the labels `by`,
-/// of the histogram `buckets` with the filter and the range `of`.
+/// of the histogram `buckets` with the filter and the range `of`. There is
+/// no answer when that time is in the lowest bucket: Prometheus would name
+/// the end of the bucket, however short the time was.
 fn p99_of(by: &str, buckets: &str, of: &str) -> String {
-    format!("histogram_quantile(0.99, sum by ({by}, le) (rate({buckets}{of})))")
+    let buckets = format!("sum by ({by}, le) (rate({buckets}{of}))");
+    format!(
+        "histogram_quantile(0.99, {buckets}) and on ({by}) count by ({by}) \
+         ({buckets} < on ({by}) group_left () 0.99 * max by ({by}) ({buckets}))"
+    )
 }
 
 /// The numbers of requests that Tempo counted: it gives times in seconds.

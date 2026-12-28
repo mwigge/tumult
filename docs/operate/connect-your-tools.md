@@ -145,6 +145,9 @@ else the default Prometheus, else the only one. `metrics_source` names another.
 A service has the numbers of the requests it took. One that only calls others has
 none. p99 needs classic histograms.
 
+The p99 of a call is as exact as the steps of Tempo, which start at 0.1 s by
+default. A shorter time has no p99 on the Star Map, because nobody measured it.
+
 ### What it costs
 
 At the default pace, all four parts take 99 requests an hour, or 2,376 a day.
@@ -164,8 +167,8 @@ minute, Tumult reads each series of Tempo about 100,000 times a month. That is 1
 million units, 5 % of the
 [allowance](https://grafana.com/docs/grafana-cloud/platform/pricing-and-usage/metrics/#fair-use-query-allowance).
 
-Tumult was tested against a stand-in that answers as the source and the API
-documents of Grafana 13.4 say, and not against Grafana Cloud.
+Tumult was tested with Grafana 13.4.1, Tempo 2.9.4 and Prometheus 2.51, and not
+with Grafana Cloud.
 
 ## What Tumult reads
 
