@@ -429,6 +429,19 @@ Each has the test it leads to, or why there is none.
 - **It has another name?** Open the incident and add a link to the service as Tumult
   knows it. Your links stay when the tool changes the incident.
 - **An alert told of the same trouble?** That is one suggestion, which counts both.
+- **It has a post-mortem?** Open the incident and press **Read the post-mortem**.
+  Tumult proposes what went wrong, you confirm what is true, and the page shows the
+  test for that in the place of the one from the title.
+  [How it works](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem).
+
+What you can do depends on the state of the incident:
+
+| State | Name what went wrong | The missing test |
+|---|---|---|
+| over | Yes | A test counts when it ran after the end. When the tool gives no end, the time of its last change counts |
+| open | Yes | Shown, but no test counts before the end |
+| unknown | Yes | None: nobody can tell if the incident ended |
+| taken back | No, only take a cause back | None |
 
 An incident of a tool is no report to an authority. The
 [DORA score](../guides/dora-score.md) does not read it, and Tumult never says how
@@ -454,6 +467,7 @@ The title and the post-mortem are for an Operator and up.
 |---|---|---|
 | Page **Incidents**, `GET /api/incidents`, `tumult incident` | Ids, state, severity, times, services and links | The text too |
 | Suggested tests | The id of the incident, and what kind of trouble it was | The same |
+| What went wrong | What a person confirmed, in the words of Tumult | Also the sentences that a read of the post-mortem found |
 | SQL of a user or an agent: `tumult_analyze_store`, `POST /api/ask` | No text | No text |
 | The [portable archive](../guides/data-portability.md#portable-archive) | No text in it | No text in it |
 | A copy of the lake file, such as `tumult store backup` | Who holds the file reads all of it | The same |
@@ -467,6 +481,9 @@ shown to the key. The incident stays with its id and its times, as **taken back*
 - An incident that did not change for 30 days is looked for once a day.
 - Tumult needs the whole list for this. With more than 1,000 incidents in it, it
   can not tell what is missing, and the page Alerts has a note.
+- What a person confirmed stays: it is what that person said, in the words of
+  Tumult. It has no word of the post-mortem that is not in the table of Tumult, and
+  no digest of it. A person can take it back.
 - A backup that you made before still has the text.
 - Without its connector in the file Tumult hears of no change, so the text that is
   there stays.
