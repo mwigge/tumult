@@ -1,8 +1,8 @@
 <script lang="ts">
     // What the monitoring of a team said while a run of Tumult went on: the
     // alerts on the service of the run after its fault, and the time to
-    // detect. They are proof that the fault was seen, and no finding. With
-    // no receiver of alerts set up there is nothing to say.
+    // detect. The service and the time link them, which is no proof of the
+    // cause, and no finding. With no receiver there is nothing to say.
     import { detectedText, firstAlert, sourceLabel } from '#lib/alerts.js';
     import { api, fmtDuration, fmtTs } from '#lib/api.js';
     import type { AlertList } from '#lib/types.js';
@@ -40,8 +40,8 @@
 {:else if first?.run}
     <Panel title="Detection" style="margin-bottom: var(--space-4)" data-testid="run-alerts" scroll>
         <p class="lead" data-testid="time-to-detect">
-            Time to detect: <b>{fmtDuration(first.run.detected_after_ns)}</b>. Your monitoring saw
-            the fault of this run.
+            Time to detect: <b>{fmtDuration(first.run.detected_after_ns)}</b>. This alert is on the
+            same service and came after the fault. Check that it is about it.
         </p>
         <table class="data" aria-label="Alerts during this run">
             <thead>

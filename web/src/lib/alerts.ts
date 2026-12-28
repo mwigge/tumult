@@ -59,7 +59,7 @@ export const alertLasted = (alert: Alert): string | null =>
 export const detectedText = (afterNs: number): string =>
     `fired ${fmtDuration(afterNs)} after the fault`;
 
-/** The alert that saw the fault of a run first. */
+/** The first alert after the fault of a run. */
 export function firstAlert(alerts: readonly Alert[]): Alert | null {
     const after = (alert: Alert) => alert.run?.detected_after_ns ?? Infinity;
     return alerts.reduce<Alert | null>(

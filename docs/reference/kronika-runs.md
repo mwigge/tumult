@@ -53,7 +53,7 @@ Route `/experiments/{id}`. What happened in one run?
 |---|---|---|
 | Steady state, objectives, steps | The hypothesis before and after, each objective, each step | `GET /api/experiments/{id}`; [`experiments`, `activity_results`, `nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Recovery | The RTO and RPO the run declares, against what it measured | `GET /api/experiments/{id}`; `experiments` |
-| Detection | The [alerts](../guides/receive-alerts.md#alerts-during-a-test) that saw the fault of the run, and the time to detect. Not shown when no tool sends alerts | `GET /api/alerts`; [`alert_events`](../operate/lake-tables.md#telemetry) |
+| Detection | The [alerts](../guides/receive-alerts.md#alerts-during-a-test) on the service of the run after its fault, and the time to detect. Not shown when no tool sends alerts | `GET /api/alerts`; [`alert_events`](../operate/lake-tables.md#telemetry) |
 | SLO budget | What the run cost each SLO its objectives name, and the band at its start | `GET /api/experiments/{id}`; [`run_slo_impacts`](../operate/lake-tables.md#slos) |
 | Load and probes | Load charts, probe samples with the fault window marked | `GET /api/experiments/{id}`; [`load_results`, `probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Trace, logs, metrics | The waterfall, the logs and the metric points of the run | `GET /api/experiments/{id}`; [`spans`, `logs`, `metric_sums`, `metric_gauges`](../operate/lake-tables.md#telemetry) |

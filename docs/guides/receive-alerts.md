@@ -9,8 +9,9 @@ summary: "Take the alerts of Alertmanager or Grafana, and see how fast your moni
 # Receive alerts
 
 Your alerts say what is unwell now. Send those of Alertmanager or Grafana to
-Tumult too, and it tells you
-which of them a test caused, and how many seconds after the fault they fired.
+Tumult too, and it shows
+which of them came during a test, and how many seconds after the fault they
+fired.
 
 ```mermaid
 flowchart TD
@@ -176,7 +177,7 @@ An alert counts as noticed in a run when all of these hold:
 |---|---|
 | Its service is the target system of the run, by the same name | Tumult does not guess |
 | Its environment is the environment of the run | |
-| It started after the fault of the run | An alert from before was not caused by it |
+| It started after the fault of the run | An alert from before has another cause |
 | It started no later than 5 minutes after the run ended | A rule waits for its `for:` before it fires |
 
 The fault is the first action of the method. When two runs fit, the one whose
@@ -184,9 +185,13 @@ fault came last counts. The run must be in the lake, so an alert shows its run
 once the run has ended.
 
 The page of the run then has a panel **Detection** with the time to detect:
-from the fault to the start of the first alert. It is proof that your
-monitoring works. It is not a finding, and it changes no score. When no alert
-came, the panel says that too, so you can check the rule.
+from the fault to the start of the first alert. It is not a finding, and it
+changes no score. When no alert came, the panel says that too, so you can check
+the rule.
+
+The service and the time are all that link an alert to a run. An alert with
+another cause can fire in the same minutes. Check that the alert is about the
+fault before you call it detected.
 
 Example: a run stops the database of `checkout` at 11:06:00. The rule of
 `CheckoutSlow` has `for: 30s`, and the alert starts at 11:06:42. The page says

@@ -81,7 +81,10 @@
         ].filter((entry): entry is [string, string] => entry[1] !== null);
 </script>
 
-<PageHeader title="Alerts" sub="What Alertmanager and Grafana sent, and the tests that caused it" />
+<PageHeader
+    title="Alerts"
+    sub="What Alertmanager and Grafana sent, and the test runs they came during"
+/>
 
 <div class="filters">
     <Segmented
@@ -157,7 +160,7 @@
                     <tr>
                         <th></th><th>Alert</th><th>State</th><th>Severity</th><th>Service</th>
                         <th>Environment</th><th>Started</th><th>Lasted</th><th>From</th>
-                        <th>Noticed in the run</th>
+                        <th>During the run</th>
                     </tr>
                 </thead>
                 <tbody>

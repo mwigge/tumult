@@ -122,7 +122,7 @@ cause?
 |---|---|---|
 | Receiver | Whether alerts come in, and when the last one came | `GET /api/alerts`; [`tokens`](../operate/lake-tables.md#access-and-the-schema), [`alert_events`](../operate/lake-tables.md#telemetry) |
 | Alerts | One row per alert: open or past, severity, service, environment, start, how long, and its source. Open a row for its notices and, as an Operator, its labels, description and links | `GET /api/alerts`; `alert_events` |
-| Noticed in the run | The run that caused it, with the time from the fault to the alert | `GET /api/alerts`; `alert_events`, [`run_roots`](../operate/lake-tables.md#the-views) |
+| During the run | The run on the same service whose fault came before it, with the time from the fault to the alert | `GET /api/alerts`; `alert_events`, [`run_roots`](../operate/lake-tables.md#the-views) |
 | Filters | Open or past, source, time, service and environment, kept in the URL. An open alert shows whenever it started | `GET /api/alerts` |
 | Connect Alertmanager | While no alert ever came: the lines to copy into `alertmanager.yml` | This page |
 

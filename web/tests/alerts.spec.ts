@@ -145,8 +145,19 @@ test('the page of a run says which alerts saw its fault and how fast', async ({ 
     );
     await page.goto(`/experiments/${RUN}`);
     await expect(page.getByTestId('time-to-detect')).toContainText('Time to detect: 42.0s');
+    // The link is the service and the time. It is no proof of the cause.
+    await expect(page.getByTestId('time-to-detect')).toContainText(
+        'This alert is on the same service and came after the fault. Check that it is about it.',
+    );
     await expect(page.getByRole('row', { name: /PaymentsDown/ })).toContainText('1m 15s');
     expect(asked).toEqual([`?run=${RUN}`]);
+});
+
+test('the page claims no cause for an alert', async ({ page }) => {
+    await serve(page, alertList([noticed(RUN, 42)]));
+    await page.goto('/alerts');
+    await expect(page.getByRole('columnheader', { name: 'During the run' })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('caused');
 });
 
 test('a run that no alert saw says so, and a Tumult without alerts says nothing', async ({
