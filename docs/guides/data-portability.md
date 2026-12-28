@@ -16,7 +16,7 @@ reading the evidence in other tools, and for moving runs.
 | You want to | Use | What you get | Credentials? | Brings back a working install? |
 |---|---|---|---|---|
 | Recover after a loss | `tumult store backup`, then `tumult store restore` | A backup folder | Yes | Yes |
-| Go back to the build before an upgrade | The copy before an upgrade | `lake.duckdb.v37-to-v40.bak` | Yes | Yes, with the older build |
+| Go back to the build before an upgrade | The copy before an upgrade | `lake.duckdb.v37-to-v41.bak` | Yes | Yes, with the older build |
 | Read the evidence in other tools, or keep it long term | The portable archive | Parquet per table and `_meta.json` | No | No |
 | Move runs and their evidence to another store | `tumult store export`, then `tumult import` | 6 Parquet files | No | No |
 
@@ -90,9 +90,9 @@ next to it, then upgrades the lake. The log has the event
 
 | Lake | Copy |
 |---|---|
-| `/srv/tumult/lake.duckdb` at schema 37, opened by a build of schema 40 | `/srv/tumult/lake.duckdb.v37-to-v40.bak` |
+| `/srv/tumult/lake.duckdb` at schema 37, opened by a build of schema 41 | `/srv/tumult/lake.duckdb.v37-to-v41.bak` |
 | A new lake, or one that is up to date | No copy |
-| The next upgrade of the same lake | A copy named for that upgrade, and the copy `v37-to-v40` is removed |
+| The next upgrade of the same lake | A copy named for that upgrade, and the copy `v37-to-v41` is removed |
 
 To go back, stop Tumult and copy the `.bak` file to a new name in the same
 folder. Point `TUMULT_LAKE_PATH` at it and start the older build. Tumult
@@ -103,7 +103,7 @@ The copy needs as much free disk as the lake. When the copy fails, the open
 stops and changes nothing:
 
 ```text
-could not copy the lake to /srv/tumult/lake.duckdb.v37-to-v40.bak before the upgrade from schema v37 to v40, so no schema step ran and the lake stays as it was: No space left on device (os error 28)
+could not copy the lake to /srv/tumult/lake.duckdb.v37-to-v41.bak before the upgrade from schema v37 to v41, so no schema step ran and the lake stays as it was: No space left on device (os error 28)
 ```
 
 Free space or fix the folder of the lake, then start Tumult again. The copy
@@ -161,7 +161,7 @@ the snapshot was written, not proof that every earlier event had arrived.
 The answer of `POST /api/lake/export` calls it `watermark_ns`, and
 `GET /api/lake/status` calls the map `watermarks`.
 
-What the archive holds (70 tables) and leaves out (10):
+What the archive holds (71 tables) and leaves out (10):
 
 | Holds | Leaves out |
 |---|---|

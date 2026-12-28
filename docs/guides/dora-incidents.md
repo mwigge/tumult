@@ -22,6 +22,7 @@ and how it reads each report.
 | `incident_imports` | One file you imported | `import_id`, `lei`, `source_format`, `period_from`, `period_to`, `incident_count` |
 | `incident_versions` | One report of one incident | `incident_ref`, `stage`, `submitted_at_ns`, `submitted_at_given`, `fields_json` (the ITS fields), `records_json` |
 | `incident_links` | One link of an incident | `incident_ref`, `kind` (`function`, `service`, `test`), `target`, `added_by` |
+| `incident_causes` | One cause a person [confirmed](odd-behaviour.md#read-the-cause-from-a-post-mortem) | `incident_ref`, `symptom`, `confirmed_by` |
 
 A field of a report is named by its number in the template of ITS (EU)
 2025/302. The fields the score reads:

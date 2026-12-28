@@ -82,7 +82,7 @@ and stores the run.
 | `--force` | off | Overwrite a journal that exists |
 | `--dry-run` | off | Check the file and print the plan; run nothing |
 | `--rollback-strategy <ROLLBACK_STRATEGY>` | `on-deviation` | `always`, `on-deviation` (alias `deviated`) or `never` |
-| `--baseline-mode <BASELINE_MODE>` | `full` | `full` and `skip` use the declared tolerances; `only` reads the steady-state probes once, runs no fault, load, control or rollback, and is not stored |
+| `--baseline-mode <BASELINE_MODE>` | `full` | `full` measures what is normal before the fault when the file has a `baseline:` block; `skip` leaves that out; `only` reads the steady-state probes once, runs no fault, load, control or rollback, and is not stored |
 | `--no-ingest` | off | Do not store the run |
 | `--output-format <OUTPUT_FORMAT>` | none | `json`: print the journal as JSON on stdout when the run ends; the summary goes to stderr. Not with `--dry-run` |
 | `--var <KEY=VALUE>` | none | Fill `${KEY}` in every string of the file. Repeat for more |
@@ -493,7 +493,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v41, newer than this build supports (v40); restore it with the build that made it, or a later one
+the backup holds a lake at schema v42, newer than this build supports (v41); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and

@@ -431,6 +431,7 @@ flowchart LR
 | `GET /api/alerts` | viewer | The [alerts](../guides/receive-alerts.md) of other tools, the one that started last first, each with the `run` it was noticed in. Query: `state` (`open` or `past`), `environment`, `service`, `source` (`alertmanager` or `grafana`), `range` (an open alert is listed whenever it started), `run`, `limit` (100, at most 1000). `sent`, what the source sent, is `null` for a viewer. `receiver` has the `state` and `last_notice_ns` of the receiver. `truncated` says more match. |
 | `POST /api/alerts/alertmanager` | viewer | Take the alerts of Alertmanager or Grafana. Only a [token for alerts](#a-token-for-alerts) opens it. Busy is a 503 with `Retry-After`. |
 | `GET /api/connectors` | viewer | How each [connector](../operate/connect-your-tools.md#watch-a-connector) of your environments is: `file` (`none`, `taken` or `not_taken`), and each connector with its `state` (`unknown`, `degraded`, `up`) and its `feeds`: `read_to_ns`, `last_good_ns`, `next_try_ns`, `facts`, `note`. `problem` says why a feed fails, for Operator and up. No address and no key is in it. |
+| `GET /api/odd-behaviour` | viewer | Which services are [not as usual](../guides/odd-behaviour.md) or on their way to a limit, from the hourly series of the connectors. Query: `environment`. `odd` has hours of the last 7 days with the `value`, the `usual` one, the `spread` and the `runs` of the same time. `ahead` has 7 days of each series with their range, and the `reach` of its `limit`. `too_little` says how many `hours_missing`. `compared` counts what was judged. |
 | `GET /api/dora` | viewer | The DORA score. See [DORA score](../guides/dora-score.md#the-api). |
 | `GET /api/dora/{article}` | viewer | The evidence rows behind one article. |
 | `GET /api/maturity` | viewer | The maturity level, its pillars and gates. |
@@ -472,6 +473,10 @@ Major ICT incidents of a legal entity. Formats:
 | `GET /api/incidents/{lei}/{ref}` | viewer | One incident with its `state` and its `history`: each report, in the order it was sent, with `time_given`. |
 | `POST /api/incidents/{lei}/{ref}/links` | operator | Link an incident to a function, service, workload or test. The answer is `{"added", "warnings"}`. |
 | `DELETE /api/incidents/{lei}/{ref}/links` | operator | Remove a link. Query: `kind`, `target`. The answer is `{"removed"}`. |
+| `GET /api/incidents/{lei}/{ref}/causes` | viewer | The confirmed `causes`, and the `tests` of each on each linked service: `passed`, `missing` or `no_test`. `symptoms` lists the ones to choose from. |
+| `POST /api/incidents/{lei}/{ref}/causes/read` | operator | Read a text such as a [post-mortem](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem). The answer has `proposals` and the `text_sha256`. Nothing is stored. |
+| `POST /api/incidents/{lei}/{ref}/causes` | operator | Confirm a symptom. The answer is `{"confirmed"}`. |
+| `DELETE /api/incidents/{lei}/{ref}/causes` | operator | Take a symptom back. Query: `symptom`. The answer is `{"withdrawn"}`. |
 
 | Who reads | `view` | What the answer holds |
 |---|---|---|
@@ -670,6 +675,8 @@ The CLI does the same with `tumult rollback retry <RUN_ID>`, and with
 | `POST /api/manual/plans/{id}/cancel` | `{"by"?, "reason"?}` |
 | `POST /api/incidents/import` | The file as `application/octet-stream`, at most 4 MiB. A larger one is a 413. Query: `format` (`tumult`, `fi-se-v2` or `cssf-dictir-v1`) and `link=<kind>=<target>`, once per link. For a report to an authority also `lei` (once per affected entity, one import each), `reference` (field 2.1) and `submitted_at` (RFC 3339). |
 | `POST /api/incidents/{lei}/{ref}/links` | `{"kind", "target"}`. The kind is `function`, `service`, `workload` or `test`. Any other field is a 422. |
+| `POST /api/incidents/{lei}/{ref}/causes/read` | `{"text"}`, at most 200,000 characters. A body over 1 MiB is a 413. |
+| `POST /api/incidents/{lei}/{ref}/causes` | `{"symptom", "words"?, "text_sha256"?}`. The words and the digest are those of the read. Any other text is a 400. |
 | `POST /api/risks/{id}/suppress` | `{"reason", "expires_in_days"?}` |
 | `POST /api/risks/{id}/recommend` | none. The answer holds the experiment and, when the daemon has an autopilot policy, the decision of the gate. A new experiment is a [draft](../concepts/suggested-experiments.md) of a fault or a load that fits the target: `experiment.draft` has its id. When nothing fits, the answer is a 422 that says why, and nothing is kept. |
 | `POST /api/changes` | `{"service", "version", "source", "environment"?, "previous_version"?, "changed_at_ns"?, "reference"?, "substantive"?, "by"?}`. `source` is `ci`, `deploy`, `manual` or `webhook`. `changed_at_ns` is when the change went live, the time of the request by default. `substantive` is `true` or `false`; left out, the house rule decides. Any other field is a 422. The answer is the stored change with its `id`, `recorded_by` and `recorded_at_ns`. |
