@@ -179,3 +179,24 @@ async fn of_too_many_services_with_no_numbers_the_first_by_name_are_kept_and_the
         "{note}"
     );
 }
+
+#[test]
+fn a_note_says_busiest_only_of_services_and_calls_that_have_a_rate() {
+    for (calls_per_s, words) in [(Some(2.0), "The 1 busiest"), (None, "The first 1 by name")] {
+        let service = OutsideService {
+            calls_per_s,
+            ..OutsideService::default()
+        };
+        let call = OutsideCall {
+            calls_per_s,
+            ..OutsideCall::default()
+        };
+        for facts in [
+            OutsideFacts::Services(vec![service]),
+            OutsideFacts::Calls(vec![call]),
+        ] {
+            let note = note_of(Kind::Dynatrace, false, 3, &facts).unwrap();
+            assert!(note.contains(words), "{note}");
+        }
+    }
+}

@@ -397,12 +397,36 @@ async fn an_answer_that_is_as_long_as_it_may_be_is_a_part() {
 }
 
 #[tokio::test]
-async fn a_warning_on_the_names_makes_the_calls_a_part_too() {
-    let server = stand_in();
-    let part = StandIn::records_with("[]", r#"[{"severity":"WARNING"}]"#);
-    server.teach("DQL", NODES, [part]);
+async fn a_warning_on_one_of_two_questions_makes_the_whole_a_part() {
+    let part = || StandIn::records_with("[]", r#"[{"severity":"WARNING"}]"#);
+    let shop = r#"[{"id":"SERVICE-01","name":"shop"}]"#;
+    let cut = StandIn::records_with(shop, r#"[{"severity":"WARNING"}]"#);
+    for (feed, question, reply) in [
+        (Feed::Calls, NODES, part()),
+        (Feed::Calls, CALLS, part()),
+        (Feed::Metrics, SERVICES, cut),
+        (Feed::Metrics, SERIES, part()),
+    ] {
+        let server = stand_in();
+        server.teach("DQL", question, [reply]);
 
-    assert!(read(&server, Feed::Calls, &[]).await.unwrap().partial);
+        let answer = read(&server, feed, &["shop"]).await.unwrap();
+
+        assert!(answer.partial, "{feed:?} {question}");
+        assert_eq!(questions(&server).len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn a_call_that_is_twice_in_an_answer_is_one_call() {
+    let server = stand_in();
+    let edge = r#"{"source_id":"SERVICE-01","target_id":"SERVICE-02","target_type":"SERVICE"}"#;
+    let twice = StandIn::records(&format!("[{edge},{edge}]"));
+    server.teach("DQL", CALLS, [twice]);
+
+    let answer = read(&server, Feed::Calls, &[]).await.unwrap();
+
+    assert_eq!(calls_of(&answer), [("shop", "mail", Some(true))]);
 }
 
 fn running(token: &str) -> Reply {
@@ -441,6 +465,11 @@ async fn a_question_that_does_not_end_is_stopped_so_that_it_costs_no_more() {
         let problem = read(&server, Feed::Services, &[]).await.unwrap_err();
 
         assert!(problem.to_string().contains(words), "{problem}");
+        if let Problem::TooSlow(waited) = problem {
+            // 30 times the pause of 1 ms.
+            assert_eq!(waited, Duration::from_millis(30));
+            assert_eq!(asked(&server, POLL), 30);
+        }
         assert_eq!(asked(&server, CANCEL), 1);
         let last = server.requests().pop().unwrap();
         assert!(last.starts_with(&format!("POST {CANCEL}?request-token=t ")));
@@ -506,6 +535,24 @@ async fn a_check_says_of_each_feed_whether_the_token_may_read_it() {
     );
     assert_eq!(checked.write_back, None);
     assert_eq!(asked(&server, EVENTS), 0);
+}
+
+#[tokio::test]
+async fn a_check_asks_for_the_series_of_no_service_and_for_one_minute() {
+    let server = stand_in();
+    server.teach("DQL", SERIES, [Reply::json(403, "{}")]);
+    let operator = Operator::new();
+
+    let source = source_with(&operator, &server, r#"read = ["metrics"]"#);
+    let checked = source.check().await.unwrap();
+
+    let refused = Access::No(Problem::NotAllowed);
+    assert_eq!(checked.feeds, [(Feed::Metrics, refused)]);
+    let asked = questions(&server);
+    assert!(asked[2].contains("\"SERVICE-0\""));
+    let time = |nth: usize| at(asked[0].split('"').nth(nth).unwrap());
+    // The start and the end are the second and the third text in quotes.
+    assert_eq!((time(5) - time(3)).num_seconds(), 60);
 }
 
 #[tokio::test]
