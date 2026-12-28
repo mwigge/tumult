@@ -239,7 +239,6 @@
         color: var(--text-dim);
         font-size: var(--font-size-xs);
     }
-    .actions,
     form {
         display: flex;
         flex-wrap: wrap;

@@ -142,7 +142,7 @@
     },
     "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p.actions": {
       "display": "flex",
-      "margin": "8px 0px 4px",
+      "margin": "0px 0px 4px",
       "gap": "8px"
     },
     "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p.actions > button[button].primary \"Make this test\"": {
