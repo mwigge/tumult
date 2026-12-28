@@ -241,7 +241,7 @@ One row per alert that Alertmanager or Grafana sent or that a connector found in
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
 | `id` | `VARCHAR` | no | The id of the alert: a hash of the source that told of it first, its environment, fingerprint and start. | `alert-3f1c9a0b7d2e4c5f8a6b1d0e9c7f2a34` |
-| `source` | `VARCHAR` | no | The kind of tool it is from: `alertmanager`, `grafana`, or `signoz` when a connector found it there. | `alertmanager` |
+| `source` | `VARCHAR` | no | The kind of tool it is from: `alertmanager`, `grafana`, or `signoz` or `dynatrace` when a connector found it there. | `alertmanager` |
 | `environment` | `VARCHAR` | no | The environment of the token it came with, or of the connector. | `staging` |
 | `fingerprint` | `VARCHAR` | no | What the source calls the set of labels of the alert. | `c5c1bd8d2f1f2a11` |
 | `name` | `VARCHAR` | no | The label `alertname`. | `CheckoutSlow` |
@@ -284,7 +284,7 @@ One row per pair of services that a connector saw call each other, for each conn
 | `environment` | `VARCHAR` | no | The environment that file gives the connector. | `staging` |
 | `client` | `VARCHAR` | no | The service that calls. | `checkout` |
 | `server` | `VARCHAR` | no | What it calls. SigNoz names a database by its kind. | `postgresql` |
-| `server_kind` | `VARCHAR` | yes | What the called end is: `service` or `peer`. NULL when the tool does not say, as SigNoz. | `NULL` |
+| `server_kind` | `VARCHAR` | yes | What the called end is: `service` or `peer`. NULL when the tool does not say, as SigNoz. Dynatrace says it. | `NULL` |
 | `calls_per_s` | `DOUBLE` | yes | Calls a second in the last window. NULL when the tool gives none. | `1.5` |
 | `error_share` | `DOUBLE` | yes | The share of them that failed, from 0 to 1. | `0.006` |
 | `p99_ns` | `DOUBLE` | yes | The time that 99 of 100 stay under, in ns. | `134904709.2` |

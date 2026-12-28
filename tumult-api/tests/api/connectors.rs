@@ -253,6 +253,8 @@ async fn an_alert_that_a_connector_found_is_in_the_list_with_its_source() {
         "https://signoz.example/alerts/overview?ruleId=1"
     );
     assert_eq!(list["receiver"]["last_notice_ns"], Value::Null);
-    let (_, none) = get(&srv.base, "/api/alerts?source=grafana").await;
-    assert_eq!(none["count"], 0);
+    for other in ["grafana", "dynatrace"] {
+        let (status, none) = get(&srv.base, &format!("/api/alerts?source={other}")).await;
+        assert_eq!((status, &none["count"]), (200, &json!(0)), "{none}");
+    }
 }

@@ -32,6 +32,8 @@ pub enum AlertSource {
     Grafana,
     /// `SigNoz`, read by a connector.
     Signoz,
+    /// Dynatrace, read by a connector.
+    Dynatrace,
 }
 
 impl AlertSource {
@@ -42,6 +44,7 @@ impl AlertSource {
             Self::Alertmanager => "alertmanager",
             Self::Grafana => "grafana",
             Self::Signoz => "signoz",
+            Self::Dynatrace => "dynatrace",
         }
     }
 }
