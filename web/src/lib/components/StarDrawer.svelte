@@ -27,6 +27,7 @@
         flagText,
         livenessText,
         rollupLines,
+        seenByLine,
     } from '#lib/starmap/style.js';
     import type { SameLine } from '#lib/starmap/same.js';
     import { targetQuery } from '#lib/manual.js';
@@ -303,6 +304,17 @@
             <ul class="rows">
                 {#each node.declared_by as by (by.source)}
                     <li>{declaredByLine(by)}</li>
+                {/each}
+            </ul>
+        </section>
+    {/if}
+
+    {#if node.seen_by.length > 0}
+        <section>
+            <h3>Seen by</h3>
+            <ul class="rows">
+                {#each node.seen_by as by (by.source)}
+                    <li>{seenByLine(by)}</li>
                 {/each}
             </ul>
         </section>

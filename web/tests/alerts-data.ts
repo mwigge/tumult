@@ -1,7 +1,7 @@
 // The answers of `GET /api/alerts` for the mocked tests and the style
 // snapshots: an open alert, one that a run caused, and texts that try to be
 // more than text.
-import type { Alert, AlertList, AlertReceiver } from '../src/lib/types';
+import type { Alert, AlertList, AlertReceiver, ConnectorList } from '../src/lib/types';
 import { NOW_NS } from './chart-theme-data';
 
 const MINUTE_NS = 60_000_000_000;
@@ -24,6 +24,8 @@ export const OPEN: Alert = {
     first_seen_ns: NOW_NS - 11 * MINUTE_NS,
     last_seen_ns: NOW_NS - 2 * MINUTE_NS,
     notices: 3,
+    connector: null,
+    confirmed_ns: null,
     run: null,
     sent: {
         labels: { alertname: 'CheckoutSlow', service: 'checkout', severity: 'critical' },
@@ -60,3 +62,44 @@ export const alertList = (alerts: Alert[], over: Partial<AlertList> = {}): Alert
 export const NO_ALERTS: AlertList = alertList([], {
     receiver: { state: 'off', last_notice_ns: null },
 });
+
+/** A Tumult with no connectors file. */
+export const NO_CONNECTORS: ConnectorList = { file: 'none', view: 'full', connectors: [] };
+
+/** A SigNoz that Tumult reads: the services come in, and the calls fail. */
+export const SIGNOZ: ConnectorList = {
+    file: 'taken',
+    view: 'full',
+    connectors: [
+        {
+            name: 'signoz-demo',
+            kind: 'SigNoz',
+            environment: 'demo',
+            state: 'degraded',
+            feeds: [
+                {
+                    feed: 'services',
+                    state: 'up',
+                    read_to_ns: NOW_NS - 2 * MINUTE_NS,
+                    last_good_ns: NOW_NS - 2 * MINUTE_NS,
+                    last_try_ns: NOW_NS - 2 * MINUTE_NS,
+                    next_try_ns: NOW_NS + 3 * MINUTE_NS,
+                    facts: 2,
+                    note: null,
+                    problem: null,
+                },
+                {
+                    feed: 'calls',
+                    state: 'degraded',
+                    read_to_ns: NOW_NS - 60 * MINUTE_NS,
+                    last_good_ns: NOW_NS - 60 * MINUTE_NS,
+                    last_try_ns: NOW_NS - 2 * MINUTE_NS,
+                    next_try_ns: NOW_NS + 13 * MINUTE_NS,
+                    facts: 2,
+                    note: null,
+                    problem: `the server could not be reached ${EVIL}`,
+                },
+            ],
+        },
+    ],
+};

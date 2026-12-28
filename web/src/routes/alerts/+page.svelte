@@ -1,6 +1,6 @@
 <script lang="ts">
-    // Alerts: what Alertmanager and Grafana sent, open and past, with the run
-    // of Tumult each was noticed in. The filters are in the address, so a
+    // Alerts: what other tools sent and what Tumult read there, open and past,
+    // with the run of Tumult each was noticed in, and how each connector is. The filters are in the address, so a
     // filtered list can be shared. The texts of an alert come from another
     // tool and stay text.
     import { goto } from '$app/navigation';
@@ -10,9 +10,12 @@
         ALERTS_OUTLINE_NOTE,
         ALERT_SOURCES,
         ALERT_STATES,
+        CONNECT_GUIDE_URL,
         alertLasted,
         alertState,
         alertmanagerConfig,
+        connectorLines,
+        connectorText,
         detectedText,
         receiverText,
         sourceLabel,
@@ -20,7 +23,7 @@
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
     import { RANGES } from '#lib/ranges.js';
     import { onRow } from '#lib/rows.js';
-    import type { Alert, AlertList, AlertState } from '#lib/types.js';
+    import type { Alert, AlertList, AlertState, ConnectorList } from '#lib/types.js';
     import { oneOf, withParam } from '#lib/tabs.js';
     import { webLink } from '#lib/web-link.js';
     import Badge from '#lib/components/Badge.svelte';
@@ -45,6 +48,14 @@
     let list = $state<AlertList | null>(null);
     let error = $state<string | null>(null);
     let openId = $state<string | null>(null);
+    let connectors = $state<ConnectorList | null>(null);
+    let connectorsError = $state<string | null>(null);
+
+    $effect(() => {
+        api.connectors()
+            .then((answer) => (connectors = answer))
+            .catch((e) => (connectorsError = String(e)));
+    });
 
     $effect(() => {
         const query = {
@@ -83,7 +94,7 @@
 
 <PageHeader
     title="Alerts"
-    sub="What Alertmanager and Grafana sent, and the test runs they came during"
+    sub="What your tools sent or Tumult read there, and the test runs they came during"
 />
 
 <div class="filters">
@@ -125,6 +136,27 @@
         Receiver <Badge kind="receiver" value={list.receiver.state} />
         <span class="dim">{receiverText(list.receiver)}</span>
     </p>
+    {#if connectorsError}
+        <p class="receiver dim">The state of the connectors did not load: {connectorsError}</p>
+    {:else if connectors?.file === 'not_taken'}
+        <p class="receiver" data-testid="connectors-not-taken">
+            Connectors <Badge kind="receiver" value="degraded" />
+            <span class="dim">
+                The connectors file breaks a rule, so no tool is read. The log of tumultd says which
+                rule.
+            </span>
+        </p>
+    {/if}
+    {#each connectors?.connectors ?? [] as connector (connector.name)}
+        <div class="receiver" data-testid="connector">
+            Connector {connector.name}
+            <Badge kind="receiver" value={connector.state} />
+            <span class="dim">{connectorText(connector)}</span>
+            {#each connectorLines(connector) as line (line)}
+                <div class="dim">{line}</div>
+            {/each}
+        </div>
+    {/each}
     {#if list.alerts.length === 0 && (filtered || list.receiver.last_notice_ns !== null)}
         <State kind="empty" panel action={{ href: '/alerts', label: 'Clear the filters' }}>
             No alert started in this time that fits the filters, and none of them is open.
@@ -147,7 +179,8 @@
                 )}</pre>
             <p class="dim">
                 For Grafana, and for what Tumult does with an alert, see
-                <a href={ALERTS_GUIDE_URL}>Receive alerts</a>.
+                <a href={ALERTS_GUIDE_URL}>Receive alerts</a>. Tumult can also read the alerts of
+                SigNoz itself, see <a href={CONNECT_GUIDE_URL}>Connect Tumult to your tools</a>.
             </p>
         </Panel>
     {:else}
@@ -212,6 +245,13 @@
                                         <dd>
                                             {fmtTs(alert.last_seen_ns)}, {alert.notices} in all
                                         </dd>
+                                        {#if alert.connector !== null && alert.confirmed_ns !== null}
+                                            <dt>Last found</dt>
+                                            <dd>
+                                                {fmtTs(alert.confirmed_ns)}, by the connector
+                                                {alert.connector}
+                                            </dd>
+                                        {/if}
                                         {#if alert.sent?.description}
                                             <dt>Description</dt>
                                             <dd>{alert.sent.description}</dd>

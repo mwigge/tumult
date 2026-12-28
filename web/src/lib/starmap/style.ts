@@ -16,9 +16,11 @@ import type {
     StarLiveness,
     StarNode,
     StarRel,
+    StarSeenBy,
 } from '../types.js';
 import type { Point } from './layout.js';
 import { percent } from '../slos.js';
+import { fmtAgo, fmtDuration } from '../api.js';
 import { strong, tip } from '../tooltip';
 import type { Tip, TipLine } from '../tooltip';
 
@@ -470,6 +472,22 @@ export function declaredByLine(by: StarDeclaredBy): string {
     return `${by.source}, imported ${at}${said.length > 0 ? `: ${said.join(', ')}` : ''}`;
 }
 
+/** What a connected tool measured of a service or a call; empty when it says nothing. */
+function measured(by: StarSeenBy): string {
+    const said = [
+        by.calls_per_s === null ? null : `${Number(by.calls_per_s.toPrecision(3))} calls/s`,
+        by.error_share === null ? null : `${percent(by.error_share)} errors`,
+        by.p99_ns === null ? null : `p99 ${fmtDuration(by.p99_ns)}`,
+    ].filter((part) => part !== null);
+    return said.length > 0 ? `: ${said.join(', ')}` : '';
+}
+
+/** Which connected tool saw a service or a call, when, and what it measured. */
+export function seenByLine(by: StarSeenBy): string {
+    const at = `last seen ${fmtAgo(by.last_seen_ns)}, first ${fmtAgo(by.first_seen_ns)}`;
+    return `${by.source}, ${at}${measured(by)}`;
+}
+
 const LIVENESS_TEXT: Record<StarLiveness, string> = {
     live: 'live: entity events report it',
     expired: 'expired: no entity event in three report intervals',
@@ -571,6 +589,7 @@ function detailLines(n: StarNode): string[] {
     // An SLO is saved in Krönika, and its numbers come from telemetry.
     if (n.declared && n.kind !== 'slo') lines.push('declared only, not seen in telemetry');
     for (const by of n.declared_by) lines.push(`declared by ${declaredByLine(by)}`);
+    for (const by of n.seen_by) lines.push(`seen by ${seenByLine(by)}`);
     if (n.liveness) lines.push(livenessText(n.liveness));
     if (n.members !== null) lines.push(`${n.members} nodes collapsed; click to expand`);
     return lines;
@@ -619,8 +638,9 @@ export function concentrationNote(n: StarNode): string {
 export function edgeTooltipHtml(e: StarEdge): Tip {
     const head = `${e.from} ${REL_TEXT[e.rel]} ${e.to}`;
     const by = (e.declared_by ?? []).map((one) => `declared by ${declaredByLine(one)}`);
-    if (e.weight === undefined) return tip(head, `source: ${e.source}`, ...by);
-    return tip(head, `${e.weight} calls, ${e.errors ?? 0} errors · source: ${e.source}`);
+    const seen = (e.seen_by ?? []).map((one) => `seen by ${seenByLine(one)}`);
+    if (e.weight === undefined) return tip(head, `source: ${e.source}`, ...by, ...seen);
+    return tip(head, `${e.weight} calls, ${e.errors ?? 0} errors · source: ${e.source}`, ...seen);
 }
 
 /** Tooltip of a PART_OF link: which node is part of which, and where that comes from. */

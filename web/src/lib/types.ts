@@ -448,6 +448,23 @@ export interface StarDeclaredBy {
     imported_at_ns: number | null;
 }
 
+/**
+ * A connected tool, such as SigNoz, that saw a service or a call. The numbers
+ * are of its last window; those of two tools are never added up.
+ */
+export interface StarSeenBy {
+    /** The name of the connector. */
+    source: string;
+    first_seen_ns: number;
+    last_seen_ns: number;
+    /** When Tumult last asked the tool, and it was there. */
+    confirmed_ns: number;
+    calls_per_s: number | null;
+    /** The share of the calls that failed, from 0 to 1. */
+    error_share: number | null;
+    p99_ns: number | null;
+}
+
 /** One fact telemetry reported about a node, as the senders said it. */
 export interface StarDetail {
     key: StarDetailKey;
@@ -490,6 +507,8 @@ export interface StarNode {
     declared: boolean;
     /** The sources of the declared topology that declare a service, the one that counts first. */
     declared_by: StarDeclaredBy[];
+    /** The connected tools that saw a service, by name. */
+    seen_by: StarSeenBy[];
     /** How recently entity events reported a workload or a host; null when none did. */
     liveness: StarLiveness | null;
     /** Addresses, versions and identifiers of a host, a service or an external peer. */
@@ -537,9 +556,11 @@ export interface StarEdge {
     from: string;
     to: string;
     rel: StarRel;
-    source: 'telemetry' | 'observed' | 'evidence' | 'declared';
+    source: 'telemetry' | 'observed' | 'evidence' | 'reported' | 'declared';
     /** The sources that declare a `depends_on` edge; left out on every other edge. */
     declared_by?: StarDeclaredBy[];
+    /** The connected tools that saw a `calls` edge; left out when none did. */
+    seen_by?: StarSeenBy[];
     weight?: number;
     errors?: number;
     avg_duration_ns?: number;
@@ -1229,7 +1250,7 @@ export interface AlertSent {
 /** An alert of another tool. Its texts come from outside. */
 export interface Alert {
     id: string;
-    source: 'alertmanager' | 'grafana';
+    source: 'alertmanager' | 'grafana' | 'signoz';
     environment: string;
     fingerprint: string;
     name: string;
@@ -1240,7 +1261,12 @@ export interface Alert {
     resolved_at_ns: number | null;
     first_seen_ns: number;
     last_seen_ns: number;
+    /** How many messages told of it: 0 when only a connector found it. */
     notices: number;
+    /** The connector that found it in its tool; null when only messages told of it. */
+    connector: string | null;
+    /** When that connector last found it. */
+    confirmed_ns: number | null;
     /** The run it was noticed in, with the time from the fault to the alert. */
     run: { id: string; name: string | null; detected_after_ns: number } | null;
     sent: AlertSent | null;
@@ -1259,6 +1285,42 @@ export interface AlertList {
     truncated: boolean;
     view: 'full' | 'outline';
     receiver: AlertReceiver;
+}
+
+/** How a connector, or one feed of it, is: `unknown` before the first try. */
+export type ConnectorState = 'unknown' | 'degraded' | 'up';
+
+/** One thing a connector does: a feed it reads, or `runs` that it sends back. */
+export interface ConnectorFeed {
+    feed: string;
+    state: ConnectorState;
+    /** The end of the last window that was read. */
+    read_to_ns: number | null;
+    last_good_ns: number | null;
+    last_try_ns: number | null;
+    next_try_ns: number | null;
+    /** How many facts the last good try brought; for `runs`, all that were sent. */
+    facts: number | null;
+    note: string | null;
+    /** Why the last try failed, for Operator and up. */
+    problem: string | null;
+}
+
+/** A tool of others that Tumult reads. */
+export interface Connector {
+    name: string;
+    kind: string;
+    environment: string;
+    state: ConnectorState;
+    feeds: ConnectorFeed[];
+}
+
+/** `GET /api/connectors`. */
+export interface ConnectorList {
+    /** `not_taken`: the operator named a file that breaks a rule. */
+    file: 'none' | 'not_taken' | 'taken';
+    view: 'full' | 'outline';
+    connectors: Connector[];
 }
 
 /** The filters of `GET /api/alerts`; an empty one is left out. */

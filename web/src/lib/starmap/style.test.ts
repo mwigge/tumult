@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chartTokens } from '../echarts.js';
 import type { ChartTheme } from '../echarts.js';
 import type { StarEdge, StarNode, StarSlo } from '../types.js';
@@ -30,6 +30,7 @@ import {
     toLink,
     toSpineLink,
     tooltipHtml,
+    seenByLine,
 } from './style.js';
 import type { StyleContext } from './style.js';
 
@@ -70,6 +71,7 @@ function node(over: Partial<StarNode> = {}): StarNode {
         rollup: null,
         declared: false,
         declared_by: [],
+        seen_by: [],
         liveness: null,
         details: [],
         children: 0,
@@ -672,6 +674,48 @@ describe('who declared a node or an edge', () => {
         const calls: StarEdge = { ...edge, rel: 'calls', source: 'observed', weight: 3 };
         expect(edgeTooltipHtml(calls).html).not.toContain('declared by');
         expect(edgeTooltipHtml(calls).html).toContain('source: observed');
+    });
+});
+
+describe('who saw a service or a call', () => {
+    beforeEach(() => void vi.useFakeTimers({ now: 1_795_000_000_000 }));
+    afterEach(() => void vi.useRealTimers());
+
+    const ago = (minutes: number) => (1_795_000_000_000 - minutes * 60_000) * 1_000_000;
+    const signoz = {
+        source: 'signoz-<b>',
+        first_seen_ns: ago(180),
+        last_seen_ns: ago(4),
+        confirmed_ns: ago(4),
+        calls_per_s: 0.13527,
+        error_share: 0.00616,
+        p99_ns: 134_904_709,
+    };
+
+    it('names the tool, when it saw it, and what it measured', () => {
+        expect(seenByLine(signoz)).toBe(
+            'signoz-<b>, last seen 4m ago, first 3h ago: 0.135 calls/s, 0.62 % errors, p99 135ms',
+        );
+        const quiet = { ...signoz, calls_per_s: null, error_share: null, p99_ns: null };
+        expect(seenByLine(quiet)).toBe('signoz-<b>, last seen 4m ago, first 3h ago');
+    });
+
+    it('is in the tooltip of a node and of a call, escaped, beside the own numbers', () => {
+        const { html } = tooltipHtml(node({ seen_by: [signoz] }), ctx());
+        expect(html).toContain('seen by signoz-&lt;b&gt;, last seen 4m ago');
+        const call: StarEdge = {
+            id: 'svc:a|calls|svc:b',
+            from: 'svc:a',
+            to: 'svc:b',
+            rel: 'calls',
+            source: 'reported',
+            seen_by: [signoz],
+        };
+        expect(edgeTooltipHtml(call).html).toContain('source: reported');
+        expect(edgeTooltipHtml(call).html).toContain('seen by signoz-&lt;b&gt;');
+        const own = edgeTooltipHtml({ ...call, source: 'observed', weight: 3 }).html;
+        expect(own).toContain('3 calls, 0 errors');
+        expect(own).toContain('seen by signoz-&lt;b&gt;');
     });
 });
 

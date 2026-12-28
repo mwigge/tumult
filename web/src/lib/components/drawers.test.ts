@@ -99,6 +99,7 @@ const node: StarNode = {
     rollup: null,
     declared: false,
     declared_by: [],
+    seen_by: [],
     liveness: null,
     details: [],
     children: 0,
@@ -196,6 +197,32 @@ describe('the Star Map drawer', () => {
         expect(body).toContain('Check: two sources name another owner or tier');
         const none = html(render(StarDrawer, { props: { ...props, node } }).body);
         expect(none).not.toContain('Declared by');
+    });
+
+    it('says which connected tool saw a service, and that it is no declaration', () => {
+        const seen: StarNode = {
+            ...node,
+            kind: 'service',
+            seen_by: [
+                {
+                    source: 'signoz-<b>',
+                    first_seen_ns: 1,
+                    last_seen_ns: 2,
+                    confirmed_ns: 2,
+                    calls_per_s: 1.5,
+                    error_share: 0.25,
+                    p99_ns: null,
+                },
+            ],
+        };
+        const props = { node: seen, range: '7d', onclose: close, onfocus: close };
+        const body = html(render(StarDrawer, { props }).body);
+        expect(body).toMatch(/<h3[^>]*>Seen by<\/h3>/);
+        expect(body).toContain('signoz-&lt;b>, last seen');
+        expect(body).toContain('1.5 calls/s, 25.00 % errors');
+        expect(body).not.toContain('Declared by');
+        const none = html(render(StarDrawer, { props: { ...props, node } }).body);
+        expect(none).not.toContain('Seen by');
     });
 
     it('has no technology line for a node that has none', () => {

@@ -16,6 +16,7 @@ import type {
     CreateTokenResponse,
     CreateUserResponse,
     CatalogResponse,
+    ConnectorList,
     CreateWebhookResponse,
     Dimensions,
     DraftDetail,
@@ -344,7 +345,7 @@ export const api = {
         return (await resp.json()) as { removed: boolean };
     },
 
-    // --- Alerts: what Alertmanager and Grafana sent -------------------------
+    // --- Alerts: what other tools sent, and what Tumult reads there ----------
 
     /** The alerts of other tools. An empty filter is left out. */
     alerts: (query: AlertQuery = {}) => {
@@ -352,6 +353,9 @@ export const api = {
         const q = new URLSearchParams(given).toString();
         return get<AlertList>(`/api/alerts${q ? `?${q}` : ''}`);
     },
+
+    /** How far each connector is with the tool it reads. */
+    connectors: () => get<ConnectorList>('/api/connectors'),
 
     // --- The DR view: due register and DR tests -----------------------------
 

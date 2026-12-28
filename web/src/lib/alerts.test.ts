@@ -4,12 +4,14 @@ import {
     alertLasted,
     alertState,
     alertmanagerConfig,
+    connectorLines,
+    connectorText,
     detectedText,
     firstAlert,
     receiverText,
     sourceLabel,
 } from './alerts';
-import type { Alert } from './types';
+import type { Alert, Connector, ConnectorFeed } from './types';
 
 const S = 1_000_000_000;
 const NOW_MS = 1_795_000_000_000;
@@ -28,6 +30,8 @@ const alert = (over: Partial<Alert> = {}): Alert => ({
     first_seen_ns: 101 * S,
     last_seen_ns: 101 * S,
     notices: 1,
+    connector: null,
+    confirmed_ns: null,
     run: null,
     sent: null,
     ...over,
@@ -78,4 +82,57 @@ test('the lines for Alertmanager name the address of this Tumult', () => {
 test('a source has the name of its tool', () => {
     expect(sourceLabel('grafana')).toBe('Grafana');
     expect(sourceLabel('alertmanager')).toBe('Alertmanager');
+    expect(sourceLabel('signoz')).toBe('SigNoz');
+});
+
+describe('a connector', () => {
+    beforeEach(() => void vi.useFakeTimers({ now: NOW_MS }));
+    afterEach(() => void vi.useRealTimers());
+
+    const ago = (seconds: number) => (NOW_MS - seconds * 1000) * 1_000_000;
+    const feed = (name: string, over: Partial<ConnectorFeed> = {}): ConnectorFeed => ({
+        feed: name,
+        state: 'up',
+        read_to_ns: ago(120),
+        last_good_ns: ago(120),
+        last_try_ns: ago(120),
+        next_try_ns: ago(-180),
+        facts: 2,
+        note: null,
+        problem: null,
+        ...over,
+    });
+    const connector = (feeds: ConnectorFeed[]): Connector => ({
+        name: 'signoz-demo',
+        kind: 'SigNoz',
+        environment: 'demo',
+        state: 'up',
+        feeds,
+    });
+
+    test('says what it does and when it last worked', () => {
+        const older = feed('runs', { last_good_ns: ago(7200) });
+        expect(connectorText(connector([feed('services'), older]))).toBe(
+            'SigNoz, demo: services, runs sent back; last good read 2m ago.',
+        );
+        const never = feed('alerts', { state: 'unknown', last_good_ns: null });
+        expect(connectorText(connector([never]))).toContain('alerts; nothing read yet.');
+    });
+
+    test('has a line for each feed that fails or has a note, and none for the others', () => {
+        const failed = { state: 'degraded', last_good_ns: ago(3600) } as const;
+        const lines = connectorLines(
+            connector([
+                feed('services'),
+                feed('calls', { ...failed, problem: 'the server could not be reached' }),
+                feed('alerts', { ...failed, last_good_ns: null }),
+                feed('metrics', { note: 'Tumult knows no service yet' }),
+            ]),
+        );
+        expect(lines).toEqual([
+            'calls: the server could not be reached. It last worked 1h ago.',
+            'alerts: the last try failed. An Operator reads why.',
+            'metrics: Tumult knows no service yet.',
+        ]);
+    });
 });

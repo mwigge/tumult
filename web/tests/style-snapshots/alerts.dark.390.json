@@ -149,6 +149,15 @@
       "box-shadow": "rgb(51, 64, 76) -1px 0px 0px 0px",
       "padding": "4px 12px"
     },
+    "div.shell > main[main].main > div.filters > div[group].seg \"source of the alerts\" > button[button] \"SigNoz\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "box-shadow": "rgb(51, 64, 76) -1px 0px 0px 0px",
+      "padding": "4px 12px"
+    },
     "div.shell > main[main].main > div.filters > div[group].seg \"time range\"": {
       "display": "flex",
       "border-top": "1px solid rgb(51, 64, 76)",
@@ -235,6 +244,28 @@
     "div.shell > main[main].main > p[paragraph].receiver > span.dim": {
       "color": "rgb(139, 152, 165)",
       "display": "inline"
+    },
+    "div.shell > main[main].main > div.receiver": {
+      "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 16px"
+    },
+    "div.shell > main[main].main > div.receiver > span.badge.warn": {
+      "color": "rgb(245, 158, 11)",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.205333 0.177804 0.117333)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.receiver > span.dim": {
+      "color": "rgb(139, 152, 165)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.receiver > div.dim": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
     },
     "div.shell > main[main].main > div.panel": {
       "display": "block",

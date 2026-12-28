@@ -4,7 +4,7 @@
 // makes a link of an address that is not on the web.
 
 import { fmtAgo, fmtDuration } from './api';
-import type { Alert, AlertReceiver, AlertState } from './types';
+import type { Alert, AlertReceiver, AlertState, Connector, ConnectorFeed } from './types';
 
 /** The guide that connects Alertmanager and Grafana. */
 export const ALERTS_GUIDE_URL = 'https://tumult.rs/guides/receive-alerts.html';
@@ -20,16 +20,47 @@ export const ALERT_STATES: readonly { value: AlertState | 'all'; label: string }
     { value: 'past', label: 'past' },
 ];
 
-/** The kinds of tool that send alerts. */
+/** The kinds of tool that alerts come from. */
 export const ALERT_SOURCES = [
     { value: 'all', label: 'all' },
     { value: 'alertmanager', label: 'Alertmanager' },
     { value: 'grafana', label: 'Grafana' },
+    { value: 'signoz', label: 'SigNoz' },
 ] as const;
 
 /** The name of the tool `source`. */
 export const sourceLabel = (source: Alert['source']): string =>
-    source === 'grafana' ? 'Grafana' : 'Alertmanager';
+    ALERT_SOURCES.find((known) => known.value === source)?.label ?? source;
+
+/** The guide that connects SigNoz. */
+export const CONNECT_GUIDE_URL = 'https://tumult.rs/operate/connect-your-tools.html';
+
+/** What a feed of a connector is called in a sentence. */
+const feedName = (feed: ConnectorFeed): string =>
+    feed.feed === 'runs' ? 'runs sent back' : feed.feed;
+
+/** What a connector reads and sends, and when it last worked. */
+export function connectorText(connector: Connector): string {
+    const does = connector.feeds.map(feedName).join(', ');
+    const good = connector.feeds.map((feed) => feed.last_good_ns ?? 0);
+    const last = Math.max(0, ...good);
+    const when = last === 0 ? 'nothing read yet' : `last good read ${fmtAgo(last)}`;
+    return `${connector.kind}, ${connector.environment}: ${does}; ${when}.`;
+}
+
+/** One line for each feed of a connector that a person should look at. */
+export function connectorLines(connector: Connector): string[] {
+    return connector.feeds.flatMap((feed) => {
+        const name = feedName(feed);
+        if (feed.state === 'degraded') {
+            const why = feed.problem ?? 'the last try failed. An Operator reads why';
+            const last =
+                feed.last_good_ns === null ? '' : ` It last worked ${fmtAgo(feed.last_good_ns)}.`;
+            return [`${name}: ${why.replace(/\.$/, '')}.${last}`];
+        }
+        return feed.note === null ? [] : [`${name}: ${feed.note}.`];
+    });
+}
 
 /** What the state of the receiver means, and what to do. */
 export function receiverText(receiver: AlertReceiver): string {

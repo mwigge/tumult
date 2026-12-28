@@ -23,7 +23,7 @@ import type {
     Webhook,
 } from '../src/lib/types';
 import { bodies, HOUR_NS, NOW_MS, NOW_NS } from './chart-theme-data';
-import { alertList, noticed, NO_ALERTS, OPEN } from './alerts-data';
+import { alertList, noticed, NO_ALERTS, NO_CONNECTORS, OPEN, SIGNOZ } from './alerts-data';
 import { answerOf, fullLake } from './dr-data';
 import { article24SloCost, dora, maturity, tree } from './dora-data';
 import {
@@ -754,7 +754,10 @@ export const PAGES: SnapshotPage[] = [
         name: 'alerts',
         path: '/alerts',
         heading: 'Alerts',
-        api: { '/api/alerts': alertList([OPEN, noticed('exp-1', 42)]) },
+        api: {
+            '/api/alerts': alertList([OPEN, noticed('exp-1', 42)]),
+            '/api/connectors': SIGNOZ,
+        },
     },
     {
         name: 'incidents',
@@ -1044,7 +1047,7 @@ export const STATES: SnapshotPage[] = [
         shows: 'no alert yet',
         phoneToo: true,
         heading: 'Alerts',
-        api: { '/api/alerts': NO_ALERTS },
+        api: { '/api/alerts': NO_ALERTS, '/api/connectors': NO_CONNECTORS },
     },
     stateOf('manual', {
         name: 'manual-plans-open',

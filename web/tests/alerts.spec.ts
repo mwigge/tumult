@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-import type { Alert, AlertList } from '../src/lib/types';
-import { alertList, EVIL, noticed, NO_ALERTS, OPEN } from './alerts-data';
+import type { Alert, AlertList, ConnectorList } from '../src/lib/types';
+import { alertList, EVIL, noticed, NO_ALERTS, NO_CONNECTORS, OPEN, SIGNOZ } from './alerts-data';
 import { NOW_MS } from './chart-theme-data';
 
 // The route of the alerts is mocked as the API gives it. The API tests of
@@ -11,7 +11,11 @@ import { NOW_MS } from './chart-theme-data';
 const RUN = 'exp-1';
 
 /** Answer the API with `list`; the queries the page sent to the alerts. */
-async function serve(page: Page, list: AlertList): Promise<string[]> {
+async function serve(
+    page: Page,
+    list: AlertList,
+    connectors: ConnectorList = NO_CONNECTORS,
+): Promise<string[]> {
     const asked: string[] = [];
     await page.clock.setFixedTime(NOW_MS);
     await page.route('**/api/**', async (route) => {
@@ -23,6 +27,7 @@ async function serve(page: Page, list: AlertList): Promise<string[]> {
             asked.push(url.search);
             body = list;
         }
+        if (url.pathname === '/api/connectors') body = connectors;
         if (url.pathname === `/api/experiments/${RUN}`)
             body = {
                 experiment: { id: RUN, name: 'pg-failover', started_ns: 1, status: 'completed' },
@@ -214,4 +219,35 @@ test('an admin makes a token for the alerts of one environment', async ({ page }
     await mint.click();
     await expect(page.getByText('kro_shown_once')).toBeVisible();
     expect(sent).toEqual({ name: 'alertmanager', kind: 'alerts', environment: 'staging' });
+});
+
+test('each connector has a line with its state, and what fails says why', async ({ page }) => {
+    const found: Alert = {
+        ...OPEN,
+        source: 'signoz',
+        notices: 0,
+        connector: 'signoz-demo',
+        confirmed_ns: OPEN.last_seen_ns,
+    };
+    await serve(page, alertList([found]), SIGNOZ);
+    await page.goto('/alerts');
+
+    const line = page.getByTestId('connector');
+    await expect(line).toHaveCount(1);
+    for (const text of ['signoz-demo', 'degraded', 'services, calls', 'last good read 2m ago'])
+        await expect(line).toContainText(text);
+    await expect(line).toContainText('calls: the server could not be reached');
+    await expect(line).toContainText('It last worked 1h ago.');
+    await expect(line.locator('img')).toHaveCount(0);
+    const row = page.getByRole('row', { name: /CheckoutSlow/ });
+    await expect(row).toContainText('SigNoz');
+    await row.getByRole('button').click();
+    await expect(page.getByTestId('alert-detail')).toContainText('by the connector signoz-demo');
+});
+
+test('a connectors file that was not taken is told on the page', async ({ page }) => {
+    await serve(page, NO_ALERTS, { ...NO_CONNECTORS, file: 'not_taken' });
+    await page.goto('/alerts');
+    await expect(page.getByTestId('connectors-not-taken')).toContainText('The log of tumultd');
+    await expect(page.getByTestId('connector')).toHaveCount(0);
 });
