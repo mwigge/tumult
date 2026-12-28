@@ -308,9 +308,10 @@ fn paragraphs(text: &str) -> Vec<String> {
 /// Whether `line` is the title of a part: `# Root cause`, `**Trigger**` or
 /// `Root cause:`.
 fn is_title(line: &str) -> bool {
-    line.starts_with('#')
-        || (line.len() > 4 && line.starts_with("**") && line.ends_with("**"))
-        || (line.ends_with(':') && words_of(line).len() <= WORDS_OF_A_TITLE)
+    let bold = line.strip_prefix("**");
+    let is_bold = bold.is_some_and(|rest| rest.ends_with("**"));
+    let is_short = words_of(line).len() <= WORDS_OF_A_TITLE;
+    line.starts_with('#') || is_bold || (is_short && line.ends_with(':'))
 }
 
 /// Whether the title `line` is one of a part that says what the cause was.
@@ -558,6 +559,38 @@ many connections, and every new request was refused.
             symptoms("No page came. The disk was full, a disk full."),
             ["disk"]
         );
+    }
+
+    #[test]
+    fn a_title_or_a_point_of_a_list_begins_a_new_part_without_an_empty_line() {
+        for title in ["# Root cause", "Root cause:"] {
+            let found = proposed(&format!("We looked.\n{title}\nThe disk was full."));
+            assert!(found[0].under_a_cause, "{title}");
+            assert_eq!(found[0].sentence, "The disk was full.");
+        }
+        let found = proposed("What we saw\n- the disk was full\n- people waited");
+        assert_eq!(found[0].sentence, "- the disk was full");
+    }
+
+    #[test]
+    fn the_sentence_shown_is_the_first_one_under_the_cause_else_the_first() {
+        let shown = |text: &str| proposed(text)[0].sentence.clone();
+        assert_eq!(shown("A disk full. Again a disk full."), "A disk full.");
+        let text = "A disk full.\n# Cause\nOne disk full. Two disk full.\n# End\nNo more.";
+        assert_eq!(shown(text), "One disk full.");
+    }
+
+    #[test]
+    fn a_line_that_only_looks_like_a_title_is_none() {
+        for line in [
+            "This is the cause that we all thought of first:",
+            "The cause was unknown",
+            "**Cause** unknown",
+        ] {
+            let found = proposed(&format!("{line}\nThe disk was full."));
+            assert_eq!(found[0].symptom, "disk");
+            assert!(!found[0].under_a_cause, "{line}");
+        }
     }
 
     #[test]
