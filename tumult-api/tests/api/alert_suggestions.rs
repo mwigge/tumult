@@ -18,7 +18,11 @@ const T0: i64 = 1_795_000_000 * NS;
 /// A server in `daemon` that knows the Redis server `cache` of staging and
 /// of prod, and a token for the alerts of each.
 async fn lab(daemon: Option<&str>) -> (People, String, String) {
-    let p = people(spawn_server_in(daemon).await).await;
+    lab_on(spawn_server_in(daemon).await).await
+}
+
+async fn lab_on(srv: TestServer) -> (People, String, String) {
+    let p = people(srv).await;
     for environment in ["staging", "prod"] {
         let toon = redis(environment);
         let hash = tumult_lake::definition_hash(&toon);
@@ -160,6 +164,32 @@ async fn each_alert_says_which_test_it_leads_to_or_why_there_is_none() {
         assert!(test["why_not"].as_str().unwrap().contains(why), "{test}");
         assert!(!test["what_to_do"].as_str().unwrap().is_empty(), "{test}");
     }
+}
+
+/// The tool policy of this server lists no target, so it runs no such test.
+#[tokio::test]
+async fn a_test_that_the_daemon_would_not_run_is_not_offered() {
+    let dir = tempfile::tempdir().unwrap();
+    let policy = dir.path().join("tools.toon");
+    std::fs::write(&policy, "").unwrap();
+    let (p, staging, _) = lab_on(spawn_server_under_the_policy_file(policy).await).await;
+    sent(&p, &staging, &alert("CacheDown", 0)).await;
+
+    let list = suggestions(&p, &p.olga).await;
+
+    assert_eq!(
+        (&list["total"], &list["suggestions"]),
+        (&json!(0), &json!([]))
+    );
+    assert_eq!(list["without_a_test"], 1);
+    let test = test_of(&p, "CacheDown").await;
+    assert_eq!(test["can_make"], false, "{test}");
+    let why = test["why_not"].as_str().unwrap();
+    assert!(
+        why.starts_with("The daemon would not run the test: "),
+        "{why}"
+    );
+    assert!(test["what_to_do"].as_str().unwrap().contains("admin"));
 }
 
 #[tokio::test]

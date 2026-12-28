@@ -50,18 +50,14 @@ pub(crate) async fn alert_tests(
         .await
         .map_err(|e| internal(format!("the generator failed: {e}")))?;
     let mut refused = BTreeMap::new();
-    let mut checked = 0;
-    for one in &found.all {
-        let FromAlerts::Suggested { candidate, .. } = &one.came_of_it else {
-            continue;
-        };
-        if checked == MAX_SUGGESTIONS {
-            break;
-        }
-        checked += 1;
-        if let Err(answer) = crate::runs::checked(state, &candidate.draft, &HashMap::new()).await? {
+    let suggested = found.all.iter().filter_map(|one| match &one.came_of_it {
+        FromAlerts::Suggested { candidate, .. } => Some((&one.id, &candidate.draft)),
+        _ => None,
+    });
+    for (id, draft) in suggested.take(MAX_SUGGESTIONS) {
+        if let Err(answer) = crate::runs::checked(state, draft, &HashMap::new()).await? {
             let why = answer["error"].as_str().unwrap_or_default().to_string();
-            refused.insert(one.id.clone(), why);
+            refused.insert(id.clone(), why);
         }
     }
     Ok(AlertTests { found, refused })
