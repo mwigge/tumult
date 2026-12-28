@@ -11,7 +11,7 @@ use tumult_core::types::{holds_a_key, ActivityType, Experiment, LoadTool, Provid
 use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow, Reader, Store, StoreError};
 use tumult_plugin::discovery::DiscoveryReport;
 
-use super::alerts::{is_a_suggestion, AlertSuggestions, PutAway};
+use super::alerts::{AlertSuggestions, PutAway};
 use super::draft::names_this_machine;
 use super::fit::{script_sources, ArgumentSource, FitTable, Property};
 use super::generate::{
@@ -324,12 +324,12 @@ pub fn suggest(path: &Path, limit: usize) -> Result<(Generated, Vec<String>), St
     Ok((generated, lake.registered.unreadable))
 }
 
-/// The suggestions from alerts that a person put away. They are kept with the
-/// findings that a person accepted, each under its own id.
+/// What a person put away: the suggestions from alerts, among the findings that
+/// a person accepted. Each has an id of its own, by which a suggestion finds
+/// its row.
 fn put_away_in(reader: &Reader) -> Result<Vec<PutAway>, StoreError> {
     let accepted = reader.list_risk_suppressions()?.into_iter();
-    let of_alerts = accepted.filter(|row| is_a_suggestion(&row.risk_id));
-    Ok(of_alerts
+    Ok(accepted
         .map(|row| PutAway {
             suggestion: row.risk_id,
             reason: row.reason,

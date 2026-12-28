@@ -199,7 +199,7 @@ impl Made {
         journal.ended_at_ns = journal.started_at_ns + SECOND_NS;
         journal.duration_ms = 1_000;
         for result in &mut journal.method_results {
-            result.started_at_ns = journal.started_at_ns;
+            result.started_at_ns = journal.started_at_ns + SECOND_NS / 2;
         }
         let store = AnalyticsStore::open(&self.path).unwrap();
         store
@@ -359,6 +359,24 @@ fn a_pod_that_is_slow_gets_a_fault_that_the_run_waits_for() {
 }
 
 #[test]
+fn a_workload_with_no_labels_gets_no_fault_and_the_reason_names_what_is_missing() {
+    let mut unnamed = shop(TargetClass::K8sWorkload, "staging");
+    let ready = "tumult-kubernetes::deployment_is_ready";
+    let look = step(ready, true, &[("namespace", "web"), ("name", "shop")]);
+    unnamed.method = vec![look];
+    let made = Made::new(&[unnamed]);
+    made.alerted(&[alert("ShopHighLatency", 0)], 0);
+
+    let suggestion = made.suggestion();
+
+    let why = why_not(&suggestion);
+    assert!(
+        why.contains("it needs label_selector, a selector that Tumult does not know"),
+        "{why}"
+    );
+}
+
+#[test]
 fn a_locked_table_is_the_one_a_step_names_in_the_same_database() {
     let locks = |experiment: Experiment| {
         let made = Made::new(&[experiment]);
@@ -377,6 +395,11 @@ fn a_locked_table_is_the_one_a_step_names_in_the_same_database() {
         "{}",
         candidate.blast_radius
     );
+    // No other fault acts on the table.
+    let made = Made::new(&[shop(TargetClass::Postgres, "staging")]);
+    let all = made.lake().suggest(20).candidates;
+    let of_a_table = all.iter().filter(|c| c.blast_radius.contains("the table"));
+    assert_eq!((all.len(), of_a_table.count()), (4, 1));
     // The check of the draft logs in, and names no table.
     assert_eq!(candidate.draft.matches("pg_table").count(), 1);
 
@@ -475,8 +498,15 @@ fn a_run_that_passed_since_answers_the_alert_until_it_fires_again() {
         "{left:#?}"
     );
 
-    made.alerted(&[alert("ShopDown", 2_000)], 2_000);
-    assert_eq!(candidate_of(&made.suggestion()).function, KILL);
+    // A run that started with the alert, which came before its fault, is none
+    // since the alert.
+    made.ran(KILL, ExperimentStatus::Completed, 2_001);
+    made.alerted(&[alert("ShopDown", 2_001)], 2_001);
+    let suggested = made.lake().from_alerts().all;
+    assert!(
+        matches!(suggested[0].came_of_it, FromAlerts::Suggested { .. }),
+        "{suggested:#?}"
+    );
 }
 
 #[test]

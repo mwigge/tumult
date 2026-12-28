@@ -484,6 +484,7 @@ fn the_alerts_of_one_name_on_one_service_are_one_row_with_their_count() {
 fn an_alert_noticed_in_a_run_and_an_old_one_are_not_counted_by_name() {
     let (_dir, store) = lake();
     let window = i64::try_from(ALERTS_BY_NAME_WINDOW.as_secs()).unwrap();
+    assert_eq!(window, 2_592_000, "30 days");
     let writer = store.writer().unwrap();
     writer.insert_spans(&run("run-1", 0, 60, Some(10))).unwrap();
     drop(writer);
@@ -521,4 +522,19 @@ fn a_flood_of_names_on_one_service_leaves_the_names_of_the_others() {
     assert_eq!(rows.len(), most + 1);
     assert_eq!(rows[0].name, format!("Made up {}", most + 4), "the newest");
     assert_eq!(rows[most].service, "ledger");
+}
+
+/// A command that only reads can open a lake of an older release, which has
+/// no table for alerts.
+#[test]
+fn a_lake_of_a_release_without_alerts_has_none_by_name() {
+    let (_dir, store) = lake();
+    keep(&store, &[firing("a", 0)], 0);
+    let set = |sql: &str| store.writer().unwrap().execute(sql, []).unwrap();
+    set("UPDATE schema_meta SET value = 38 WHERE key = 'version'");
+    assert_eq!(by_name(&store, &[]).len(), 1, "the first one with alerts");
+
+    set("UPDATE schema_meta SET value = 37 WHERE key = 'version'");
+    set("DROP TABLE alert_events");
+    assert_eq!(by_name(&store, &[]), []);
 }

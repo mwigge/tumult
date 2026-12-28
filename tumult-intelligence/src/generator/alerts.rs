@@ -226,12 +226,6 @@ fn suggestion_id(service: &str, environment: &str, symptom: &str) -> String {
     format!("{ID_PREFIX}{}", &tumult_lake::definition_hash(&named)[..16])
 }
 
-/// Whether `id` is one of a suggestion from alerts.
-#[must_use]
-pub fn is_a_suggestion(id: &str) -> bool {
-    id.starts_with(ID_PREFIX)
-}
-
 /// The symptoms that the alerts of `knowledge` show, the one whose alert
 /// started last first. An alert of no known kind is in none of them.
 pub(super) fn seen_in<'t>(table: &'t FitTable, knowledge: &Knowledge) -> Vec<Seen<'t>> {

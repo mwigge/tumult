@@ -18,7 +18,6 @@ use super::knowledge::{Knowledge, Peak};
 use super::load;
 use super::rules::{
     alerted_without_test, busiest_minute, fire, peak_without_load_test, Facts, Fired,
-    ALERTED_WITHOUT_TEST,
 };
 use super::target::{Known, Target};
 
@@ -150,13 +149,6 @@ struct Ranked<'a> {
 impl Ranked<'_> {
     fn rank(&self) -> usize {
         self.why.first().map_or(usize::MAX, Fired::rank)
-    }
-
-    /// Whether an alert is one of its reasons.
-    fn repeats_an_alert(&self) -> bool {
-        self.why
-            .iter()
-            .any(|fired| fired.rule == ALERTED_WITHOUT_TEST)
     }
 
     /// The id of the candidate.
@@ -339,7 +331,7 @@ fn came_of_it(
     let mut refused: BTreeSet<String> = not_offered.map(|not| not.reason).collect();
     for test in &seen.symptom.tests {
         for one in &ranked {
-            if one.acts.function() != test.function || !one.repeats_an_alert() {
+            if one.acts.function() != test.function {
                 continue;
             }
             let why = one.why.clone();
