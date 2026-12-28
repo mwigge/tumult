@@ -291,13 +291,13 @@ pub(crate) async fn list(
 }
 
 /// The test of each cause on each service. The lake is asked only when there
-/// is one of each.
+/// is a cause.
 async fn tests_of(
     state: &ApiState,
     table: Causes,
     known: Known,
 ) -> Result<Vec<TestOfCause>, ApiError> {
-    if known.causes.is_empty() || known.services.is_empty() {
+    if known.causes.is_empty() {
         return Ok(Vec::new());
     }
     let lake = crate::drafts::read_lake(state, Vec::new()).await?;

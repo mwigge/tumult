@@ -270,7 +270,7 @@ fn answer(rows: Vec<SeriesHour>, runs: &[RunTime], slos: &[SloDefinition], now_n
         if newest.is_none_or(|at| at < hour - WEEK) {
             continue;
         }
-        match rhythm::look(&series.hours, series.watch(), hour - WEEK, hour - 1) {
+        match rhythm::look(&series.hours, series.watch(), hour - WEEK, hour) {
             Look::TooLittle { have, missing } => {
                 let row = json!({ "hours": have, "hours_missing": missing });
                 too_little.push(with(series.named(), row));

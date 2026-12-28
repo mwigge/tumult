@@ -37,7 +37,13 @@ async fn with_an_incident() -> (TestServer, String, String) {
                     "2.2": "2026-03-02T08:10:00Z",
                 },
             }],
-            "tumult": {"services": ["orders-db"]},
+            "tumult": {"services": ["orders-db"], "workloads": ["orders"]},
+        }, {
+            "reports": [{
+                "submitted_at": "2026-03-03T12:30:00Z",
+                "its": {"1.1": "initial_notification", "2.1": "INC-2"},
+            }],
+            "tumult": {"services": ["mail"]},
         }],
     });
     let file = tumult_core::compliance::incidents::parse(&file.to_string()).unwrap();
@@ -135,6 +141,11 @@ async fn a_post_mortem_leads_to_the_missing_test_only_once_a_person_confirms() {
     assert_eq!(cause["says"], "it has too many connections");
     assert_eq!(cause["confirmed_by"], "olga");
     assert_eq!(cause["from_a_text"], true);
+    assert_eq!(
+        after["services"],
+        json!(["orders-db"]),
+        "only its own services"
+    );
     let test = &after["tests"][0];
     assert_eq!(test["state"], "missing", "{after}");
     assert_eq!(test["service"], "orders-db");
