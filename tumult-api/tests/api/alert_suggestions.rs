@@ -6,10 +6,12 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use tumult_lake::RegisteredDefinition;
+use tumult_api::{found_alerts, AlertLabels, FoundAlert};
+use tumult_lake::{AlertSource, OutsideFacts, RegisteredDefinition};
 
 use crate::alerts::{error_of, one_alert, send, token_for_alerts};
 use crate::common::*;
+use crate::connectors::{feed, keep};
 use crate::drafts::redis;
 use crate::one_approver::{approve, people, People};
 
@@ -123,6 +125,74 @@ async fn an_alert_becomes_a_run_that_only_production_wants_another_person_for() 
     assert_eq!(status, 403, "{body}");
     let other = add_scoped_token(&p.srv, "rita", "admin", &[]).await;
     assert_eq!(approve(&p.srv.base, &other, &run).await.0, 200);
+}
+
+/// Keep the alert that `message` tells of as the connector `lab` of staging
+/// finds it in `SigNoz`: with its start to the millisecond.
+async fn found_in_signoz(p: &People, message: &Value) {
+    let alert = &message["alerts"][0];
+    let started = alert["startsAt"].as_str().unwrap();
+    let started = chrono::DateTime::parse_from_rfc3339(started).unwrap();
+    let found = FoundAlert {
+        fingerprint: alert["fingerprint"].as_str().unwrap().into(),
+        labels: serde_json::from_value(alert["labels"].clone()).unwrap(),
+        starts_at: started.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        ..FoundAlert::default()
+    };
+    let names = AlertLabels::default();
+    let source = AlertSource::Signoz;
+    let (open, left_out) = found_alerts(vec![found], source, "staging", &names, now_ns());
+    assert_eq!((open.len(), left_out), (1, 0));
+    let facts = OutsideFacts::Alerts {
+        open,
+        complete: true,
+    };
+    keep(&p.srv, feed("alerts"), Some(facts)).await;
+}
+
+/// The names of services in `SigNoz` are in the label `service.name`.
+#[tokio::test]
+async fn an_alert_that_signoz_lists_leads_to_a_test_as_one_of_a_message_does() {
+    let (p, _, prod) = lab(Some("dev")).await;
+    sent(&p, &prod, &alert("CacheDown", 0)).await;
+    let mut listed = alert("CacheDown", 0);
+    listed["alerts"][0]["labels"] = json!({"alertname": "CacheDown", "service.name": "cache"});
+    found_in_signoz(&p, &listed).await;
+
+    let (status, list) = get_auth(&p.srv.base, "/api/alerts?source=signoz", &p.root).await;
+    assert_eq!((status, &list["count"]), (200, &json!(1)), "{list}");
+    let test = &list["alerts"][0]["test"];
+    assert_eq!(test["can_make"], true, "{test}");
+    let suggested = suggestions(&p, &p.root).await;
+    let (found, told) = (of(&suggested, "staging"), of(&suggested, "prod"));
+    assert_eq!(test["suggestion"], found["id"]);
+    for same in ["service", "symptom", "says", "alerts"] {
+        assert_eq!(found[same], told[same], "{same}");
+    }
+    assert_eq!(found["test"]["function"], told["test"]["function"]);
+    asked_for(&p, &p.root, found).await;
+}
+
+#[tokio::test]
+async fn an_alert_that_came_as_a_message_and_that_signoz_lists_counts_once() {
+    for message_first in [true, false] {
+        let (p, staging, _) = lab(None).await;
+        let mut one = alert("CacheDown", 0);
+        one["alerts"][0]["startsAt"] = json!("2026-11-18T11:06:40.123456789Z");
+        if message_first {
+            sent(&p, &staging, &one).await;
+        }
+        found_in_signoz(&p, &one).await;
+        if !message_first {
+            sent(&p, &staging, &one).await;
+        }
+
+        let list = suggestions(&p, &p.olga).await;
+
+        assert_eq!(list["total"], 1, "message first {message_first}: {list}");
+        let came = &of(&list, "staging")["alerts"];
+        assert_eq!((&came["alerts"], &came["open"]), (&json!(1), &json!(1)));
+    }
 }
 
 /// What `GET /api/alerts` says of the test of the alert `name`.

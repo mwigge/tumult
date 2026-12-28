@@ -22,7 +22,7 @@ fn connector(name: &str, environment: &str) -> KnownConnector {
 }
 
 /// The feed `feed` of the connector `lab` of staging, tried a minute ago.
-fn feed(feed: &str) -> ConnectorFeed {
+pub(crate) fn feed(feed: &str) -> ConnectorFeed {
     let at = now_ns() - MINUTE;
     ConnectorFeed {
         connector: "lab".into(),
@@ -38,7 +38,7 @@ fn feed(feed: &str) -> ConnectorFeed {
 }
 
 /// Store the state `feed`, with `facts` read just now.
-async fn keep(srv: &TestServer, feed: ConnectorFeed, facts: Option<OutsideFacts>) {
+pub(crate) async fn keep(srv: &TestServer, feed: ConnectorFeed, facts: Option<OutsideFacts>) {
     let at = now_ns();
     exec_write(srv, move |writer| {
         let read = facts.map(|facts| OutsideRead {
