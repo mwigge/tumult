@@ -270,6 +270,40 @@ fn a_run_that_writes_to_clickhouse_warns_once_that_clickhouse_is_deprecated() {
     assert!(message.contains("a later release removes it"), "{message}");
 }
 
+/// A run measures its target before the fault. Two samples are no baseline
+/// to trust, and the run says so and goes on.
+#[test]
+fn a_run_with_a_baseline_block_says_what_it_measures_and_when_that_is_odd() {
+    let lab = Lab::with_state("ok");
+    let method = [inject(), heal()].concat();
+    let block = "baseline:\n  method: iqr\n  duration_s: 0.5\n  interval_s: 0.4\n";
+    let definition = with_block(&experiment(&method, &leave_marker()), block);
+    std::fs::write(lab.path("base.toon"), definition).expect("experiment");
+    let run = |journal: &str, mode: &str| {
+        let args = ["run", "base.toon", "--journal-path", journal];
+        let output = lab.tumult(&[&args[..], &["--baseline-mode", mode]].concat());
+        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(output.status.code(), Some(0), "{stderr}");
+        let journal = tumult_core::journal::read_journal(&lab.path(journal));
+        (stderr, journal.expect("the journal of the run"))
+    };
+
+    let (stderr, journal) = run("full.toon", "full");
+    let measured = journal.baseline_result.expect("a baseline");
+    assert!(measured.anomaly_detected);
+    for said in [
+        "Measuring what is normal for 0.5 s before the fault.",
+        "The target did not look normal before the fault: probe 'steady': insufficient data: ",
+        "So this run may say little about the fault.",
+    ] {
+        assert!(stderr.contains(said), "{said}: {stderr}");
+    }
+
+    let (stderr, journal) = run("skip.toon", "skip");
+    assert_eq!(journal.baseline_result, None);
+    assert!(!stderr.contains("normal"), "{stderr}");
+}
+
 #[test]
 fn a_run_in_baseline_mode_skip_runs_and_is_stored_as_a_full_run() {
     let lab = Lab::with_state("ok");
