@@ -234,6 +234,76 @@ fn one_hour_needs_to_be_farther_off_than_two_in_a_row() {
     let odd = two(119.0);
     assert_eq!((odd[0].from, odd[0].to), (AT, AT + 1));
     assert_eq!(odd.len(), 1);
+    assert!(odd[0].above);
+}
+
+/// Hours at 100 for two weeks and at 125 after them: `AT` is usually at 100,
+/// and the spread of the week before it is a quarter.
+fn uneven() -> Hours {
+    let value = |hour: i64| if hour < 2 * WEEK { 100.0 } else { 125.0 };
+    Hours {
+        values: (0..4 * WEEK).map(|hour| (hour, value(hour))).collect(),
+        ..Hours::default()
+    }
+}
+
+fn odd_at(hours: &Hours, to: i64) -> Vec<Odd> {
+    match look(hours, Watch::Both, AT, to) {
+        Look::Looked { odd, .. } => odd,
+        Look::TooLittle { have, .. } => panic!("{have} hours"),
+    }
+}
+
+#[test]
+fn an_hour_at_the_very_limit_is_not_odd() {
+    let with = |values: &[f64]| {
+        let mut hours = uneven();
+        for (hour, value) in (AT..).zip(values) {
+            set(&mut hours, hour, *value);
+        }
+        odd_at(&hours, AT + 1).len()
+    };
+    // Six spreads are 150 %, and nine are 225 %.
+    assert_eq!((with(&[250.0, 250.0]), with(&[251.0, 251.0])), (0, 1));
+    assert_eq!((with(&[325.0]), with(&[326.0])), (0, 1));
+}
+
+#[test]
+fn the_usual_value_is_the_middle_of_the_weeks_before() {
+    let at = 4 * WEEK + 50;
+    let mut hours = steady(5 * WEEK);
+    for (week, value) in [(1, 900.0), (2, 110.0), (3, 100.0), (4, 130.0)] {
+        set(&mut hours, at - week * WEEK, value);
+    }
+    set(&mut hours, at, 700.0);
+    let Look::Looked { odd, .. } = look(&hours, Watch::Both, at, at) else {
+        panic!("not judged");
+    };
+    assert_eq!(odd[0].usual, 120.0, "between 110 and 130");
+}
+
+#[test]
+fn half_a_week_of_hours_says_how_large_the_spread_is_and_less_does_not() {
+    let judged_with = |kept: i64| {
+        let mut hours = steady(4 * WEEK);
+        let week_before = AT - WEEK..AT;
+        hours
+            .values
+            .retain(|hour, _| !week_before.contains(hour) || *hour < AT - WEEK + kept);
+        matches!(look(&hours, Watch::Both, AT, AT), Look::Looked { .. })
+    };
+    assert!(judged_with(84));
+    assert!(!judged_with(83));
+}
+
+#[test]
+fn a_series_that_is_usually_at_0_is_not_judged() {
+    let hours = Hours {
+        values: (0..4 * WEEK).map(|hour| (hour, 0.0)).collect(),
+        ..Hours::default()
+    };
+    let look = look(&hours, Watch::Both, AT, AT);
+    assert!(matches!(look, Look::TooLittle { .. }), "{look:?}");
 }
 
 #[test]
@@ -354,6 +424,10 @@ fn a_series_that_grows_reaches_its_limit_within_a_day_of_when_it_will() {
     assert!((29..=31).contains(&day), "day {day}");
     assert_eq!(growing.reach(900.0), Reach::No);
     assert_eq!(growing.reach(300.0), Reach::Past);
+    // At the very limit is not past it.
+    assert_ne!(growing.reach(growing.last), Reach::Past);
+    let first = growing.days[0].middle;
+    assert_eq!(growing.reach(first), Reach::Expected { day: 29 });
     assert_eq!(growing.days.len(), 7);
     assert_eq!(growing.days[0].day, 28);
     for day in &growing.days {
@@ -386,6 +460,17 @@ fn a_forecast_needs_21_whole_days_and_yesterday() {
     assert!(ahead(&hours, 28).unwrap().is_some());
     hours.values.remove(&(27 * DAY));
     assert_eq!(ahead(&hours, 28).unwrap(), None);
+}
+
+#[test]
+fn a_forecast_reads_the_28_days_before_today_and_none_before_them() {
+    let days = |from: i64| Hours {
+        values: (from * DAY..60 * DAY)
+            .map(|hour| (hour, if hour < 32 * DAY { 9_000.0 } else { 5.0 }))
+            .collect(),
+        ..Hours::default()
+    };
+    assert_eq!(ahead(&days(0), 60).unwrap(), ahead(&days(32), 60).unwrap());
 }
 
 #[test]

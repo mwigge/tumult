@@ -102,11 +102,13 @@ struct Judged {
     spread: f64,
     /// How many spreads it is off.
     off: f64,
+    /// More than usual, not less.
+    above: bool,
 }
 
 /// Look at the hours `from..=to` of `hours`.
 pub(super) fn look(hours: &Hours, watch: Watch, from: i64, to: i64) -> Look {
-    let offs = offs(hours, from - WEEK, to);
+    let offs = offs(hours);
     let there: Vec<(i64, f64)> = hours
         .values
         .range(from..=to)
@@ -153,9 +155,9 @@ fn how_far(value: f64, usual: f64) -> f64 {
     (value / usual).max(usual / value) - 1.0
 }
 
-/// How far off each hour of `from..=to` is that no run tested.
-fn offs(hours: &Hours, from: i64, to: i64) -> BTreeMap<i64, f64> {
-    let there = hours.values.range(from..=to);
+/// How far off each hour is that no run tested.
+fn offs(hours: &Hours) -> BTreeMap<i64, f64> {
+    let there = hours.values.iter();
     there
         .filter(|(hour, _)| !hours.tested.contains(hour))
         .filter_map(|(hour, value)| {
@@ -179,6 +181,7 @@ fn judge(hours: &Hours, offs: &BTreeMap<i64, f64>, hour: i64, value: f64) -> Opt
         usual,
         spread,
         off: how_far(value, usual) / spread,
+        above: value > usual,
     })
 }
 
@@ -186,14 +189,14 @@ fn judge(hours: &Hours, offs: &BTreeMap<i64, f64>, hour: i64, value: f64) -> Opt
 /// same side.
 fn in_a_row(judged: &[Judged], watch: Watch) -> impl Iterator<Item = &[Judged]> {
     let is_past = move |one: &Judged| {
-        one.off > LIMIT_IN_A_ROW && (watch == Watch::Both || one.value > one.usual)
+        one.off > LIMIT_IN_A_ROW && (watch == Watch::Both || one.above)
     };
     judged
         .chunk_by(move |a, b| {
             is_past(a)
                 && is_past(b)
                 && b.hour == a.hour + 1
-                && (a.value > a.usual) == (b.value > b.usual)
+                && a.above == b.above
         })
         .filter(move |group| is_past(&group[0]))
 }
@@ -207,7 +210,7 @@ fn odd_of(group: &[Judged]) -> Option<Odd> {
     Some(Odd {
         from: group[0].hour,
         to: group[group.len() - 1].hour,
-        above: farthest.value > farthest.usual,
+        above: farthest.above,
         value: farthest.value,
         usual: farthest.usual,
         spread: farthest.spread,
