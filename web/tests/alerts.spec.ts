@@ -147,7 +147,15 @@ test('a Viewer reads no labels and is told who does', async ({ page }) => {
 test('the page of a run says which alerts saw its fault and how fast', async ({ page }) => {
     const asked = await serve(
         page,
-        alertList([noticed(RUN, 75), noticed(RUN, 42, { name: 'OrdersFail' })]),
+        alertList([
+            noticed(RUN, 75),
+            noticed(RUN, 42, { name: 'OrdersFail' }),
+            noticed(RUN, 90, {
+                name: 'MadeUp',
+                source: 'dynatrace',
+                connector: 'dynatrace-stand-in',
+            }),
+        ]),
     );
     await page.goto(`/experiments/${RUN}`);
     await expect(page.getByTestId('time-to-detect')).toContainText('Time to detect: 42.0s');
@@ -156,6 +164,9 @@ test('the page of a run says which alerts saw its fault and how fast', async ({ 
         'This alert is on the same service and came after the fault. Check that it is about it.',
     );
     await expect(page.getByRole('row', { name: /PaymentsDown/ })).toContainText('1m 15s');
+    await expect(
+        page.getByRole('cell', { name: 'Dynatrace dynatrace-stand-in', exact: true }),
+    ).toBeVisible();
     expect(asked).toEqual([`?run=${RUN}`]);
 });
 

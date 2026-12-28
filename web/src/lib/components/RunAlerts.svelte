@@ -60,7 +60,12 @@
                         </td>
                         <td class="mono">{fmtTs(alert.started_at_ns)}</td>
                         <td>{alert.run ? detectedText(alert.run.detected_after_ns) : ''}</td>
-                        <td>{sourceLabel(alert.source)}</td>
+                        <td>
+                            {sourceLabel(alert.source)}
+                            {#if alert.connector}
+                                <div class="dim">{alert.connector}</div>
+                            {/if}
+                        </td>
                     </tr>
                 {/each}
             </tbody>
