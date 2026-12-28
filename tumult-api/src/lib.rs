@@ -352,6 +352,7 @@ use handlers::reports::{
 pub use handlers::starmap::RUNNER_SERVICES;
 use handlers::topology::topology;
 use handlers::traces::{trace_detail, trace_durations, traces};
+pub use odd::made_up::{made_up_hours, MADE_UP_SOURCE};
 
 /// Shared handler state: where the store, metric definitions and rendered
 /// reports live, plus the LLM client for `/api/ask`, the org tree for

@@ -165,6 +165,7 @@ async fn a_short_series_says_only_how_many_hours_are_missing() {
             "environment": "staging",
             "source": "signoz-team",
             "series": "spans_per_s",
+            "made_up": false,
             "hours": 100,
             "hours_missing": 404,
         }])

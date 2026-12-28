@@ -10,7 +10,10 @@ import json
 import re
 import struct
 import subprocess
+import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -106,6 +109,64 @@ def good(slo, span):
     )
 
 
+class Daemon:
+    """A stand-in that keeps the SLOs it is sent, and notes who sent what."""
+
+    def __init__(self, known):
+        self.known = set(known)
+        self.sent = []
+        daemon = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def answer(self, status):
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def do_GET(self):
+                slo = self.path.removeprefix("/api/slos/")
+                self.answer(200 if slo in daemon.known else 404)
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers.get("content-length", 0)))
+                who = self.headers["authorization"]
+                daemon.sent.append((who, self.path))
+                if self.path == "/api/slos":
+                    daemon.known.add(json.loads(body)["id"])
+                self.answer(200)
+
+            def log_message(self, *args):
+                pass
+
+        self.server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def seed(self):
+        """Run the seed against the stand-in."""
+        with tempfile.TemporaryDirectory() as scratch:
+            return subprocess.run(
+                [
+                    "sh",
+                    str(SLOS / "seed-slos.sh"),
+                    f"http://127.0.0.1:{self.server.server_port}/api",
+                    "Authorization: admin",
+                    "Authorization: bob",
+                ],
+                env={
+                    "PATH": "/usr/bin:/bin",
+                    "KRONIKA_INGEST_TOKEN": "t",
+                    "TMPDIR": scratch,
+                },
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
 class DemoSloTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -183,6 +244,22 @@ class DemoSloTests(unittest.TestCase):
         for name in naming:
             text = (experiments / name).read_text()
             self.assertRegex(text, re.compile(r"^    slo: ", re.M), name)
+
+    def test_the_limit_of_the_made_up_service_comes_once_also_in_an_old_demo(self):
+        # A demo from before 3.1.4 has the other SLOs already.
+        daemon = Daemon(["api-worker-jobs-availability"])
+        self.addCleanup(daemon.stop)
+        for start in ("first", "second"):
+            seeded = daemon.seed()
+            self.assertEqual(seeded.returncode, 0, seeded.stderr)
+            with self.subTest(start=start):
+                self.assertEqual(
+                    daemon.sent,
+                    [
+                        ("admin", "/api/slos"),
+                        ("bob", "/api/slos/made-up-search-speed/activate"),
+                    ],
+                )
 
     def test_the_seed_of_the_demo_runs_the_script(self):
         compose = (ROOT / "docker/docker-compose.kronika.yml").read_text()

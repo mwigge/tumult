@@ -17,12 +17,16 @@
 //!   are `silent`: their newest hour is more than [`SILENT_AFTER`] hours old,
 //!   so nothing is known of them now.
 //!
+//! A row with `made_up` is of the numbers of a demo ([`made_up`]), and no run
+//! is beside it.
+//!
 //! The numbers are worked out for each request and nothing is stored. The
 //! names come from the connected tools: they are text of others.
 
 mod ahead;
 #[cfg(test)]
 mod answer_tests;
+pub(crate) mod made_up;
 mod rhythm;
 #[cfg(test)]
 mod tests;
@@ -37,6 +41,7 @@ use tumult_core::slo::{GoodEvents, SloDefinition};
 use tumult_lake::{Reader, RunTime, SeriesHour, SloStatus};
 
 use self::ahead::{Ahead, Reach};
+use self::made_up::MADE_UP_SOURCE;
 use self::rhythm::{Hours, Look, Odd, Watch, DAY, WEEK};
 use crate::auth::Principal;
 use crate::error::ApiError;
@@ -99,7 +104,13 @@ impl Series {
             "service": self.service,
             "source": self.source,
             "series": self.name,
+            "made_up": self.is_made_up(),
         })
+    }
+
+    /// Whether its hours are those of a demo.
+    fn is_made_up(&self) -> bool {
+        self.source == MADE_UP_SOURCE
     }
 
     fn watch(&self) -> Watch {
@@ -171,8 +182,12 @@ fn series_of(rows: Vec<SeriesHour>, runs: &[RunTime]) -> Vec<Series> {
 }
 
 /// The runs in the time of `odd`, those of the service first, and how many
-/// more there are.
+/// more there are. A made-up time has none: a real run has nothing to do with
+/// it.
 fn runs_beside(series: &Series, odd: &Odd, runs: &[RunTime]) -> (Vec<Value>, usize) {
+    if series.is_made_up() {
+        return (Vec::new(), 0);
+    }
     let (from, to) = (odd.from * HOUR_NS, (odd.to + 1) * HOUR_NS);
     let mut there: Vec<&RunTime> = runs
         .iter()

@@ -4,6 +4,9 @@
 //! person sign in with a short, known password and asks for no change of it.
 //! With another environment, or none, the daemon does not start. Each test
 //! drives the real `tumultd serve` over HTTP.
+//!
+//! The same two settings, and nothing else, give the page Performance its
+//! made-up hours.
 
 mod daemon;
 
@@ -362,4 +365,81 @@ fn a_port_that_one_test_took_is_not_taken_again() {
     let port = 19_999;
     assert!(daemon::claim(port));
     assert!(!daemon::claim(port));
+}
+
+/// What the page Performance reads of odd behaviour.
+async fn behaviour(daemon: &Daemon) -> Value {
+    daemon.get("/api/odd-behaviour", OWN).await
+}
+
+/// [`behaviour`] once the daemon compared something.
+async fn compared(daemon: &Daemon) -> Value {
+    let deadline = std::time::Instant::now() + daemon::WITHIN;
+    loop {
+        let body = behaviour(daemon).await;
+        if body["compared"]["series"] != 0 {
+            return body;
+        }
+        assert!(std::time::Instant::now() < deadline, "{body}");
+        // sleep: poll interval of a bounded wait for the hours of the demo.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+/// How many hours of series the lake in `dir` has, and of which sources.
+fn hours_in(dir: &Path) -> (usize, Vec<String>) {
+    let reader = tumult_lake::Store::at(&dir.join("lake.duckdb"))
+        .read_only()
+        .expect("the lake");
+    let hours = reader.series_hours(&[], 0, i64::MAX).expect("the hours");
+    let sources: std::collections::BTreeSet<String> =
+        hours.iter().map(|hour| hour.source.clone()).collect();
+    (hours.len(), sources.into_iter().collect())
+}
+
+/// A demo has no connector here, as with `SIGNOZ=0`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_demo_shows_made_up_hours_and_a_second_start_does_not_double_them() {
+    let dir = tempfile::tempdir().expect("a temp dir");
+    for start in 1..=2 {
+        let daemon = demo(dir.path(), OWN).await;
+        let body = compared(&daemon).await;
+
+        assert_eq!(body["odd_total"], 1, "{body}");
+        assert_eq!(body["odd"][0]["service"], "made-up-shop", "{body}");
+        assert_eq!(body["odd"][0]["made_up"], true, "{body}");
+        assert_eq!(body["compared"]["series"], 3, "{body}");
+        assert_eq!(body["compared"]["silent"], 0, "{body}");
+        daemon.terminate();
+        let (hours, sources) = hours_in(dir.path());
+        assert_eq!(hours, 3 * 6 * 7 * 24, "start {start}");
+        assert_eq!(sources, ["numbers made up for this demo"]);
+    }
+}
+
+/// Neither a server with no name of its place, nor one in the demo with the
+/// rules of every other server.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_is_no_demo_gets_no_made_up_hours() {
+    for settings in [
+        vec![("TUMULT_ENVIRONMENT", "production")],
+        vec![DEMO],
+        vec![DEMO, (SETTING.0, "0")],
+        vec![],
+    ] {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let settings: Vec<(&str, &str)> = [(PASSWORD, "a-long-password-1"), (TOKEN, OWN)]
+            .into_iter()
+            .chain(settings)
+            .collect();
+        let mut daemon = Daemon::spawn_with(dir.path(), &settings);
+        daemon.serves(dir.path()).await;
+
+        let body = behaviour(&daemon).await;
+
+        assert_eq!(body["compared"]["series"], 0, "{settings:?}: {body}");
+        daemon.terminate();
+        assert_eq!(hours_in(dir.path()).0, 0, "{settings:?}");
+        assert!(events(dir.path(), "demo.hours.written").is_empty());
+    }
 }

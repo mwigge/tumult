@@ -1,0 +1,12 @@
+{
+  "id": "made-up-search-speed",
+  "name": "Made up: the slowest searches take 500 ms at most",
+  "service": "made-up-search",
+  "environment": "demo",
+  "sli": {
+    "kind": "latency",
+    "source": "spans",
+    "good": {"threshold_ms": 500}
+  },
+  "objective": {"target": 0.99, "window_days": 28}
+}

@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use tumult_core::slo::{SloDefinition, SloSpec};
 use tumult_lake::{RunTime, SeriesHour};
 
+use super::made_up::{made_up_hours, MADE_UP_SOURCE};
 use super::{answer, HOUR_NS, ODD_SHOWN};
 
 /// The hour of the request, at noon of a day: hour 6 weeks from the first.
@@ -264,4 +265,80 @@ fn what_is_past_its_limit_comes_first_then_what_will_be() {
     assert_eq!(ahead[0]["reach"]["day_ns"], Value::Null);
     assert_eq!(ahead[0]["days"][0]["day_ns"], 20_000 * 24 * HOUR_NS);
     assert_eq!(ahead[0]["days"].as_array().unwrap().len(), 7);
+}
+
+/// The made-up rows of a demo at `now_ns`, as the lake gives them.
+fn of_a_demo(now_ns: i64) -> Vec<SeriesHour> {
+    let hours = made_up_hours(now_ns).into_iter();
+    hours
+        .map(|hour| SeriesHour {
+            environment: "demo".into(),
+            service: hour.service,
+            source: MADE_UP_SOURCE.into(),
+            series: hour.series,
+            hour_ns: hour.hour_ns,
+            mean: hour.mean,
+        })
+        .collect()
+}
+
+/// The SLO that the seed of the demo saves.
+fn limit_of_the_demo() -> SloDefinition {
+    let file = include_str!("../../../demo/kronika/slos/made-up/search-speed.json");
+    SloDefinition::try_from(serde_json::from_str::<SloSpec>(file).unwrap()).unwrap()
+}
+
+/// A demo can start at any hour of the week, and again days later.
+#[test]
+fn the_made_up_hours_tell_the_same_at_each_hour_of_two_weeks() {
+    let slos = [limit_of_the_demo()];
+    for hour in NOW..NOW + 2 * WEEK {
+        let now_ns = hour * HOUR_NS + 1;
+
+        let body = answer(of_a_demo(now_ns), &[], &slos, now_ns);
+
+        assert_eq!(body["odd_total"], 1, "{hour}: {body}");
+        let odd = &body["odd"][0];
+        assert_eq!(odd["service"], "made-up-shop", "{hour}");
+        assert_eq!(odd["direction"], "above");
+        let yesterday = (hour / 24 - 1) * 24;
+        assert_eq!(odd["from_ns"], (yesterday + 14) * HOUR_NS, "{hour}");
+        assert_eq!(odd["to_ns"], (yesterday + 17) * HOUR_NS, "{hour}");
+        let ahead = body["ahead"].as_array().unwrap();
+        assert_eq!(ahead.len(), 3, "{hour}");
+        assert_eq!(ahead[0]["service"], "made-up-search", "{hour}");
+        assert_eq!(ahead[0]["reach"]["state"], "expected", "{hour}: {body}");
+        assert!(ahead[1..].iter().all(|row| row["limit"].is_null()));
+        assert_eq!(body["compared"]["silent"], 0, "{hour}");
+        assert_eq!(body["compared"]["hours_not_judged"], 0, "{hour}");
+        assert_eq!(body["too_little"], json!([]), "{hour}");
+    }
+}
+
+#[test]
+fn made_up_hours_are_marked_and_no_real_run_stands_beside_them() {
+    let (now_ns, yesterday) = (NOW * HOUR_NS + 1, (NOW / 24 - 1) * 24);
+    let runs = [
+        run("in-the-demo", "demo", "cache", yesterday + 15, 5),
+        run("in-staging", "staging", "cache", NOW - 20, 5),
+    ];
+    let mut rows = of_a_demo(now_ns);
+    rows.extend(six_weeks(
+        "mail",
+        "p99_ns",
+        with_a_step(NOW - 20..NOW - 18, 900.0),
+    ));
+
+    let body = answer(rows, &runs, &[], now_ns);
+
+    let odd = body["odd"].as_array().unwrap();
+    let of = |service: &str| odd.iter().find(|row| row["service"] == service).unwrap();
+    let (made_up, real) = (of("made-up-shop"), of("mail"));
+    assert_eq!(made_up["made_up"], true, "{body}");
+    assert_eq!(
+        (&made_up["runs"], &made_up["more_runs"]),
+        (&json!([]), &json!(0))
+    );
+    assert_eq!(real["made_up"], false, "{body}");
+    assert_eq!(real["runs"][0]["id"], "in-staging");
 }

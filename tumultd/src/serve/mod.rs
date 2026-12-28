@@ -687,6 +687,10 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         ingest.clone(),
         background_shutdown.clone(),
     );
+    // The made-up hours that a demo shows on the page Performance. No other
+    // server starts this. Same shutdown-drain contract.
+    let demo_task = (sign_in_rules == tumult_auth::SignInRules::Demo)
+        .then(|| crate::demo_hours::spawn_demo_hours(ingest.clone(), background_shutdown.clone()));
     // Schedule scheduler: fires due interval schedules through the normal
     // run path every tick. Holds an IngestWriter clone, so it is cancelled
     // and awaited before the writer drain below, like the lake task.
@@ -832,6 +836,7 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     ];
     tasks.extend(lake_task.map(|task| ("lake scheduler", task)));
     tasks.extend(connector_task.map(|task| ("connectors", task)));
+    tasks.extend(demo_task.map(|task| ("demo hours", task)));
     let workers = Workers {
         shutdown: background_shutdown,
         tasks,
