@@ -1,31 +1,44 @@
-// From an alert to a test on a real daemon and lake: two clicks lead to a run
-// that one more click, the approval, would start. The test never approves
-// it. The steps of a run take their programs from the folders of the system,
-// so an approved run would act on the Docker of this machine.
-import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+// From an alert to a run that passed on a real daemon and lake, in three
+// clicks: make the test, start it, approve it. The Redis server is a
+// stand-in: a program with the name redis-cli, in the folder that the tool
+// policy of this daemon gives its steps. No server is reached.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-import { binary, startDaemon } from './daemon';
+import { startDaemon } from './daemon';
 import type { Daemon } from './daemon';
 
-/** A container that no machine has. */
-const SHOP = 'tumult-no-such-shop';
+/** A host that no name server knows. */
+const SHOP = 'shop.invalid';
 
-const EXPERIMENT = `title: The shop survives a pause
+/** It notes each call, and answers no one while its clients are paused. */
+const REDIS_CLI = `#!/bin/sh
+echo "$*" >> 'CALLS'
+now=$(/bin/date +%s)
+case "$*" in
+    *"CLIENT PAUSE"*) echo $((now + 5)) > 'CALLS.until'; echo OK ;;
+    *)
+        until=$(/bin/cat 'CALLS.until' 2>/dev/null || echo 0)
+        [ "$until" -le "$now" ] || /bin/sleep $((until - now))
+        echo PONG ;;
+esac
+`;
+
+const EXPERIMENT = `title: The cache of the shop answers
 target:
-  system: ${SHOP}
+  system: shop
+  technology: redis
   environment: dev
 method[1]:
   - name: pause
     activity_type: action
     provider:
       type: script
-      plugin: tumult-containers
-      function: pause-container
+      plugin: tumult-db-redis
+      function: block-clients
       arguments:
-        container_id: ${SHOP}
+        redis_host: ${SHOP}
 `;
 
 const MESSAGE = readFileSync(
@@ -34,6 +47,7 @@ const MESSAGE = readFileSync(
 );
 
 let daemon: Daemon;
+let calls: string;
 
 async function post(path: string, body: unknown, token?: string): Promise<{ token?: string }> {
     const answer = await fetch(`${daemon.base}${path}`, {
@@ -55,21 +69,21 @@ test.beforeAll(async () => {
         TUMULT_ENVIRONMENT: 'dev',
         KRONIKA_BOOTSTRAP_ADMIN_PASSWORD: 'bootstrap-password-1',
     });
-    // The admin of the server lists the container, as for every test of it.
-    const policy = join(daemon.home, '.tumult', 'tools.toon');
-    const listed = spawnSync(
-        binary('TUMULT_BIN'),
-        ['tools', 'allow-target', SHOP, '--policy', policy],
-        { cwd: daemon.home, env: daemon.env(), encoding: 'utf8' },
-    );
-    expect(listed.status, listed.stderr).toBe(0);
+    calls = join(daemon.home, 'calls');
+    const bin = join(daemon.home, 'bin');
+    mkdirSync(bin, { mode: 0o755 });
+    const program = REDIS_CLI.replaceAll('CALLS', calls);
+    writeFileSync(join(bin, 'redis-cli'), program, { mode: 0o755 });
+    // The admin of the server lists the host, and the folders of the steps.
+    const policy = `targets[1]: ${SHOP}\nstep_path[3]: "${bin}",/usr/bin,/bin\n`;
+    writeFileSync(join(daemon.home, '.tumult', 'tools.toon'), policy, { mode: 0o600 });
 });
 
 test.afterAll(() => {
     daemon?.stop();
 });
 
-test('an alert becomes a run that waits for its approval in two clicks', async ({ page }, info) => {
+test('an alert becomes a running test in three clicks', async ({ page }, info) => {
     test.setTimeout(180_000);
     const send = async (path: string, data: unknown) => {
         const answer = await page.request.post(`${daemon.base}${path}`, {
@@ -89,7 +103,9 @@ test('an alert becomes a run that waits for its approval in two clicks', async (
     const made = { name: 'alertmanager', kind: 'alerts', environment: 'dev' };
     const { token } = await send('/api/tokens', made);
     const message = JSON.parse(MESSAGE);
-    message.alerts = [{ ...message.alerts[0], labels: { alertname: 'ShopDown', service: SHOP } }];
+    message.alerts = [
+        { ...message.alerts[0], labels: { alertname: 'ShopNotReady', service: 'shop' } },
+    ];
     await post('/api/alerts/alertmanager', message, token);
 
     const listed = await page.request.get(`${daemon.base}/api/alerts`);
@@ -97,11 +113,11 @@ test('an alert becomes a run that waits for its approval in two clicks', async (
     expect(alert.test, JSON.stringify(alert.test)).toMatchObject({ can_make: true });
     await page.goto(`${daemon.base}/resilience`);
     const suggested = page.getByTestId('alert-suggestions').getByRole('listitem');
-    await expect(suggested).toContainText(`${SHOP} in dev: it went down`);
+    await expect(suggested).toContainText('shop in dev: it does not answer');
     await page.screenshot({ path: info.outputPath('resilience.png'), fullPage: true });
 
     await page.goto(`${daemon.base}/alerts`);
-    await expect(page.getByRole('row', { name: /ShopDown/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /ShopNotReady/ })).toBeVisible();
     await page.screenshot({ path: info.outputPath('alerts.png'), fullPage: true });
     await page.getByRole('button', { name: 'Make this test' }).click(); // 1
 
@@ -111,17 +127,18 @@ test('an alert becomes a run that waits for its approval in two clicks', async (
     await page.getByRole('button', { name: 'Start this test' }).click(); // 2
 
     await expect(page.getByText('You may approve it on this page.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeEnabled(); // 3
-    await expect(page.getByRole('main').locator('.badge').first()).toHaveText('pending_approval');
+    expect(existsSync(calls), 'nothing runs before the approval').toBe(false);
+    await page.getByRole('button', { name: 'Approve', exact: true }).click(); // 3
+    await expect(page.getByRole('main').locator('.badge').first()).toHaveText('passed', {
+        timeout: 90_000,
+    });
+    expect(readFileSync(calls, 'utf8')).toContain('CLIENT PAUSE');
     await page.screenshot({ path: info.outputPath('run.png'), fullPage: true });
 
-    // A person puts the suggestion away, and the alert says so.
+    // The run passed, so the alert is answered until it fires again.
     await page.goto(`${daemon.base}/resilience`);
-    await suggested.getByRole('button', { name: 'Put away', exact: true }).click();
-    await suggested.getByLabel('Reason').fill('planned work');
-    await suggested.getByRole('button', { name: 'Put it away' }).click();
-    await expect(page.getByTestId('alert-suggestions')).toContainText('1 put away');
+    await expect(page.getByTestId('alert-suggestions')).toContainText('No alert leads to a test');
     await page.goto(`${daemon.base}/alerts`);
-    await page.getByRole('button', { name: 'ShopDown' }).click();
-    await expect(page.getByTestId('no-test')).toContainText('admin: planned work');
+    await page.getByRole('button', { name: 'ShopNotReady' }).click();
+    await expect(page.getByTestId('no-test')).toContainText('A run since the last alert');
 });
