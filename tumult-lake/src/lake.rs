@@ -94,10 +94,12 @@ const TABLES: &[&str] = &[
     "slo_definitions",
     "slo_daily",
     "run_slo_impacts",
-    // The imported incidents: each import, each report and each link.
+    // The imported incidents: each import, each report and each link, and
+    // the causes a person confirmed.
     "incident_imports",
     "incident_versions",
     "incident_links",
+    "incident_causes",
     // The imported registers of information: each import and the rows of
     // its templates.
     "roi_imports",
