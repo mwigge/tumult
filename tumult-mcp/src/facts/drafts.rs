@@ -12,8 +12,9 @@ use super::places::Place;
 use super::{field, fields, rows, text, Facts, Refused};
 
 /// What an answer gives of a candidate. Its draft is a call of its own.
-const OF_A_CANDIDATE: [&str; 15] = [
+const OF_A_CANDIDATE: [&str; 16] = [
     "id",
+    "summary",
     "kind",
     "function",
     "target",
@@ -31,7 +32,8 @@ const OF_A_CANDIDATE: [&str; 15] = [
 ];
 
 /// What an answer gives of the reasons of a draft.
-const OF_THE_REASONS: [&str; 8] = [
+const OF_THE_REASONS: [&str; 9] = [
+    "summary",
     "function",
     "why",
     "proves",

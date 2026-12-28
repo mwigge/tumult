@@ -247,6 +247,8 @@ fn an_agent_goes_from_a_candidate_to_a_draft_to_a_run_that_a_person_approves() {
     let candidate = hang(&olga, "staging");
     assert_eq!(candidate["why"][0]["rule"], "never-tested", "{candidate}");
     assert_eq!(candidate["fits"], json!(["redis"]), "{candidate}");
+    let summary = |of: &Value| of["summary"]["does"].as_str().unwrap_or("").to_string();
+    assert_eq!(summary(&candidate), format!("Freeze {TOLD} for 5 seconds"));
     let source = candidate["fault"]["arguments"][0]["source"].as_str();
     assert_eq!(source, Some("the registered definition drill of staging"));
     assert_eq!(candidate["may_set"][0]["name"], "duration", "{candidate}");
@@ -264,6 +266,8 @@ fn an_agent_goes_from_a_candidate_to_a_draft_to_a_run_that_a_person_approves() {
     );
     assert_eq!(made["drafted_by"], "olga", "{made}");
     assert_eq!(made["client"], "wire-test", "{made}");
+    let does = summary(&made["reasons"]);
+    assert_eq!(does, format!("Freeze {TOLD} for 7 seconds"));
     assert_eq!(
         (&made["tier"], &made["bound"]),
         (&json!("T3"), &json!(false))

@@ -157,6 +157,114 @@ async fn a_candidate_becomes_a_draft_with_its_reasons_and_starts_nothing() {
     }
 }
 
+/// How many drafts the lake keeps.
+fn kept_drafts(p: &People) -> Vec<Value> {
+    let reader = Store::at(&p.srv.db_path).read_only().unwrap();
+    let sql = "SELECT count(*) AS drafts FROM experiment_drafts";
+    reader.query_json_rows(sql).unwrap()
+}
+
+/// A person looks at a suggested test before they make anything of it. A
+/// viewer, who may make no draft, reads the same.
+#[tokio::test]
+async fn a_look_at_a_candidate_shows_all_of_its_draft_and_keeps_none() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let vera = add_scoped_token(&p.srv, "vera", "viewer", &[]).await;
+    let path = format!("/api/candidates/{candidate}");
+
+    let (status, seen) = get_auth(base, &path, &vera).await;
+    let (_, by_olga) = get_auth(base, &path, &p.olga).await;
+
+    assert_eq!(status, 200, "{seen}");
+    assert_eq!(seen, by_olga);
+    assert_eq!(seen["drafts"], json!([]));
+    assert_eq!(kept_drafts(&p), [json!({"drafts": 0})]);
+    assert_eq!(
+        seen["reasons"]["summary"]["does"],
+        "Freeze cache for 5 seconds"
+    );
+    let (status, made) = draft(&p, &p.olga, &candidate, json!({})).await;
+    assert_eq!(status, 201, "{made}");
+    for same in [
+        "name",
+        "environment",
+        "target",
+        "definition_toon",
+        "candidate",
+        "reasons",
+        "tier",
+        "bound",
+        "next",
+    ] {
+        assert!(!made[same].is_null(), "{same}: {made}");
+        assert_eq!(seen[same], made[same], "{same}");
+    }
+    // The next look leads to what was made of it.
+    let (_, seen) = get_auth(base, &path, &vera).await;
+    assert_eq!(seen["drafts"][0]["id"], made["id"], "{seen}");
+}
+
+#[tokio::test]
+async fn a_candidate_of_another_environment_is_not_there_to_look_at() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let pia = add_scoped_token(&p.srv, "pia", "operator", &["prod"]).await;
+    let candidate = hang(&p, &p.olga, "staging").await;
+
+    let path = format!("/api/candidates/{candidate}");
+    let (status, body) = get_auth(base, &path, &pia).await;
+    assert_eq!(status, 404, "{body}");
+    let (status, _) = get_auth(base, "/api/candidates/cand-none", &p.olga).await;
+    assert_eq!(status, 404);
+    let long = format!("/api/candidates/{}", "x".repeat(101));
+    assert_eq!(get_auth(base, &long, &p.olga).await.0, 400);
+    let ask = json!({"candidate": candidate, "env": "prod", "target": "cache"});
+    let (status, body) = post_auth(base, "/api/runs/dry-run", &pia, ask).await;
+    assert_eq!(status, 404, "{body}");
+}
+
+/// The dry run of a candidate is that of its draft, so a person who saw it
+/// can ask for the run by its hash.
+#[tokio::test]
+async fn a_dry_run_of_a_candidate_is_the_one_of_its_draft() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let look =
+        |env: &str, target: &str| json!({"candidate": candidate, "env": env, "target": target});
+
+    let ask = look("staging", "cache");
+    let (status, looked) = post_auth(base, "/api/runs/dry-run", &p.olga, ask).await;
+
+    assert_eq!((status, &looked["valid"]), (200, &json!(true)), "{looked}");
+    assert_eq!(kept_drafts(&p), [json!({"drafts": 0})]);
+    let (_, made) = draft(&p, &p.olga, &candidate, json!({})).await;
+    let mut ask = json!({
+        "registry_id": made["registry_id"], "env": "staging", "target": "cache",
+    });
+    let (_, dry) = post_auth(base, "/api/runs/dry-run", &p.olga, ask.clone()).await;
+    assert_eq!(looked, dry);
+    ask["execution_hash"] = looked["execution_hash"].clone();
+    let (status, run) = post_auth(base, "/api/runs", &p.olga, ask).await;
+    assert_eq!(status, 202, "{run}");
+
+    // It holds where the candidate is, and on its target only.
+    for ask in [look("prod", "cache"), look("staging", "other")] {
+        let (status, body) = post_auth(base, "/api/runs/dry-run", &p.olga, ask).await;
+        assert_eq!(status, 422, "{body}");
+    }
+    for ask in [
+        json!({"env": "staging"}),
+        json!({"env": "staging", "candidate": candidate, "registry_id": made["registry_id"]}),
+    ] {
+        let (status, body) = post_auth(base, "/api/runs/dry-run", &p.olga, ask).await;
+        assert_eq!(status, 400, "{body}");
+        assert!(body.to_string().contains("candidate"), "{body}");
+    }
+}
+
 #[tokio::test]
 async fn a_changed_draft_is_a_new_version_and_an_approval_does_not_carry_over() {
     let p = lab().await;
