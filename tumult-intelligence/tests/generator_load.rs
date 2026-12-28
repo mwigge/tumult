@@ -408,3 +408,18 @@ fn a_load_answers_a_cause_from_when_it_ran_and_one_before_is_there_to_run_again(
     assert_eq!(test_since(&made, at_ns - 1), TestState::Tested { at_ns });
     assert_eq!(test_since(&made, at_ns), TestState::RunAgain);
 }
+
+#[test]
+fn a_cause_that_asks_for_a_load_says_so_when_there_is_no_traffic_to_repeat() {
+    let made = Made::new(&[cart("staging", Some(URL))]);
+    let lake = made.seen_by(&[]);
+    let tests = lake.tests_for(&["traffic".into()], &["cart".into()], NOON_NS);
+    let TestState::NoTest(why) = &tests[0].state else {
+        panic!("{tests:#?}");
+    };
+    assert!(
+        why.why_not
+            .contains("shows no minute of cart with 60 requests or more"),
+        "{why:?}"
+    );
+}

@@ -50,10 +50,10 @@ pub fn made_up_hours(now_ns: i64) -> Vec<OutsideHour> {
                     service: service.to_string(),
                     series: SLOWEST_ANSWERS.to_string(),
                     hour_ns: hour * HOUR_NS,
-                    low: mean * 0.8,
+                    low: mean,
                     mean,
-                    high: mean * 1.25,
-                    points: 12,
+                    high: mean,
+                    points: 1,
                 }
             })
         })
@@ -96,4 +96,51 @@ fn wobble(hour: i64, most: f64) -> f64 {
 /// `count` as a number to reckon with. The counts here are small.
 fn small(count: i64) -> f64 {
     i32::try_from(count).map_or(0.0, f64::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 19,999 days and 14 hours after 1970, and the day after it.
+    const TOP_OF_A_DAY: i64 = 19_999 * DAY + 14;
+    const TODAY: i64 = 20_000;
+
+    fn is_near(value: f64, wanted: f64) {
+        assert!((value - wanted).abs() < 0.001, "{value}, not {wanted}");
+    }
+
+    #[test]
+    fn a_day_is_busy_in_the_afternoon_and_quiet_twelve_hours_from_it() {
+        for (of_day, busy) in [(14, 1.0), (2, 0.7), (8, 0.85), (20, 0.85), (17, 0.956_066)] {
+            is_near(busy_at(of_day), busy);
+        }
+    }
+
+    #[test]
+    fn a_wobble_stays_in_its_bounds_and_uses_all_of_them() {
+        let all: Vec<f64> = (480_000..480_202).map(|hour| wobble(hour, 0.04)).collect();
+        let (least, most) = all
+            .iter()
+            .fold((2.0_f64, 0.0_f64), |(a, b), one| (a.min(*one), b.max(*one)));
+        is_near(least, 0.96);
+        is_near(most, 1.04);
+        is_near(wobble(101, 0.04), 0.96);
+        is_near(wobble(102, 0.04), 0.9984);
+        is_near(wobble(103, 0.04), 1.0056);
+    }
+
+    #[test]
+    fn each_service_has_its_own_story_around_its_own_time() {
+        let at = |story: Story, hour: i64| story.slowest_ms(hour, TODAY);
+        let of = |hour: i64, most: f64| wobble(hour, most);
+        let (slow, day_before) = (TOP_OF_A_DAY, TOP_OF_A_DAY - DAY);
+        is_near(at(Story::AsUsual, slow), 45.0 * of(slow, 0.04));
+        is_near(at(Story::SlowYesterday, slow), 336.0 * of(slow, 0.04));
+        let usual = 120.0 * of(day_before, 0.04);
+        is_near(at(Story::SlowYesterday, day_before), usual);
+        is_near(at(Story::ReachesItsLimit, slow), 470.0 * of(slow, 0.01));
+        let before = 462.0 * of(day_before, 0.01);
+        is_near(at(Story::ReachesItsLimit, day_before), before);
+    }
 }
