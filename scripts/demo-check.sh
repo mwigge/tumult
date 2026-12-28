@@ -651,6 +651,8 @@ assert_signoz() {
 assert_connector() {
   [[ "${SIGNOZ:-1}" != 0 ]] || return 0
   local rc=0 out runs
+  echo ""
+  echo "Asking Krönika what it reads from SigNoz..."
   out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" python3 "${REPO_ROOT}/scripts/connector-check.py" \
     "$KRONIKA_URL" --name signoz-demo --service demo-app --wait "$CONNECTOR_WAIT" 2>&1)" || rc=1
   if [[ -z "$out" ]]; then
@@ -892,8 +894,6 @@ echo ""
 echo "Asserting telemetry landed..."
 assert_telemetry || record_fail
 assert_signoz || record_fail
-echo ""
-echo "Asking Krönika what it reads from SigNoz..."
 assert_connector || record_fail
 echo ""
 echo "Asking the Docker proxy for its health and its SLO..."

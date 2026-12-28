@@ -761,7 +761,7 @@ class ComposeHardeningTests(unittest.TestCase):
         keys = re.findall(r"^    (\w+):", lines, re.M)
         self.assertEqual(
             sorted(keys),
-            ["depends_on", "deploy", "environment", "networks", "volumes"],
+            ["command", "depends_on", "deploy", "environment", "networks", "volumes"],
         )
         writable = [
             target for target, (_, read_only) in mounts(lines).items() if not read_only

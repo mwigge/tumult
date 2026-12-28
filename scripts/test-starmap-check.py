@@ -27,6 +27,7 @@ JOURNAL_CHECK = Path(__file__).with_name("check-proof-journals.py")
 JOURNAL_READER = Path(__file__).parent.parent / "labs/kit/labkit/journal_reader.py"
 DR_CHECK = Path(__file__).with_name("dr-check.py")
 INCIDENT_CHECK = Path(__file__).with_name("incident-check.py")
+CONNECTOR_CHECK = Path(__file__).with_name("connector-check.py")
 SEED_CHECK = Path(__file__).with_name("seed-check.py")
 SLO_DORA_CHECK = Path(__file__).with_name("slo-dora-check.py")
 STACK_RUN = Path(__file__).with_name("stack_run.py")
@@ -85,7 +86,9 @@ if args[-5:] == ["docker-proxy", "python", "-B", "/proxy.py", "--status"]:
     print(os.environ.get("FAKE_PROXY_ROW", "docker-proxy: up"))
     sys.exit(int(os.environ.get("FAKE_PROXY_EXIT", "0")))
 if "exec" in args and "clickhouse" in args:
-    print(os.environ.get("FAKE_SIGNOZ_SPANS", "42"))
+    asks_runs = "tumult.run" in args[-1]
+    name, count = ("RUNS", "8") if asks_runs else ("SPANS", "42")
+    print(os.environ.get(f"FAKE_SIGNOZ_{name}", count))
     sys.exit(0)
 if "exec" in args and "cat" in args:
     path = Path(args[-1])
@@ -158,6 +161,16 @@ with open(os.environ["FAKE_INCIDENT_RECORD"], "a") as out:
     out.write(json.dumps(asked) + "\n")
 line = os.environ.get("FAKE_INCIDENT_LINE", "ok   incidents: the stand-in holds")
 print(line)
+sys.exit(0 if line.startswith("ok") else 1)
+"""
+
+# Stands in for scripts/connector-check.py: prints its arguments after
+# FAKE_CONNECTOR_LINE.
+FAKE_CONNECTOR_CHECK = r"""
+import os, sys
+line = os.environ.get("FAKE_CONNECTOR_LINE", "ok   connector: the stand-in holds")
+held = os.environ.get("TUMULT_DAEMON_TOKEN") == os.environ["FAKE_CONNECTOR_TOKEN"]
+print(line, *sys.argv[1:], "with its token" if held else "with no token")
 sys.exit(0 if line.startswith("ok") else 1)
 """
 
@@ -871,6 +884,9 @@ class Checkout:
         (self.root / "scripts" / INCIDENT_CHECK.name).write_text(FAKE_INCIDENT_CHECK)
         self.incident_record = Path(directory) / "incident-calls"
         self.incident_record.write_text("")
+        # scripts/test-connector-check.py checks the connector check itself.
+        connector_check = self.root / "scripts" / CONNECTOR_CHECK.name
+        connector_check.write_text(FAKE_CONNECTOR_CHECK)
         # scripts/test-demo-seed.py checks the check of the seed itself.
         (self.root / "scripts" / SEED_CHECK.name).write_text(FAKE_SEED_CHECK)
         self.seed_check_record = Path(directory) / "seed-check-calls"
@@ -943,6 +959,7 @@ class Checkout:
         env["FAKE_DOCKER_RECORD"] = str(self.record)
         env["FAKE_DR_RECORD"] = str(self.dr_record)
         env["FAKE_INCIDENT_RECORD"] = str(self.incident_record)
+        env["FAKE_CONNECTOR_TOKEN"] = ENV_TOKEN
         env["FAKE_SEED_CHECK_RECORD"] = str(self.seed_check_record)
         env["FAKE_SLO_DORA_RECORD"] = str(self.slo_dora_record)
         env["FAKE_JOURNALS"] = str(self.journals)
@@ -1645,6 +1662,44 @@ class DemoCheckIncidentTests(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertRegex(output, r"FAIL.*incidents: the stand-in does not hold")
         self.assertIn("1 check(s) failed", output)
+
+
+class DemoCheckConnectorTests(unittest.TestCase):
+    def test_the_full_check_asks_what_kronika_reads_from_signoz_and_sends_there(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            status, output = checkout.full(daemon, CONNECTOR_WAIT="7")
+        self.assertEqual(status, 0, output)
+        asked = (
+            f"connector: the stand-in holds http://127.0.0.1:{port_of(daemon)}"
+            " --name signoz-demo --service demo-app --wait 7 with its token"
+        )
+        self.assertIn(asked, output)
+        self.assertRegex(output, r"PASS.*SigNoz holds 8 runs that Krönika told it of")
+
+    def test_a_connector_that_fails_or_a_signoz_without_runs_fails_the_check(self):
+        for over in (
+            {"FAKE_CONNECTOR_LINE": "FAIL connector: the stand-in does not hold"},
+            {"FAKE_SIGNOZ_RUNS": "0"},
+        ):
+            with (
+                self.subTest(over=over),
+                tempfile.TemporaryDirectory() as directory,
+                stack_daemon() as daemon,
+            ):
+                status, output = Checkout(directory).full(daemon, **over)
+                self.assertEqual(status, 1, output)
+                self.assertIn("1 check(s) failed", output)
+
+    def test_without_signoz_there_is_no_connector_to_check(self):
+        with tempfile.TemporaryDirectory() as directory, stack_daemon() as daemon:
+            checkout = Checkout(directory)
+            line = "FAIL connector: it was asked"
+            status, output = checkout.full(
+                daemon, SIGNOZ="0", FAKE_CONNECTOR_LINE=line, FAKE_SIGNOZ_RUNS="0"
+            )
+        self.assertEqual(status, 0, output)
+        self.assertNotIn("connector:", output)
 
 
 class DemoCheckSeedGameDayTests(unittest.TestCase):
