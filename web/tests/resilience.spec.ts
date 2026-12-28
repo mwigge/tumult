@@ -503,6 +503,18 @@ test('the coverage is a table that says each state in a word and a sign, with th
     await expect(cells.nth(1)).toHaveCSS('border-left-style', 'solid');
 });
 
+test('a coverage of 20 targets shows all of them, so no button hides a few rows', async ({
+    page,
+}) => {
+    const targets = Array.from({ length: 20 }, (_, i) => ({
+        target: `target-${i}`,
+        cells: [COVERED, MISSING, MISSING, COVERED],
+    }));
+    await openWithTables(page, targets);
+    await expect(coverageTable(page).locator('tbody tr')).toHaveCount(20);
+    await expect(page.getByRole('button', { name: /targets$/ })).toHaveCount(0);
+});
+
 test('a coverage of 100 targets shows the 15 with most gaps, and all of them on request', async ({
     page,
 }) => {

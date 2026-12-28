@@ -10,7 +10,7 @@
         STALE_AFTER_DAYS,
     } from '#lib/coverage.js';
     import type { Coverage } from '#lib/types.js';
-    import MoreRows, { FIRST_ROWS } from './MoreRows.svelte';
+    import MoreRows, { FIRST_ROWS, isLong } from './MoreRows.svelte';
     import StateLegend from './StateLegend.svelte';
     import StateMark from './StateMark.svelte';
 
@@ -18,7 +18,7 @@
 
     let open = $state(false);
     const rows = $derived(coverageRows(coverage.targets));
-    const shown = $derived(open ? rows : rows.slice(0, FIRST_ROWS));
+    const shown = $derived(open || !isLong(rows.length) ? rows : rows.slice(0, FIRST_ROWS));
 
     const LEGEND = [
         {

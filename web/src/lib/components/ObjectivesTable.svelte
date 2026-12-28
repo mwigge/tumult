@@ -4,7 +4,7 @@
     import { fmtMargin, fmtValue } from '#lib/evidence.js';
     import { objectiveRows, observedText, VERDICT_STATES } from '#lib/objectives.js';
     import type { NfrCell } from '#lib/types.js';
-    import MoreRows, { FIRST_ROWS } from './MoreRows.svelte';
+    import MoreRows, { FIRST_ROWS, isLong } from './MoreRows.svelte';
     import StateLegend from './StateLegend.svelte';
     import StateMark from './StateMark.svelte';
 
@@ -12,7 +12,7 @@
 
     let open = $state(false);
     const rows = $derived(objectiveRows(cells));
-    const shown = $derived(open ? rows : rows.slice(0, FIRST_ROWS));
+    const shown = $derived(open || !isLong(rows.length) ? rows : rows.slice(0, FIRST_ROWS));
 
     const LEGEND = [
         { look: VERDICT_STATES.breached, means: 'the last run went past the limit.' },

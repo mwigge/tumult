@@ -94,7 +94,7 @@ word and a sign:
   runs there are.
 - The row **Targets covered** counts the covered targets of each kind.
 - The target with most gaps comes first. A stale cell is a gap too.
-- The table shows 15 targets. **Show all** shows the rest.
+- With more than 20 targets the table shows the first 15. **Show all** shows the rest.
 - On a phone the table scrolls sideways, and the name of the target stays in
   view.
 
