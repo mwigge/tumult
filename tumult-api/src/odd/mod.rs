@@ -21,6 +21,8 @@
 //! names come from the connected tools: they are text of others.
 
 mod ahead;
+#[cfg(test)]
+mod answer_tests;
 mod rhythm;
 #[cfg(test)]
 mod tests;
@@ -51,9 +53,9 @@ const RUNS_SHOWN: usize = 3;
 const HOUR_NS: i64 = 3_600_000_000_000;
 const DAY_NS: i64 = DAY * HOUR_NS;
 
-/// The hours that are read: the week that is looked at, the week before it
-/// that gives the spread, and the four weeks before that.
-const HOURS_READ: i64 = (rhythm::WEEKS + 2) * WEEK;
+/// The hours that are read, six weeks of them: the week that is looked at,
+/// the week before it that gives the spread, and the four weeks before that.
+const HOURS_READ: i64 = 6 * WEEK;
 
 /// The hours after which a series with no new one is silent. A connector reads
 /// the hours once an hour.
@@ -157,10 +159,12 @@ fn series_of(rows: Vec<SeriesHour>, runs: &[RunTime]) -> Vec<Series> {
                 hours,
             };
             let ours: Vec<&RunTime> = runs.iter().filter(|run| series.is_tested_by(run)).collect();
-            for run in ours {
-                let tested = run.started_ns / HOUR_NS..=run.ended_ns / HOUR_NS;
-                series.hours.tested.extend(tested);
-            }
+            let is_tested = |hour: &&i64| {
+                let mut ours = ours.iter();
+                ours.any(|run| (run.started_ns / HOUR_NS..=run.ended_ns / HOUR_NS).contains(*hour))
+            };
+            let there = series.hours.values.keys();
+            series.hours.tested = there.filter(is_tested).copied().collect();
             series
         })
         .collect()

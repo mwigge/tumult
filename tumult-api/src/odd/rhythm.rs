@@ -25,8 +25,8 @@ pub(super) const WEEK: i64 = 7 * DAY;
 
 /// The weeks before an hour that say what is usual, and how many of them
 /// must be there.
-pub(super) const WEEKS: i64 = 4;
-pub(super) const WEEKS_NEEDED: usize = 3;
+const WEEKS: i64 = 4;
+const WEEKS_NEEDED: usize = 3;
 
 /// The hours a series must have before one can be judged.
 pub(super) const HOURS_NEEDED: i64 = 3 * WEEK;
