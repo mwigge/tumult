@@ -37,9 +37,10 @@ impl Key {
         Ok(Self(Zeroizing::new(key.to_string())))
     }
 
-    /// The key as the value of a header that no log shows.
-    pub(crate) fn header(&self) -> Result<HeaderValue, Problem> {
-        let mut value = HeaderValue::from_str(&self.0).map_err(|_| Problem::NotMade)?;
+    /// The key after `before`, as the value of a header that no log shows.
+    pub(crate) fn header(&self, before: &str) -> Result<HeaderValue, Problem> {
+        let text = Zeroizing::new(format!("{before}{}", self.0.as_str()));
+        let mut value = HeaderValue::from_str(&text).map_err(|_| Problem::NotMade)?;
         value.set_sensitive(true);
         Ok(value)
     }

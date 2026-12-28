@@ -65,7 +65,7 @@ fn a_file_gives_each_connector_as_it_is_written_and_write_back_is_off_when_not_s
     let names: Vec<&str> = demo.read.iter().map(|feed| feed.name()).collect();
     assert_eq!(names, ["alerts", "services", "calls", "metrics"]);
     let back = demo.write_back.as_ref().unwrap();
-    assert_eq!(back.otlp_url.as_str(), "http://signoz-ingester:4318/");
+    assert_eq!(back.url.as_str(), "http://signoz-ingester:4318/");
     assert_eq!(back.key_file, None);
     let kronika = back.kronika_url.as_ref().unwrap();
     assert_eq!(kronika.as_str(), "http://localhost:14318/");
@@ -224,7 +224,7 @@ fn a_key_in_the_wrong_place_is_not_repeated() {
     let relative = refused(&with("/etc/tumult/keys/signoz", KEY));
     assert!(relative.contains("full path"), "{relative}");
     let kind = refused(&with("\"signoz\"", "\"zabbix\""));
-    assert_eq!(kind, "line 4: a value is not `signoz`");
+    assert_eq!(kind, "line 4: a value is not `signoz` or `grafana`");
 }
 
 #[test]
@@ -280,4 +280,87 @@ fn the_minutes_between_two_reads_are_those_of_the_file() {
         let every = read(&text).unwrap().all()[0].every;
         assert_eq!(every, Duration::from_secs(minutes * 60));
     }
+}
+
+const GRAFANA: &str = r#"
+[[connector]]
+name = "grafana-team"
+kind = "grafana"
+url = "https://team.grafana.example/base"
+environment = "production"
+key_file = "/etc/tumult/keys/grafana"
+read = ["alerts", "services", "calls", "metrics"]
+metrics_source = "prom-1_A"
+write_back = true
+write_key_file = "/etc/tumult/keys/grafana-write"
+kronika_url = "https://tumult.example.com"
+"#;
+
+#[test]
+fn a_grafana_takes_its_runs_at_its_own_address_with_a_key_of_their_own() {
+    let connectors = read(GRAFANA).unwrap();
+
+    let grafana = &connectors.all()[0];
+    assert_eq!(grafana.kind, Kind::Grafana);
+    assert_eq!(grafana.kind.title(), "Grafana");
+    assert_eq!(grafana.metrics_source.as_deref(), Some("prom-1_A"));
+    let back = grafana.write_back.as_ref().unwrap();
+    assert_eq!(back.url, grafana.url);
+    let write_key = Path::new("/etc/tumult/keys/grafana-write");
+    assert_eq!(back.key_file.as_deref(), Some(write_key));
+    let kronika = back.kronika_url.as_ref().unwrap();
+    assert_eq!(kronika.as_str(), "https://tumult.example.com/");
+
+    // With one key for both, that one writes too.
+    let one = GRAFANA.replace("write_key_file = \"/etc/tumult/keys/grafana-write\"\n", "");
+    let connectors = read(&one).unwrap();
+    let grafana = &connectors.all()[0];
+    let back = grafana.write_back.as_ref().unwrap();
+    assert_eq!(back.key_file.as_ref(), Some(&grafana.key_file));
+
+    let off = GRAFANA.replace("write_back = true", "write_back = false");
+    assert_eq!(read(&off).unwrap().all()[0].write_back, None);
+}
+
+#[test]
+fn a_field_of_another_kind_of_tool_is_refused() {
+    let in_grafana = |old: &str, new: &str| {
+        assert!(GRAFANA.contains(old), "{old}");
+        GRAFANA.replace(old, new)
+    };
+    for (text, words) in [
+        (
+            in_grafana("write_key_file", "otlp_key_file"),
+            "otlp_key_file is not for Grafana",
+        ),
+        (
+            in_grafana("metrics_source = \"prom-1_A\"", "otlp_url = \"https://a\""),
+            "otlp_url is not for Grafana",
+        ),
+        (
+            with("write_back = true", "metrics_source = \"prom\""),
+            "metrics_source is not for SigNoz",
+        ),
+        (
+            with("write_back = true", "write_key_file = \"/key\""),
+            "write_key_file is not for SigNoz",
+        ),
+        (
+            in_grafana("/etc/tumult/keys/grafana-write", "key"),
+            "write_key_file must be the full path",
+        ),
+        (
+            in_grafana("prom-1_A", "../../admin"),
+            "metrics_source is not valid",
+        ),
+        (in_grafana("prom-1_A", ""), "metrics_source is not valid"),
+        (
+            in_grafana("prom-1_A", &"u".repeat(41)),
+            "metrics_source is not valid",
+        ),
+    ] {
+        let reason = refused(&text);
+        assert!(reason.contains(words), "{words}: {reason}");
+    }
+    assert!(read(&in_grafana("prom-1_A", &"u".repeat(40))).is_ok());
 }

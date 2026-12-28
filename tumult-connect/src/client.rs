@@ -53,6 +53,8 @@ impl Default for Limits {
 /// The key of a client: the header that carries it, and its file.
 pub(crate) struct KeyOf {
     pub(crate) header: HeaderName,
+    /// What stands before the key in the header, such as `Bearer `.
+    pub(crate) before: &'static str,
     pub(crate) file: PathBuf,
 }
 
@@ -92,6 +94,16 @@ impl Client {
     /// The JSON answer to the question `body`, sent to `path`.
     pub(crate) async fn ask(&self, path: &str, body: &Value) -> Result<Value, Problem> {
         self.answer(&Method::POST, path, |request| request.json(body))
+            .await
+    }
+
+    /// The JSON answer to the question in `fields`, sent to `path` as a form.
+    pub(crate) async fn ask_with_a_form(
+        &self,
+        path: &str,
+        fields: &[(&str, &str)],
+    ) -> Result<Value, Problem> {
+        self.answer(&Method::POST, path, |request| request.form(fields))
             .await
     }
 
@@ -157,7 +169,7 @@ impl Client {
         fill: &(impl Fn(RequestBuilder) -> RequestBuilder + Send + Sync),
     ) -> Result<Value, Problem> {
         let key = match &self.key {
-            Some(key) => Some((&key.header, Key::read(&key.file)?)),
+            Some(key) => Some((key, Key::read(&key.file)?)),
             None => None,
         };
         let mut url = self.base.clone();
@@ -170,8 +182,8 @@ impl Client {
         let mut request = client
             .request(method.clone(), url)
             .header(ACCEPT, "application/json");
-        if let Some((header, key)) = &key {
-            request = request.header((*header).clone(), key.header()?);
+        if let Some((of, key)) = &key {
+            request = request.header(of.header.clone(), key.header(of.before)?);
         }
         let mut response = fill(request)
             .send()

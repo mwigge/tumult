@@ -38,6 +38,7 @@ pub async fn cmd_connector_check(name: &str, file: Option<PathBuf>) -> Result<()
     let connectors = read(file)?;
     let connector = connectors.find(name)?;
     describe(connector);
+    crate::outln!("  least role  {}", connector.kind.least_role());
     let source = tumult_connect::open(connector);
     let checked = source
         .check()
@@ -53,6 +54,7 @@ pub async fn cmd_connector_check(name: &str, file: Option<PathBuf>) -> Result<()
         let feed = feed.name();
         match access {
             Access::Yes => crate::outln!("  {feed:<11} the key may read them"),
+            Access::Nothing(why) => crate::outln!("  {feed:<11} nothing to read now: {why}"),
             Access::Partial => crate::outln!(
                 "  {feed:<11} the key may read them, but the tool warned that its answer is only \
                  a part. Look at the tool: one of its stores may be slow or off"
@@ -65,7 +67,7 @@ pub async fn cmd_connector_check(name: &str, file: Option<PathBuf>) -> Result<()
     }
     match &checked.write_back {
         None => {}
-        Some(Access::Yes | Access::Partial) => {
+        Some(Access::Yes | Access::Partial | Access::Nothing(_)) => {
             crate::outln!("  runs        the tool takes them");
         }
         Some(Access::No(problem)) => {
@@ -96,7 +98,7 @@ fn read(flag: Option<PathBuf>) -> Result<Connectors> {
 fn describe(connector: &Connector) {
     let reads: Vec<&str> = connector.read.iter().map(|feed| feed.name()).collect();
     let write_back = match &connector.write_back {
-        Some(back) => format!("runs go to {}", back.otlp_url),
+        Some(back) => format!("runs go to {}", back.url),
         None => "off".to_string(),
     };
     crate::outln!("{} ({})", connector.name, connector.kind.title());

@@ -102,15 +102,17 @@ impl Signoz {
         };
         let read_key = KeyOf {
             header: KEY_HEADER,
+            before: "",
             file: connector.key_file.clone(),
         };
         let back = connector.write_back.as_ref().map(|back| {
             let key = back.key_file.clone().map(|file| KeyOf {
                 header: SEND_KEY_HEADER,
+                before: "",
                 file,
             });
             Back {
-                client: client(&back.otlp_url, key),
+                client: client(&back.url, key),
                 kronika: back.kronika_url.clone(),
             }
         });
@@ -313,7 +315,7 @@ fn numbers(calls_per_s: Option<f64>, error_percent: Option<f64>, p99_ns: Option<
 
 /// `seen` with each key once, the busiest first, and by key when two are as
 /// busy.
-fn each_once<T, K: Ord + Hash + Clone>(
+pub(crate) fn each_once<T, K: Ord + Hash + Clone>(
     seen: impl Iterator<Item = T>,
     key_and_numbers: impl Fn(&T) -> (K, Numbers),
 ) -> Vec<T> {
@@ -471,7 +473,7 @@ fn hours_of(series: &Series, answer: Value) -> Result<Vec<HourOfSeries>, Problem
 }
 
 /// The hour `hour` with `values`, of which there is one at least.
-fn hour_of(
+pub(crate) fn hour_of(
     service: &str,
     series: &'static str,
     hour: DateTime<Utc>,
@@ -490,12 +492,12 @@ fn hour_of(
 }
 
 /// The part `data` of `answer`, when it says that it is a success.
-fn data_of<T: DeserializeOwned>(answer: Value) -> Result<T, Problem> {
+pub(crate) fn data_of<T: DeserializeOwned>(answer: Value) -> Result<T, Problem> {
     form_of(success(answer)?["data"].take())
 }
 
 /// `value` in the form Tumult knows.
-fn form_of<T: DeserializeOwned>(value: Value) -> Result<T, Problem> {
+pub(crate) fn form_of<T: DeserializeOwned>(value: Value) -> Result<T, Problem> {
     serde_json::from_value(value).map_err(|_| Problem::OtherForm)
 }
 

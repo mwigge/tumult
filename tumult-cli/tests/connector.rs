@@ -214,3 +214,65 @@ async fn a_server_over_tls_is_used_only_with_a_trusted_certificate_for_its_name(
     assert!(other_name.contains("is for another name"), "{other_name}");
     assert!(unknown.contains("not signed by a CA"), "{unknown}");
 }
+
+/// [`lab_for`] with a Grafana.
+fn lab_of_grafana(server: &StandIn, more: &str) -> Lab {
+    let lab = lab_for(&server.url(""), more);
+    let file = lab.path(".tumult/connectors.toml");
+    let text = std::fs::read_to_string(&file).expect("a file");
+    let text = text
+        .replace("signoz-lab", "grafana-lab")
+        .replace("kind = \"signoz\"", "kind = \"grafana\"");
+    std::fs::write(&file, text).expect("a file");
+    lab
+}
+
+#[test]
+fn a_check_of_a_grafana_says_what_the_key_may_do_and_which_role_is_enough() {
+    let server = StandIn::grafana(KEY);
+    let lab = lab_of_grafana(&server, "write_back = true");
+
+    let (code, text) = tumult(&lab, &["connector", "check", "grafana-lab"]);
+
+    assert_eq!(code, Some(0), "{text}");
+    for line in [
+        "grafana-lab (Grafana)",
+        "  least role  Viewer to read, Editor to write back. With roles of your own, \
+         annotations:read and annotations:create are enough to write back",
+        "  signed in   yes, as tumult-reader",
+        "  alerts      the key may read them",
+        "  services    the key may read them",
+        "  runs        the tool takes them",
+        "Connector 'grafana-lab' works.",
+    ] {
+        assert!(text.lines().any(|told| told == line), "{line}: {text}");
+    }
+}
+
+#[test]
+fn a_grafana_without_tempo_passes_the_check_with_a_note() {
+    let server = StandIn::grafana(KEY);
+    server.teach("GET", "/api/datasources", [Reply::json(200, "[]")]);
+    let lab = lab_of_grafana(&server, "");
+
+    let (code, text) = tumult(&lab, &["connector", "check", "grafana-lab"]);
+
+    assert_eq!(code, Some(0), "{text}");
+    let note = "  services    nothing to read now: Tumult found no Prometheus data source";
+    assert!(text.contains(note), "{text}");
+}
+
+#[test]
+fn a_key_of_a_viewer_can_not_send_runs_back_and_the_check_says_so() {
+    let server = StandIn::grafana(KEY);
+    let viewer = r#"{"annotations:read":["annotations:type:organization"]}"#;
+    let rights = "/api/access-control/user/permissions";
+    server.teach("GET", rights, [Reply::json(200, viewer)]);
+    let lab = lab_of_grafana(&server, "write_back = true");
+
+    let (code, text) = tumult(&lab, &["connector", "check", "grafana-lab"]);
+
+    assert_eq!(code, Some(1), "{text}");
+    let why = "  runs        not sent: the key may not write there. Give its user the least role";
+    assert!(text.contains(why), "{text}");
+}

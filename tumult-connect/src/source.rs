@@ -9,6 +9,7 @@ use tumult_http::{Resolve, SystemResolver};
 
 use crate::client::Limits;
 use crate::file::{Connector, Kind};
+use crate::grafana::Grafana;
 use crate::outside::OutsideText;
 use crate::problem::Problem;
 use crate::signoz::Signoz;
@@ -47,6 +48,8 @@ pub enum Access {
     Yes,
     /// It may, but the tool warned that its answer is only a part.
     Partial,
+    /// It may, and the tool has nothing of this. The words say why.
+    Nothing(&'static str),
     /// It may not, or the tool gave no answer to use.
     No(Problem),
 }
@@ -160,6 +163,9 @@ pub enum Facts {
     Alerts(Vec<OpenAlert>),
     /// The hours of the window.
     Metrics(Vec<HourOfSeries>),
+    /// The tool can not give this feed now, and why, in plain words. That is
+    /// no failure: a Grafana can be without a Tempo.
+    Nothing(Feed, &'static str),
 }
 
 /// What a tool answered.
@@ -242,5 +248,6 @@ pub fn open_with(
     let resolver: Arc<dyn Resolve> = Arc::new(resolver);
     match connector.kind {
         Kind::Signoz => Box::new(Signoz::new(connector, limits, &resolver)),
+        Kind::Grafana => Box::new(Grafana::new(connector, limits, &resolver)),
     }
 }

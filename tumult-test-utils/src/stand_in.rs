@@ -8,7 +8,14 @@ use std::sync::{Arc, Mutex};
 use crate::http_stub::{HttpStub, Reply};
 
 /// The replies to each method and path, in turn. The last one stays.
-type Taught = HashMap<(String, String), VecDeque<Reply>>;
+type Taught = HashMap<(String, String), Vec<ToWord>>;
+
+/// The replies to a request that has a word in it. Every request has the
+/// empty word.
+struct ToWord {
+    word: String,
+    replies: VecDeque<Reply>,
+}
 
 /// A running stand-in. It stops when dropped.
 pub struct StandIn {
@@ -63,10 +70,35 @@ impl StandIn {
     ///
     /// Panics when a thread of the server panicked.
     pub fn teach(&self, method: &str, path: &str, replies: impl IntoIterator<Item = Reply>) {
-        self.taught.lock().expect("what is taught").insert(
-            (method.to_string(), path.to_string()),
-            replies.into_iter().collect(),
-        );
+        let page = (method.to_string(), path.to_string());
+        self.taught.lock().expect("what is taught").remove(&page);
+        self.teach_for("", method, path, replies);
+    }
+
+    /// [`StandIn::teach`], for the requests that have `word` in their head
+    /// or their body. It replaces what the path answered to that word, and
+    /// the word that was taught first wins.
+    ///
+    /// # Panics
+    ///
+    /// Panics when a thread of the server panicked.
+    pub fn teach_for(
+        &self,
+        word: &str,
+        method: &str,
+        path: &str,
+        replies: impl IntoIterator<Item = Reply>,
+    ) {
+        let page = (method.to_string(), path.to_string());
+        let replies = replies.into_iter().collect();
+        let mut taught = self.taught.lock().expect("what is taught");
+        let known = taught.entry(page).or_default();
+        if let Some(known) = known.iter_mut().find(|known| known.word == word) {
+            known.replies = replies;
+            return;
+        }
+        let word = word.to_string();
+        known.push(ToWord { word, replies });
     }
 
     /// The URL of `path` on this server.
@@ -101,6 +133,24 @@ impl StandIn {
             signoz.teach(method, path, [Reply::json(200, body)]);
         }
         signoz
+    }
+
+    /// A stand-in for Grafana 13.4 with a Tempo that counts the calls, which
+    /// takes the key `key` of a service account that may read, and write
+    /// annotations. The forms of its answers are those of the source and the
+    /// API documents of Grafana and Prometheus, with values of our own: no
+    /// running Grafana gave them.
+    ///
+    /// # Panics
+    ///
+    /// Panics when no port can be bound on `127.0.0.1`.
+    #[must_use]
+    pub fn grafana(key: &str) -> Self {
+        let grafana = Self::signed_in_by("authorization", &format!("Bearer {key}"));
+        for (word, method, path, body) in GRAFANA_ANSWERS {
+            grafana.teach_for(word, method, path, [Reply::json(200, body)]);
+        }
+        grafana
     }
 }
 
@@ -146,6 +196,103 @@ const SIGNOZ_ANSWERS: [(&str, &str, &str); 5] = [
     ),
 ];
 
+/// A question to the Prometheus with the uid `prom`, at one time.
+const GRAFANA_QUERY: &str = "/api/datasources/proxy/uid/prom/api/v1/query";
+
+/// The good answers of a Grafana: a word of the request, method, path and
+/// body.
+const GRAFANA_ANSWERS: [(&str, &str, &str, &str); 12] = [
+    (
+        "",
+        "GET",
+        "/api/user",
+        r#"{"id":0,"uid":"service-account:ds1","email":"","name":"tumult-reader",
+            "login":"sa-1-tumult-reader","theme":"","orgId":1,"isGrafanaAdmin":false,
+            "isDisabled":false,"isExternal":false,"authLabels":null,"avatarUrl":""}"#,
+    ),
+    (
+        "",
+        "GET",
+        "/api/access-control/user/permissions",
+        r#"{"annotations:create":["annotations:type:organization"],
+            "annotations:read":["annotations:type:organization"],
+            "datasources:query":["datasources:*"]}"#,
+    ),
+    (
+        "",
+        "GET",
+        "/api/datasources",
+        r#"[{"id":1,"uid":"loki","orgId":1,"name":"Loki","type":"loki","isDefault":false,
+             "jsonData":{}},
+            {"id":2,"uid":"prom","orgId":1,"name":"Mimir","type":"prometheus","isDefault":true,
+             "url":"http://mimir:9009/prometheus","jsonData":{"httpMethod":"POST"}},
+            {"id":3,"uid":"tempo","orgId":1,"name":"Tempo","type":"tempo","isDefault":false,
+             "jsonData":{"serviceMap":{"datasourceUid":"prom"}}}]"#,
+    ),
+    ("", "GET", "/api/alertmanager/grafana/api/v2/alerts", "[]"),
+    ("", "GET", "/api/annotations", "[]"),
+    (
+        "",
+        "POST",
+        "/api/annotations",
+        r#"{"message":"Annotation added","id":7}"#,
+    ),
+    (
+        "traces_spanmetrics_calls_total",
+        "POST",
+        GRAFANA_QUERY,
+        r#"{"status":"success","data":{"resultType":"vector","result":[
+            {"metric":{"service":"mail","span_kind":"SPAN_KIND_SERVER",
+              "status_code":"STATUS_CODE_UNSET"},"value":[1798437600,"0.2"]},
+            {"metric":{"service":"shop","span_kind":"SPAN_KIND_CLIENT",
+              "status_code":"STATUS_CODE_UNSET"},"value":[1798437600,"9"]},
+            {"metric":{"service":"shop","span_kind":"SPAN_KIND_SERVER",
+              "status_code":"STATUS_CODE_ERROR"},"value":[1798437600,"0.375"]},
+            {"metric":{"service":"shop","span_kind":"SPAN_KIND_SERVER",
+              "status_code":"STATUS_CODE_UNSET"},"value":[1798437600,"1.125"]}]}}"#,
+    ),
+    (
+        "traces_spanmetrics_latency_bucket",
+        "POST",
+        GRAFANA_QUERY,
+        r#"{"status":"success","data":{"resultType":"vector","result":[
+            {"metric":{"service":"mail"},"value":[1798437600,"NaN"]},
+            {"metric":{"service":"shop"},"value":[1798437600,"0.125"]}]}}"#,
+    ),
+    (
+        "traces_service_graph_request_total",
+        "POST",
+        GRAFANA_QUERY,
+        r#"{"status":"success","data":{"resultType":"vector","result":[
+            {"metric":{"client":"shop","server":"mail"},"value":[1798437600,"0.2"]},
+            {"metric":{"client":"shop","server":"postgresql","connection_type":"database"},
+             "value":[1798437600,"1.5"]},
+            {"metric":{"client":"user","server":"shop","connection_type":"virtual_node"},
+             "value":[1798437600,"1.5"]}]}}"#,
+    ),
+    (
+        "traces_service_graph_request_failed_total",
+        "POST",
+        GRAFANA_QUERY,
+        r#"{"status":"success","data":{"resultType":"vector","result":[
+            {"metric":{"client":"shop","server":"mail"},"value":[1798437600,"0.1"]}]}}"#,
+    ),
+    (
+        "traces_service_graph_request_server_seconds_bucket",
+        "POST",
+        GRAFANA_QUERY,
+        r#"{"status":"success","data":{"resultType":"vector","result":[
+            {"metric":{"client":"shop","server":"postgresql","connection_type":"database"},
+             "value":[1798437600,"0.25"]}]}}"#,
+    ),
+    (
+        "",
+        "POST",
+        "/api/datasources/proxy/uid/prom/api/v1/query_range",
+        r#"{"status":"success","data":{"resultType":"matrix","result":[]}}"#,
+    ),
+];
+
 /// The value of the header `name` in the head of `request`.
 fn header_of<'a>(request: &'a str, name: &str) -> Option<&'a str> {
     request
@@ -165,7 +312,9 @@ fn next_reply(taught: &Mutex<Taught>, request: &str) -> Reply {
     let path = path.split('?').next().unwrap_or_default().to_string();
     let mut taught = taught.lock().expect("what is taught");
     let nothing = || Reply::json(404, r#"{"status":"error","error":"no such page"}"#);
-    let Some(replies) = taught.get_mut(&(method, path)) else {
+    let known = taught.get_mut(&(method, path));
+    let mut known = known.into_iter().flatten();
+    let Some(ToWord { replies, .. }) = known.find(|known| request.contains(&known.word)) else {
         return nothing();
     };
     let last = replies.len() <= 1;
@@ -211,5 +360,24 @@ mod tests {
 
         assert_eq!(answers, ["401", "503", "200", "200", "404"]);
         assert!(server.url("/alerts").ends_with("/alerts"));
+    }
+
+    #[test]
+    fn a_stand_in_answers_a_word_of_the_request_until_the_whole_path_is_taught_again() {
+        let server = StandIn::signed_in_by("x-key", "right");
+        let status = |line: &str| {
+            let answer = ask(&server, line, "right");
+            answer.split(' ').nth(1).unwrap().to_string()
+        };
+        for (word, code) in [("rate", 201), ("errors", 202), ("rate", 203)] {
+            server.teach_for(word, "GET", "/query", [Reply::json(code, "{}")]);
+        }
+
+        assert_eq!(status("GET /query?q=errors"), "202");
+        assert_eq!(status("GET /query?q=rate"), "203");
+        assert_eq!(status("GET /query?q=time"), "404");
+
+        server.teach("GET", "/query", [Reply::json(200, "{}")]);
+        assert_eq!(status("GET /query?q=rate"), "200");
     }
 }

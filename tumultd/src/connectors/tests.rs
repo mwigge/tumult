@@ -15,6 +15,8 @@ use tumult_test_utils::{until, Reply, StandIn};
 
 use super::*;
 
+mod grafana;
+
 const KEY: &str = "k3y-that-nobody-may-see";
 /// 2026-12-28T06:30:00Z.
 const NOW: i64 = 1_798_439_400 * SECOND_NS;
@@ -46,14 +48,20 @@ struct Lab {
 }
 
 impl Lab {
-    /// The job that reads `server`, with the lines `more` in its entry.
+    /// The job that reads the `SigNoz` `server`, with the lines `more` in
+    /// its entry.
     fn new(server: &StandIn, more: &str) -> Self {
+        Self::of("signoz", server, more)
+    }
+
+    /// [`Lab::new`] for a tool of the kind `kind`.
+    fn of(kind: &str, server: &StandIn, more: &str) -> Self {
         CLOCK.set(NOW);
         let dir = tempfile::tempdir().unwrap();
         let db_path = dir.path().join("lake.duckdb");
         let writer = Store::open(&db_path).unwrap().writer().unwrap();
         let (ingest, _) = IngestWriter::spawn(writer, 8);
-        let connector = connector_for(dir.path(), server, more);
+        let connector = connector_of(kind, dir.path(), server, more);
         let limits = Limits {
             time: Duration::from_secs(5),
             tries: 1,
@@ -118,11 +126,15 @@ fn private(path: &Path, text: &str) {
 }
 
 fn connector_for(dir: &Path, server: &StandIn, more: &str) -> Connector {
+    connector_of("signoz", dir, server, more)
+}
+
+fn connector_of(kind: &str, dir: &Path, server: &StandIn, more: &str) -> Connector {
     let key = dir.join("key");
     private(&key, KEY);
     let file = dir.join("connectors.toml");
     let text = format!(
-        "[[connector]]\nname = \"lab\"\nkind = \"signoz\"\nurl = \"{}\"\n\
+        "[[connector]]\nname = \"lab\"\nkind = \"{kind}\"\nurl = \"{}\"\n\
          private_address = true\nenvironment = \"staging\"\nkey_file = \"{}\"\n{more}\n",
         server.url(""),
         key.display()

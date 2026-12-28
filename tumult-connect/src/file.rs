@@ -27,6 +27,9 @@ const LONGEST_NAME: usize = 64;
 /// The minutes between two reads, when the file does not say.
 const EVERY_MINUTES: u32 = 5;
 
+/// The longest uid of a data source of Grafana.
+const LONGEST_UID: usize = 40;
+
 /// The most minutes between two reads.
 const MOST_MINUTES: u32 = 60;
 
@@ -36,6 +39,8 @@ const MOST_MINUTES: u32 = 60;
 pub enum Kind {
     /// `SigNoz`, in its cloud or on your own machines.
     Signoz,
+    /// Grafana, your own or Grafana Cloud.
+    Grafana,
 }
 
 impl Kind {
@@ -44,6 +49,19 @@ impl Kind {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Signoz => "SigNoz",
+            Self::Grafana => "Grafana",
+        }
+    }
+
+    /// The least role that a key needs, for a person.
+    #[must_use]
+    pub const fn least_role(self) -> &'static str {
+        match self {
+            Self::Signoz => "signoz-viewer to read",
+            Self::Grafana => {
+                "Viewer to read, Editor to write back. With roles of your own, \
+                 annotations:read and annotations:create are enough to write back"
+            }
         }
     }
 }
@@ -51,8 +69,9 @@ impl Kind {
 /// Where and how Tumult tells a tool of its runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteBack {
-    /// The address that takes OTLP over HTTP, without `/v1/traces`.
-    pub otlp_url: Url,
+    /// The address the runs go to: for `SigNoz` the one that takes OTLP over
+    /// HTTP, without `/v1/traces`, and for Grafana its own.
+    pub url: Url,
     /// The file that holds the key to send with, for a tool that asks for
     /// one.
     pub key_file: Option<PathBuf>,
@@ -80,6 +99,9 @@ pub struct Connector {
     pub key_file: PathBuf,
     /// What Tumult reads.
     pub read: Vec<Feed>,
+    /// The uid of the data source of Grafana that holds the metrics. `None`
+    /// takes the one that Grafana itself uses.
+    pub metrics_source: Option<String>,
     /// How long Tumult waits after a read before the next one.
     pub every: Duration,
     /// Where Tumult tells the tool of its runs. `None`, when the file does
@@ -225,6 +247,8 @@ struct WrittenConnector {
     write_back: bool,
     otlp_url: Option<String>,
     otlp_key_file: Option<PathBuf>,
+    write_key_file: Option<PathBuf>,
+    metrics_source: Option<String>,
     kronika_url: Option<String>,
 }
 
@@ -292,7 +316,17 @@ fn judged(written: WrittenConnector) -> Result<Connector, String> {
             "every_minutes is not valid. Write a number from 1 to {MOST_MINUTES}"
         ));
     }
-    let write_back = write_back_of(&written)?;
+    is_for_its_kind(&written)?;
+    if let Some(uid) = &written.metrics_source {
+        if !is_a_uid(uid) {
+            return Err(format!(
+                "metrics_source is not valid. Write the uid of a data source: at most \
+                 {LONGEST_UID} letters, digits, - and _. It stands at the end of the address of \
+                 its page in Grafana"
+            ));
+        }
+    }
+    let write_back = write_back_of(&written, &url)?;
     Ok(Connector {
         name: written.name,
         kind: written.kind,
@@ -302,15 +336,41 @@ fn judged(written: WrittenConnector) -> Result<Connector, String> {
         environment: written.environment,
         key_file: written.key_file,
         read: written.read,
+        metrics_source: written.metrics_source,
         every: Duration::from_secs(u64::from(every) * 60),
         write_back,
     })
 }
 
-/// Where to tell the tool of runs, when the entry turns that on. The other
+/// Refuse a field that only another kind of tool has.
+fn is_for_its_kind(written: &WrittenConnector) -> Result<(), String> {
+    let of_signoz = [
+        ("otlp_url", written.otlp_url.is_some()),
+        ("otlp_key_file", written.otlp_key_file.is_some()),
+    ];
+    let of_grafana = [
+        ("metrics_source", written.metrics_source.is_some()),
+        ("write_key_file", written.write_key_file.is_some()),
+    ];
+    let of_others = match written.kind {
+        Kind::Signoz => of_grafana,
+        Kind::Grafana => of_signoz,
+    };
+    for (field, is_there) in of_others {
+        if is_there {
+            return Err(format!(
+                "{field} is not for {}. Take it out",
+                written.kind.title()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Where to tell the tool at `url` of runs, when the entry turns that on. The other
 /// fields for it are judged also when it is off, so that a wrong one is
 /// found before it is needed.
-fn write_back_of(written: &WrittenConnector) -> Result<Option<WriteBack>, String> {
+fn write_back_of(written: &WrittenConnector, url: &Url) -> Result<Option<WriteBack>, String> {
     let address = |field, text: &Option<String>| {
         text.as_deref()
             .map(|text| judged_address(field, text, written.private_address))
@@ -320,6 +380,9 @@ fn write_back_of(written: &WrittenConnector) -> Result<Option<WriteBack>, String
     if let Some(file) = &written.otlp_key_file {
         is_a_full_path("otlp_key_file", file)?;
     }
+    if let Some(file) = &written.write_key_file {
+        is_a_full_path("write_key_file", file)?;
+    }
     let kronika_url = written
         .kronika_url
         .as_deref()
@@ -328,12 +391,20 @@ fn write_back_of(written: &WrittenConnector) -> Result<Option<WriteBack>, String
     if !written.write_back {
         return Ok(None);
     }
+    if written.kind == Kind::Grafana {
+        let key_file = written.write_key_file.as_ref();
+        return Ok(Some(WriteBack {
+            url: url.clone(),
+            key_file: Some(key_file.unwrap_or(&written.key_file).clone()),
+            kronika_url,
+        }));
+    }
     let otlp_url = otlp_url.ok_or(
         "write_back is on, and otlp_url is not there. Write the address where the tool takes \
          OTLP over HTTP, such as http://signoz-ingester:4318",
     )?;
     Ok(Some(WriteBack {
-        otlp_url,
+        url: otlp_url,
         key_file: written.otlp_key_file.clone(),
         kronika_url,
     }))
@@ -382,6 +453,15 @@ fn judged_url(field: &str, text: &str) -> Result<Url, String> {
         ));
     }
     Ok(url)
+}
+
+/// Whether `text` is the uid of a data source of Grafana. It goes into the
+/// path of a request, so it has no other character.
+pub(crate) fn is_a_uid(text: &str) -> bool {
+    (1..=LONGEST_UID).contains(&text.len())
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
 }
 
 fn is_a_name(text: &str) -> bool {
