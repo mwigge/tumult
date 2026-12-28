@@ -101,6 +101,22 @@ export async function startDaemon(
     return { home, base, env, stop: () => void child.kill('SIGTERM') };
 }
 
+/** Stop `daemon`, and start one with `settings` on its lake once it let go of
+    it. The home stays the one of the first daemon. */
+export async function startAgain(
+    daemon: Daemon,
+    settings: Record<string, string> = {},
+): Promise<Daemon> {
+    const lake = { TUMULT_LAKE_PATH: join(daemon.home, 'lake.duckdb') };
+    daemon.stop();
+    let next: Daemon | undefined;
+    await expect(async () => {
+        next = { ...(await startDaemon(undefined, { ...lake, ...settings })), home: daemon.home };
+    }).toPass({ timeout: 60_000 });
+    if (!next) throw new Error('the daemon did not start again');
+    return next;
+}
+
 /** Allow the named process steps of `file` in the home, as its admin does:
     `tumult tools allow-step` writes the exact entry of each step to the tool
     policy of the home. The CLI and the daemon both run under that file. */

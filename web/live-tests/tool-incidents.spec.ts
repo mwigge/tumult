@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 import type { IncidentList } from '../src/lib/types';
-import { startDaemon } from './daemon';
+import { startAgain, startDaemon } from './daemon';
 import type { Daemon } from './daemon';
 
 const SERVER = new URL('../../docker/incident-stand-ins/server.py', import.meta.url).pathname;
@@ -50,6 +50,7 @@ method[1]:
 
 let standIns: ChildProcess;
 let daemon: Daemon;
+let connectorsFile: string;
 
 test.beforeAll(async () => {
     standIns = spawn('python3', ['-B', '-c', START, SERVER], {
@@ -80,10 +81,10 @@ test.beforeAll(async () => {
             'every_minutes = 1',
         ].join('\n');
     });
-    const file = join(folder, 'connectors.toml');
-    writeFileSync(file, `${entries.join('\n\n')}\n`, { mode: 0o600 });
+    connectorsFile = join(folder, 'connectors.toml');
+    writeFileSync(connectorsFile, `${entries.join('\n\n')}\n`, { mode: 0o600 });
     daemon = await startDaemon(undefined, {
-        TUMULT_CONNECTORS_FILE: file,
+        TUMULT_CONNECTORS_FILE: connectorsFile,
         TUMULT_ENVIRONMENT: 'dev',
     });
     const bin = join(daemon.home, 'bin');
@@ -155,4 +156,27 @@ test('an incident of a stand-in leads to the missing test, with its post-mortem'
         await expect(line).toContainText('up');
         await expect(line).toContainText('incidents');
     }
+});
+
+test('an incident is not called open while its connector is out of the file', async ({
+    page,
+}, info) => {
+    test.setTimeout(120_000);
+    const row = page.getByRole('row', { name: /demo-postgres is down, made up by pagerduty/ });
+
+    daemon = await startAgain(daemon, { TUMULT_ENVIRONMENT: 'dev' });
+    await page.goto(`${daemon.base}/incidents`);
+    await expect(row).toContainText('open when last read, ');
+    await expect(row).not.toContainText('still open');
+    await row.getByRole('link').first().click();
+    await expect(page.getByTestId('not-read')).toContainText('can not tell if it ended');
+    await expect(page.getByTestId('no-test')).toContainText('No connector reads this incident');
+    await page.screenshot({ path: info.outputPath('incident-not-read.png'), fullPage: true });
+
+    daemon = await startAgain(daemon, {
+        TUMULT_CONNECTORS_FILE: connectorsFile,
+        TUMULT_ENVIRONMENT: 'dev',
+    });
+    await page.goto(`${daemon.base}/incidents`);
+    await expect(row).toContainText('still open');
 });
