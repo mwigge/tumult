@@ -101,7 +101,7 @@ loop closed?
 | Loop | `closed`, `open` or `not scored`, and why | `GET /api/incidents/{lei}/{ref}`; [`incident_links`](../operate/lake-tables.md#the-register-the-score-and-dora) and the runs of the linked tests |
 | Links | A function opens the DORA page, a service and a test the Experiments page. A workload is not a link | `GET /api/incidents/{lei}/{ref}` |
 | Add or remove a link | The form under the links, and the `×` of a link (Operator) | `POST /api/incidents/{lei}/{ref}/links`, `DELETE /api/incidents/{lei}/{ref}/links`; writes `incident_links` |
-| What went wrong, and the missing test | The causes a person confirmed, the test of each, and a field for the post-mortem (Operator) | `GET /api/incidents/{lei}/{ref}/causes`; [`incident_causes`](../operate/lake-tables.md#the-register-the-score-and-dora). See [Read the cause from a post-mortem](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem) |
+| What went wrong, and the missing test | The causes a person confirmed, the test of each, and a field for the post-mortem (Operator). **Make this test** drafts a missing one, as on the page Alerts (Operator) | `GET /api/incidents/{lei}/{ref}/causes`, `POST /api/incidents/{lei}/{ref}/causes/read`, `POST /api/incidents/{lei}/{ref}/causes`, `DELETE /api/incidents/{lei}/{ref}/causes`, `POST /api/drafts`; [`incident_causes`](../operate/lake-tables.md#the-register-the-score-and-dora). See [Read the cause from a post-mortem](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem) |
 | Reports | Each report as it was sent, with a sentence for each late one | `GET /api/incidents/{lei}/{ref}`; [`incident_versions`](../operate/lake-tables.md#the-register-the-score-and-dora) |
 | Dates | The dates of the incident by name | `GET /api/incidents/{lei}/{ref}` |
 
@@ -112,8 +112,11 @@ loop closed?
 
 - **API:** `GET /api/incidents/{lei}/{ref}`,
   `POST /api/incidents/{lei}/{ref}/links`,
-  `DELETE /api/incidents/{lei}/{ref}/links`, and
-  `/api/incidents/{lei}/{ref}/causes`.
+  `DELETE /api/incidents/{lei}/{ref}/links`,
+  `GET /api/incidents/{lei}/{ref}/causes`,
+  `POST /api/incidents/{lei}/{ref}/causes/read`,
+  `POST /api/incidents/{lei}/{ref}/causes`,
+  `DELETE /api/incidents/{lei}/{ref}/causes`, `POST /api/drafts`.
 
 ### Alerts
 
