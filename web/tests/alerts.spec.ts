@@ -242,8 +242,11 @@ test('each connector has a line with its state, and what fails says why', async 
     await expect(line.locator('img')).toHaveCount(0);
     const row = page.getByRole('row', { name: /CheckoutSlow/ });
     await expect(row).toContainText('SigNoz');
-    await row.getByRole('button').click();
+    await row.getByRole('button', { name: 'CheckoutSlow' }).click();
     await expect(page.getByTestId('alert-detail')).toContainText('by the connector signoz-demo');
+    await expect(page.locator('.page-head')).toContainText(
+        'What your tools sent or Tumult read from them',
+    );
 });
 
 test('with a tool that brings alerts, an empty page asks nobody to connect one', async ({

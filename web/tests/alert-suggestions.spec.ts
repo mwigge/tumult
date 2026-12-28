@@ -2,7 +2,15 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 import type { Alert, AlertSuggestions } from '../src/lib/types';
-import { alertList, EVIL, OPEN, PUT_AWAY, SUGGESTION, suggestionList } from './alerts-data';
+import {
+    alertList,
+    EVIL,
+    noticed,
+    OPEN,
+    PUT_AWAY,
+    SUGGESTION,
+    suggestionList,
+} from './alerts-data';
 import { NOW_MS } from './chart-theme-data';
 import { targetOf } from './keyboard';
 
@@ -187,3 +195,47 @@ test('hostile names and reasons stay text', async ({ page }) => {
     await expect(panel.locator('img')).toHaveCount(0);
     expect(await page.evaluate(() => 'owned' in window)).toBe(false);
 });
+
+const LONG = 'payments_ledger_reconciliation_worker_of_the_second_region_eu_north';
+const WHERE_IT_LEADS: Alert[] = [
+    { ...OPEN, source: 'signoz', connector: 'signoz-demo', severity: 'warning' },
+    { ...OPEN, id: 'long', name: `${LONG}NotReady`, service: LONG, environment: LONG },
+    noticed('exp-1', 42, { service: 'checkout-metrics' }),
+    {
+        ...noticed('exp-2', 42, { name: 'OrdersFail' }),
+        id: 'both',
+        run: { id: 'exp-2', name: LONG, detected_after_ns: 42_000_000_000 },
+        test: { can_make: false, why_not: 'No tool takes memory.', what_to_do: 'Write one.' },
+    },
+];
+
+for (const width of [1440, 1280, 1024, 390]) {
+    test(`which test an alert leads to is on the screen at ${width} px, with no sideways scroll`, async ({
+        page,
+    }, info) => {
+        await page.setViewportSize({ width, height: 844 });
+        await serve(page, { alerts: WHERE_IT_LEADS });
+        await page.goto('/alerts');
+        const panel = page.locator('.panel', { has: page.locator('table.data') });
+        const leads = panel
+            .getByRole('button', { name: 'Make this test' })
+            .or(panel.getByRole('link', { name: 'why' }))
+            .or(panel.getByText('none, see why'));
+        await expect(leads).toHaveCount(5);
+        await panel.getByRole('button', { name: 'CheckoutSlow' }).click();
+        await expect(page.getByTestId('alert-detail')).toBeVisible();
+        await page.screenshot({ path: info.outputPath(`alerts-${width}.png`), fullPage: true });
+
+        const over = await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth,
+        );
+        expect(over, 'the page is no wider than the screen').toBeLessThanOrEqual(0);
+        const hidden = await panel.evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(hidden, 'px of the table outside its panel').toBeLessThanOrEqual(0);
+        const edge = await panel.evaluate((el) => el.getBoundingClientRect().right);
+        for (const lead of await leads.all()) {
+            const box = await lead.boundingBox();
+            expect(box && box.x + box.width, 'inside the panel').toBeLessThanOrEqual(edge);
+        }
+    });
+}

@@ -287,155 +287,36 @@
       "margin": "0px 0px 12px"
     },
     "div.shell > main[main].main > div.panel > table[table].data": {
-      "display": "table"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup]": {
-      "display": "table-header-group"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row]": {
-      "display": "table-row"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader]": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"ALERT\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"STATE\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"SEVERITY\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"SERVICE\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"ENVIRONMENT\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"STARTED\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"LASTED\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"FROM\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"DURING THE RUN\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"SUGGESTED TEST\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
+      "display": "block"
     },
     "div.shell > main[main].main > div.panel > table[table].data > tbody": {
-      "display": "table-row-group"
+      "display": "block"
     },
     "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable": {
-      "display": "table-row"
+      "display": "flex",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "12px 0px",
+      "gap": "8px 16px"
     },
     "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].mark \"▸\"": {
       "color": "rgb(127, 140, 151)",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
+      "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"CheckoutSlow Checkout answers slowly\"": {
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].what.wide \"CheckoutSlow Checkout answers slowly\"": {
+      "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"CheckoutSlow Checkout answers slowly\" > button[button].row-button \"CheckoutSlow\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].what.wide \"CheckoutSlow Checkout answers slowly\" > button[button].row-button \"CheckoutSlow\"": {
       "display": "inline-block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"CheckoutSlow Checkout answers slowly\" > div.dim": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].what.wide \"CheckoutSlow Checkout answers slowly\" > div.dim": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"open\"": {
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"open critical\"": {
+      "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"open\" > span.badge.warn": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"open critical\" > span.badge.warn": {
       "color": "rgb(245, 158, 11)",
       "font-size": "12px",
       "font-weight": "600",
@@ -445,12 +326,7 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"critical\"": {
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"critical\" > span.badge.fail": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"open critical\" > span.badge.fail": {
       "color": "rgb(251, 80, 78)",
       "font-size": "12px",
       "font-weight": "600",
@@ -460,48 +336,34 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].mono \"checkout\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].wide \"checkout in staging\"": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].wide \"checkout in staging\" > span.mono": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
+      "display": "inline"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].mono \"staging\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].wide \"checkout in staging\" > div.dim": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"12m ago\"": {
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"12m ago still open\"": {
+      "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].mono \"still open\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"12m ago still open\" > div.dim": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
     },
     "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Alertmanager\"": {
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
+      "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell]": {
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"Make this test why\"": {
+      "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Make this test why\"": {
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Make this test why\" > button[button].btn \"Make this test\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"Make this test why\" > button[button].btn \"Make this test\"": {
       "font-family": "Arial",
       "line-height": "normal",
       "display": "inline-block",
@@ -513,35 +375,35 @@
       "border-radius": "6px",
       "padding": "8px 16px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell] \"Make this test why\" > a[link] \"why\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable > td[cell].leads \"Make this test why\" > a[link] \"why\"": {
       "color": "rgb(94, 177, 239)",
       "display": "inline"
     },
     "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2": {
-      "display": "table-row"
+      "display": "flex",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "12px 0px",
+      "gap": "8px 16px"
     },
     "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].mark \"▸\"": {
       "color": "rgb(127, 140, 151)",
-      "display": "table-cell",
-      "padding": "8px 12px"
+      "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"PaymentsDown Checkout answers slowly\"": {
-      "display": "table-cell",
-      "padding": "8px 12px"
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].what.wide \"PaymentsDown Checkout answers slowly\"": {
+      "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"PaymentsDown Checkout answers slowly\" > button[button].row-button \"PaymentsDown\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].what.wide \"PaymentsDown Checkout answers slowly\" > button[button].row-button \"PaymentsDown\"": {
       "display": "inline-block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"PaymentsDown Checkout answers slowly\" > div.dim": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].what.wide \"PaymentsDown Checkout answers slowly\" > div.dim": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"past\"": {
-      "display": "table-cell",
-      "padding": "8px 12px"
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"past warning\"": {
+      "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"past\" > span.badge.neutral": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"past warning\" > span.badge.neutral": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -551,11 +413,7 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"warning\"": {
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"warning\" > span.badge.warn": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"past warning\" > span.badge.warn": {
       "color": "rgb(245, 158, 11)",
       "font-size": "12px",
       "font-weight": "600",
@@ -565,48 +423,44 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].mono \"payments-api\"": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].wide \"payments-api in staging\"": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].wide \"payments-api in staging\" > span.mono": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].mono \"staging\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"2h ago\"": {
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].mono \"5m 0s\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"Grafana\"": {
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"pg-failover fired 42.0s after the fault\"": {
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"pg-failover fired 42.0s after the fault\" > a[link] \"pg-failover\"": {
-      "color": "rgb(94, 177, 239)",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"pg-failover fired 42.0s after the fault\" > div.dim": {
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].wide \"payments-api in staging\" > div.dim": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "block"
     },
-    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell]": {
-      "display": "table-cell",
-      "padding": "8px 12px"
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"2h ago lasted 5m 0s\"": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"2h ago lasted 5m 0s\" > div.dim": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell] \"Grafana\"": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].wide \"pg-failover fired 42.0s after the fault\"": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].wide \"pg-failover fired 42.0s after the fault\" > a[link] \"pg-failover\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].wide \"pg-failover fired 42.0s after the fault\" > div.dim": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel > table[table].data > tr[row].clickable #2 > td[cell].leads": {
+      "display": "block"
     },
     "div": {
       "display": "block"

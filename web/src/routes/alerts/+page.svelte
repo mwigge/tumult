@@ -1,8 +1,9 @@
 <script lang="ts">
     // Alerts: what other tools sent and what Tumult read there, open and past,
-    // with the run of Tumult each was noticed in, and how each connector is. The filters are in the address, so a
-    // filtered list can be shared. The texts of an alert come from another
-    // tool and stay text.
+    // with the run of Tumult each was noticed in, the test each leads to, and
+    // how each connector is. The filters are in the address, so a filtered
+    // list can be shared. The texts of an alert come from another tool and
+    // stay text.
     import { goto } from '$app/navigation';
     import { page } from '$app/state';
     import {
@@ -129,7 +130,7 @@
 
 <PageHeader
     title="Alerts"
-    sub="What your tools sent or Tumult read there, the test runs they came during, and the tests they lead to"
+    sub="What your tools sent or Tumult read from them, the test runs they came during, and the tests they lead to"
 />
 
 <div class="filters">
@@ -226,17 +227,18 @@
             <table class="data">
                 <thead>
                     <tr>
-                        <th></th><th>Alert</th><th>State</th><th>Severity</th><th>Service</th>
-                        <th>Environment</th><th>Started</th><th>Lasted</th><th>From</th>
-                        <th>During the run</th><th>Suggested test</th>
+                        <th></th><th class="wide">Alert</th><th>State</th>
+                        <th class="wide">Service</th><th>Started</th><th>From</th>
+                        <th class="wide">During the run</th><th>Suggested test</th>
                     </tr>
                 </thead>
                 <tbody>
                     {#each list.alerts as alert (alert.id)}
                         {@const open = openId === alert.id}
+                        {@const lasted = alertLasted(alert)}
                         <tr class="clickable" onclick={onRow(() => toggle(alert))}>
                             <td class="mark">{open ? '▾' : '▸'}</td>
-                            <td>
+                            <td class="what wide">
                                 <button
                                     class="row-button"
                                     aria-expanded={open}
@@ -246,20 +248,24 @@
                                 </button>
                                 {#if alert.summary}<div class="dim">{alert.summary}</div>{/if}
                             </td>
-                            <td><Badge kind="alert" value={alertState(alert)} /></td>
                             <td>
+                                <Badge kind="alert" value={alertState(alert)} />
                                 {#if alert.severity}
                                     <Badge kind="alertlevel" value={alert.severity} />
                                 {/if}
                             </td>
-                            <td class="mono">{alert.service ?? 'not named'}</td>
-                            <td class="mono">{alert.environment}</td>
+                            <td class="wide">
+                                <span class="mono">{alert.service ?? 'service not named'}</span>
+                                <div class="dim">in {alert.environment}</div>
+                            </td>
                             <td title={fmtTs(alert.started_at_ns)}>
                                 {fmtAgo(alert.started_at_ns)}
+                                <div class="dim">
+                                    {lasted === null ? 'still open' : `lasted ${lasted}`}
+                                </div>
                             </td>
-                            <td class="mono">{alertLasted(alert) ?? 'still open'}</td>
                             <td>{sourceLabel(alert.source)}</td>
-                            <td>
+                            <td class="wide">
                                 {#if alert.run}
                                     <a href="/experiments/{encodeURIComponent(alert.run.id)}">
                                         {alert.run.name ?? alert.run.id}
@@ -269,7 +275,7 @@
                                     </div>
                                 {/if}
                             </td>
-                            <td>
+                            <td class="leads">
                                 {#if alert.test?.can_make}
                                     {@const test = alert.test}
                                     {#if canMake}
@@ -298,7 +304,7 @@
                         </tr>
                         {#if open}
                             <tr class="detail-row">
-                                <td colspan={11}>
+                                <td colspan={8}>
                                     <dl class="facts" data-testid="alert-detail">
                                         {#if alert.test?.can_make}
                                             <dt>Suggested test</dt>
@@ -376,19 +382,69 @@
     .mark {
         color: var(--text-faint);
     }
+    /* Each column fits in the panel, so the suggested test is always on the
+       screen: the names of other tools break where they must. */
+    .wide {
+        width: 16%;
+        overflow-wrap: anywhere;
+    }
+    .leads .btn {
+        white-space: nowrap;
+    }
+    /* With no room for the columns, each alert is a block of lines. */
+    @media (max-width: 1200px) {
+        table,
+        tbody,
+        td {
+            display: block;
+        }
+        thead {
+            display: none;
+        }
+        tr {
+            display: flex;
+            flex-wrap: wrap;
+            gap: var(--space-2) var(--space-4);
+            padding: var(--space-3) 0;
+            border-bottom: var(--border-width-sm) solid var(--border);
+        }
+        table.data td {
+            width: auto;
+            padding: 0;
+            border-bottom: none;
+            overflow-wrap: anywhere;
+        }
+        td:empty {
+            display: none;
+        }
+        .what {
+            flex: 1 0 85%;
+        }
+        .leads,
+        .detail-row > td {
+            flex: 1 0 100%;
+        }
+        .detail-row {
+            padding: 0;
+        }
+        table.data .detail-row > td {
+            padding: var(--space-3);
+        }
+    }
     pre {
         overflow-x: auto;
         font-size: var(--font-size-xs);
     }
     .facts {
         display: grid;
-        grid-template-columns: max-content 1fr;
+        grid-template-columns: fit-content(40%) 1fr;
         gap: var(--space-1) var(--space-4);
         margin: 0;
         font-size: var(--font-size-xs);
     }
     .facts dt {
         color: var(--text-dim);
+        overflow-wrap: anywhere;
     }
     .facts dd {
         margin: 0;
