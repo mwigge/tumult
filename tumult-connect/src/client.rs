@@ -14,7 +14,6 @@ use tumult_core::tool_policy::{address_kind, AddressKind};
 use tumult_http::{client_at_judged, read_at_most, NoClient, Resolve};
 use url::Url;
 
-use crate::file::Connector;
 use crate::key::Key;
 use crate::problem::{Certificate, Problem};
 
@@ -51,29 +50,34 @@ impl Default for Limits {
     }
 }
 
-/// The client of one connector. It only asks: a request may be sent again.
+/// The key of a client: the header that carries it, and its file.
+pub(crate) struct KeyOf {
+    pub(crate) header: HeaderName,
+    pub(crate) file: PathBuf,
+}
+
+/// The client of one address of a connector.
 pub(crate) struct Client {
     base: Url,
     private_address: bool,
-    key_file: PathBuf,
-    /// The header that carries the key.
-    key_header: HeaderName,
+    /// `None` for an address that asks for no key.
+    key: Option<KeyOf>,
     limits: Limits,
     resolver: Arc<dyn Resolve>,
 }
 
 impl Client {
     pub(crate) fn new(
-        connector: &Connector,
-        key_header: HeaderName,
+        base: Url,
+        private_address: bool,
+        key: Option<KeyOf>,
         limits: Limits,
         resolver: Arc<dyn Resolve>,
     ) -> Self {
         Self {
-            base: connector.url.clone(),
-            private_address: connector.private_address,
-            key_file: connector.key_file.clone(),
-            key_header,
+            base,
+            private_address,
+            key,
             limits,
             resolver,
         }
@@ -91,6 +95,16 @@ impl Client {
             .await
     }
 
+    /// The JSON answer to `body`, given to `path` to keep. It is sent once:
+    /// when the answer is lost, nobody knows whether it was kept.
+    pub(crate) async fn give(&self, path: &str, body: &Value) -> Result<Value, Problem> {
+        self.in_time(&Method::POST, path, &|request: RequestBuilder| {
+            request.json(body)
+        })
+        .await
+    }
+
+    /// The answer to a question, which may be asked again.
     async fn answer(
         &self,
         method: &Method,
@@ -142,7 +156,10 @@ impl Client {
         path: &str,
         fill: &(impl Fn(RequestBuilder) -> RequestBuilder + Send + Sync),
     ) -> Result<Value, Problem> {
-        let key = Key::read(&self.key_file)?;
+        let key = match &self.key {
+            Some(key) => Some((&key.header, Key::read(&key.file)?)),
+            None => None,
+        };
         let mut url = self.base.clone();
         url.set_path(&format!("{}{path}", self.base.path().trim_end_matches('/')));
         let judge = |address| self.judge(address);
@@ -150,10 +167,12 @@ impl Client {
         let client = client_at_judged(&url, builder, self.resolver.as_ref(), judge)
             .await
             .map_err(no_client)?;
-        let request = client
+        let mut request = client
             .request(method.clone(), url)
-            .header(self.key_header.clone(), key.header()?)
             .header(ACCEPT, "application/json");
+        if let Some((header, key)) = &key {
+            request = request.header((*header).clone(), key.header()?);
+        }
         let mut response = fill(request)
             .send()
             .await
@@ -169,7 +188,10 @@ impl Client {
             return Err(Problem::TooLarge(self.limits.size));
         }
         let answer = serde_json::from_slice(&body).map_err(|_| Problem::BrokenData)?;
-        Ok(key.hidden_in(answer))
+        Ok(match key {
+            Some((_, key)) => key.hidden_in(answer),
+            None => answer,
+        })
     }
 
     /// Whether the client may connect to `address`: a public one over https,

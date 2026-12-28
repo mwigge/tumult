@@ -21,6 +21,8 @@ url = "2"
 toml = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The ids of the trace of a run, made from the id of the run.
+sha2 = { workspace = true }
 chrono = { workspace = true }
 tokio = { version = "1", features = ["time"] }
 async-trait = { workspace = true }

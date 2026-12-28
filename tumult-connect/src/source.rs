@@ -1,10 +1,10 @@
 //! What another tool can do for Tumult.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
-use serde_json::Value;
 use tumult_http::{Resolve, SystemResolver};
 
 use crate::client::Limits;
@@ -17,13 +17,13 @@ use crate::signoz::Signoz;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Feed {
-    /// The alerts, and when they fire and end.
+    /// The alerts that are open.
     Alerts,
     /// The services, with their rate, errors and times.
     Services,
     /// The calls between services.
     Calls,
-    /// Chosen metrics.
+    /// A few chosen metrics of the services Tumult knows.
     Metrics,
 }
 
@@ -40,7 +40,7 @@ impl Feed {
     }
 }
 
-/// Whether the key may read one feed.
+/// Whether the key may do one thing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Access {
     /// It may, and the answer was complete.
@@ -60,30 +60,115 @@ pub struct Checked {
     pub roles: Vec<OutsideText>,
     /// Each feed of the operator file, and whether the key may read it.
     pub feeds: Vec<(Feed, Access)>,
+    /// Whether the tool takes what Tumult sends back. `None` when the
+    /// operator did not turn that on.
+    pub write_back: Option<Access>,
 }
 
-/// One fact that another tool holds.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Fact {
-    /// The id the tool has for it.
-    pub remote_id: OutsideText,
-    /// When the tool saw it.
-    pub observed_at: DateTime<Utc>,
-    /// The fact, as the source mapped it. Its texts are texts of others.
-    pub data: Value,
+/// The time a read asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    /// Its start.
+    pub from: DateTime<Utc>,
+    /// Its end.
+    pub to: DateTime<Utc>,
 }
 
-/// The facts of one feed of one source.
+/// What a tool measured of a service or a call in a window. It leaves out
+/// what it does not know.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Numbers {
+    /// Requests a second.
+    pub calls_per_s: Option<f64>,
+    /// The share of them that failed, from 0 to 1.
+    pub error_share: Option<f64>,
+    /// The time that 99 of 100 stay under, in nanoseconds.
+    pub p99_ns: Option<f64>,
+}
+
+/// A service that a tool saw in a window.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Facts {
-    /// The feed they are from.
-    pub feed: Feed,
-    /// When Tumult asked for them.
-    pub fetched_at: DateTime<Utc>,
+pub struct SeenService {
+    /// Its name.
+    pub name: OutsideText,
+    /// The id the tool has for it, when that is not its name.
+    pub remote_id: Option<OutsideText>,
+    /// What the tool measured.
+    pub numbers: Numbers,
+}
+
+/// Calls from one service to another that a tool saw in a window.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeenCall {
+    /// The service that calls.
+    pub client: OutsideText,
+    /// What it calls.
+    pub server: OutsideText,
+    /// Whether the called end is a service with telemetry of its own.
+    /// `None` when the tool does not say.
+    pub server_is_service: Option<bool>,
+    /// What the tool measured.
+    pub numbers: Numbers,
+}
+
+/// An alert that is open in a tool. Its texts are as the tool gave them:
+/// who keeps them makes them short.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenAlert {
+    /// What the tool calls the set of labels of the alert.
+    pub fingerprint: String,
+    /// The labels.
+    pub labels: Option<BTreeMap<String, String>>,
+    /// The texts for a person.
+    pub annotations: Option<BTreeMap<String, String>>,
+    /// When it started, as RFC 3339.
+    pub starts_at: String,
+    /// The page of its rule, by the address of the operator file and never
+    /// one that the tool gave.
+    #[serde(skip)]
+    pub link: Option<String>,
+}
+
+/// One hour of one series of a service.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HourOfSeries {
+    /// The service.
+    pub service: String,
+    /// What was measured, such as `p99_ns`.
+    pub series: &'static str,
+    /// The start of the hour.
+    pub hour: DateTime<Utc>,
+    /// The smallest value.
+    pub low: f64,
+    /// The mean of the values.
+    pub mean: f64,
+    /// The largest value.
+    pub high: f64,
+    /// How many values the tool gave.
+    pub points: u32,
+}
+
+/// The facts of one feed.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Facts {
+    /// The services seen in the window, each name once, the busiest first.
+    Services(Vec<SeenService>),
+    /// The calls seen in the window, each pair once, the busiest first.
+    Calls(Vec<SeenCall>),
+    /// The alerts that are open now, whatever the window.
+    Alerts(Vec<OpenAlert>),
+    /// The hours of the window.
+    Metrics(Vec<HourOfSeries>),
+}
+
+/// What a tool answered.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer {
+    /// The facts.
+    pub facts: Facts,
     /// The tool warned that this is only a part.
     pub partial: bool,
-    /// The facts.
-    pub facts: Vec<Fact>,
 }
 
 /// What Tumult tells another tool of a run. This is the whole list: no
@@ -94,60 +179,51 @@ pub struct RunMark {
     pub run_id: String,
     /// The title of the experiment.
     pub title: String,
-    /// The system under test.
-    pub target: String,
+    /// The service it tested, when it names one.
+    pub target: Option<String>,
     /// The environment of the run.
     pub environment: String,
-    /// The fault, as `plugin/function`.
-    pub fault: String,
+    /// The kind of its fault, when it says one.
+    pub fault: Option<String>,
     /// When the run started.
     pub started_at: DateTime<Utc>,
     /// When it ended.
     pub ended_at: DateTime<Utc>,
     /// How it ended.
     pub outcome: String,
-    /// The page of the run in Krönika, when there is one.
-    pub link: Option<String>,
 }
 
 /// Another tool that Tumult connects to. Each vendor signs in and maps its
 /// answers in its own way; the client, the file and the rules are shared.
 #[async_trait::async_trait]
 pub trait Source: Send + Sync {
-    /// Reach the tool, sign in, and find out what the key may read.
+    /// Reach the tool, sign in, and find out what the key may do.
     ///
     /// # Errors
     ///
     /// Returns why the tool was not reached or did not take the key.
     async fn check(&self) -> Result<Checked, Problem>;
 
-    /// The facts of `feed` that changed after `since`.
+    /// The facts of `feed` in `window`. The hours of metrics are those of
+    /// `services`; for every other feed that list says nothing.
     ///
     /// # Errors
     ///
-    /// Returns why there are none to use. A source that can not read says
-    /// so.
-    async fn read(&self, feed: Feed, since: DateTime<Utc>) -> Result<Facts, Problem> {
-        let _ = (feed, since);
-        Err(Problem::NotBuilt("read from this kind of tool"))
-    }
+    /// Returns why there are none to use.
+    async fn read(
+        &self,
+        feed: Feed,
+        window: Window,
+        services: &[String],
+    ) -> Result<Answer, Problem>;
 
-    /// Whether this source can be written to at all.
-    fn can_write_back(&self) -> bool {
-        false
-    }
-
-    /// Tell the tool of the run `run`. The caller asks only when the
-    /// operator turned it on.
+    /// Tell the tool of the run `run`: nothing when the operator did not
+    /// turn that on.
     ///
     /// # Errors
     ///
-    /// Returns why the tool did not take it. A source that can not write
-    /// says so.
-    async fn write_back(&self, run: &RunMark) -> Result<(), Problem> {
-        let _ = run;
-        Err(Problem::NotBuilt("write to this kind of tool"))
-    }
+    /// Returns why the tool did not take it.
+    async fn write_back(&self, run: &RunMark) -> Result<(), Problem>;
 }
 
 /// The source of `connector`. It sends nothing before it is asked.

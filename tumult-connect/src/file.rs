@@ -6,6 +6,7 @@
 //! a key.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::Deserialize;
 use tumult_core::tool_policy::{read_policy_bytes, HttpRule, HttpRules, PolicyError, Seat};
@@ -22,6 +23,12 @@ const FILE_NAME: &str = "connectors.toml";
 
 /// The longest name of a connector or of an environment.
 const LONGEST_NAME: usize = 64;
+
+/// The minutes between two reads, when the file does not say.
+const EVERY_MINUTES: u32 = 5;
+
+/// The most minutes between two reads.
+const MOST_MINUTES: u32 = 60;
 
 /// The kind of a tool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -41,6 +48,18 @@ impl Kind {
     }
 }
 
+/// Where and how Tumult tells a tool of its runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WriteBack {
+    /// The address that takes OTLP over HTTP, without `/v1/traces`.
+    pub otlp_url: Url,
+    /// The file that holds the key to send with, for a tool that asks for
+    /// one.
+    pub key_file: Option<PathBuf>,
+    /// Krönika, as a browser reaches it, for the link to a run.
+    pub kronika_url: Option<Url>,
+}
+
 /// One tool that Tumult connects to, as the operator wrote it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Connector {
@@ -50,6 +69,9 @@ pub struct Connector {
     pub kind: Kind,
     /// Its address: the only host and port a request goes to.
     pub url: Url,
+    /// The tool as a browser reaches it, for links: `url` when the file does
+    /// not say.
+    pub browser_url: Url,
     /// The operator says that the address is a private one.
     pub private_address: bool,
     /// The environment that its facts belong to.
@@ -58,8 +80,11 @@ pub struct Connector {
     pub key_file: PathBuf,
     /// What Tumult reads.
     pub read: Vec<Feed>,
-    /// Whether Tumult may write to the tool. Off when the file does not say.
-    pub write_back: bool,
+    /// How long Tumult waits after a read before the next one.
+    pub every: Duration,
+    /// Where Tumult tells the tool of its runs. `None`, when the file does
+    /// not turn it on, sends nothing.
+    pub write_back: Option<WriteBack>,
 }
 
 /// The tools of one operator file.
@@ -189,13 +214,18 @@ struct WrittenConnector {
     name: String,
     kind: Kind,
     url: String,
+    browser_url: Option<String>,
     #[serde(default)]
     private_address: bool,
     environment: String,
     key_file: PathBuf,
     read: Vec<Feed>,
+    every_minutes: Option<u32>,
     #[serde(default)]
     write_back: bool,
+    otlp_url: Option<String>,
+    otlp_key_file: Option<PathBuf>,
+    kronika_url: Option<String>,
 }
 
 fn parse(text: &str) -> Result<Vec<Connector>, String> {
@@ -242,57 +272,114 @@ fn told(error: &toml::de::Error, text: &str) -> String {
 }
 
 fn judged(written: WrittenConnector) -> Result<Connector, String> {
-    let url = judged_url(&written.url)?;
-    if url.scheme() == "http" && !written.private_address {
-        return Err(
-            "url starts with http, so others could read the key on its way. Use https. For a \
-             server in your own network you may keep http and add private_address = true"
-                .into(),
-        );
-    }
+    let url = judged_address("url", &written.url, written.private_address)?;
+    let browser_url = match &written.browser_url {
+        Some(text) => judged_url("browser_url", text)?,
+        None => url.clone(),
+    };
     if !is_a_name(&written.environment) {
         return Err(format!(
             "environment is not valid. It has at most {LONGEST_NAME} letters, digits, dots, - and _"
         ));
     }
-    if !written.key_file.is_absolute() {
-        return Err(
-            "key_file must be the full path of a file that holds the key, such as \
-             /etc/tumult/keys/signoz. It is not the place for the key itself"
-                .into(),
-        );
-    }
+    is_a_full_path("key_file", &written.key_file)?;
     if written.read.is_empty() {
         return Err("read is empty. Name at least one thing to read, such as alerts".into());
     }
+    let every = written.every_minutes.unwrap_or(EVERY_MINUTES);
+    if !(1..=MOST_MINUTES).contains(&every) {
+        return Err(format!(
+            "every_minutes is not valid. Write a number from 1 to {MOST_MINUTES}"
+        ));
+    }
+    let write_back = write_back_of(&written)?;
     Ok(Connector {
         name: written.name,
         kind: written.kind,
         url,
+        browser_url,
         private_address: written.private_address,
         environment: written.environment,
         key_file: written.key_file,
         read: written.read,
-        write_back: written.write_back,
+        every: Duration::from_secs(u64::from(every) * 60),
+        write_back,
     })
 }
 
-/// The address `text`, judged by the rules an HTTP step has for its URL. It
-/// has no query and no fragment: a key can stand there.
-fn judged_url(text: &str) -> Result<Url, String> {
+/// Where to tell the tool of runs, when the entry turns that on. The other
+/// fields for it are judged also when it is off, so that a wrong one is
+/// found before it is needed.
+fn write_back_of(written: &WrittenConnector) -> Result<Option<WriteBack>, String> {
+    let address = |field, text: &Option<String>| {
+        text.as_deref()
+            .map(|text| judged_address(field, text, written.private_address))
+            .transpose()
+    };
+    let otlp_url = address("otlp_url", &written.otlp_url)?;
+    if let Some(file) = &written.otlp_key_file {
+        is_a_full_path("otlp_key_file", file)?;
+    }
+    let kronika_url = written
+        .kronika_url
+        .as_deref()
+        .map(|text| judged_url("kronika_url", text))
+        .transpose()?;
+    if !written.write_back {
+        return Ok(None);
+    }
+    let otlp_url = otlp_url.ok_or(
+        "write_back is on, and otlp_url is not there. Write the address where the tool takes \
+         OTLP over HTTP, such as http://signoz-ingester:4318",
+    )?;
+    Ok(Some(WriteBack {
+        otlp_url,
+        key_file: written.otlp_key_file.clone(),
+        kronika_url,
+    }))
+}
+
+fn is_a_full_path(field: &str, path: &Path) -> Result<(), String> {
+    if path.is_absolute() {
+        return Ok(());
+    }
+    Err(format!(
+        "{field} must be the full path of a file that holds the key, such as \
+         /etc/tumult/keys/signoz. It is not the place for the key itself"
+    ))
+}
+
+/// The address `text` of `field` that a request goes to.
+fn judged_address(field: &str, text: &str, private_address: bool) -> Result<Url, String> {
+    let url = judged_url(field, text)?;
+    if url.scheme() == "http" && !private_address {
+        return Err(format!(
+            "{field} starts with http, so others could read what is sent on its way. Use https. \
+             For a server in your own network you may keep http and add private_address = true"
+        ));
+    }
+    Ok(url)
+}
+
+/// The address `text` of `field`, judged by the rules an HTTP step has for
+/// its URL. It has no query and no fragment: a key can stand there.
+fn judged_url(field: &str, text: &str) -> Result<Url, String> {
     let url = HttpRules::new(&[], Seat::Cli)
         .judge_url(text, false)
         .map_err(|rule| match rule {
-            HttpRule::MetadataAddress => {
-                "url is a link-local or a cloud metadata address, and Tumult never sends a key there"
-            }
-            _ => {
-                "url is not valid. Write it as https://signoz.example.com, with a port when it has \
-                 one, and with no user and no password"
-            }
+            HttpRule::MetadataAddress => format!(
+                "{field} is a link-local or a cloud metadata address, and Tumult never sends \
+                 anything there"
+            ),
+            _ => format!(
+                "{field} is not valid. Write it as https://signoz.example.com, with a port when it \
+                 has one, and with no user and no password"
+            ),
         })?;
     if url.query().is_some() || url.fragment().is_some() {
-        return Err("url may not have a part after ? or #. The key goes into key_file".into());
+        return Err(format!(
+            "{field} may not have a part after ? or #. A key goes into a file of its own"
+        ));
     }
     Ok(url)
 }

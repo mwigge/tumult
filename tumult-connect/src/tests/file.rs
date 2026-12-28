@@ -2,6 +2,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tumult_test_utils::EnvGuard;
 
@@ -13,11 +14,14 @@ const WHOLE: &str = r#"
 name = "signoz-demo"
 kind = "signoz"
 url = "http://signoz:8080"
+browser_url = "http://localhost:3301"
 private_address = true
 environment = "demo"
 key_file = "/etc/tumult/keys/signoz"
 read = ["alerts", "services", "calls", "metrics"]
 write_back = true
+otlp_url = "http://signoz-ingester:4318"
+kronika_url = "http://localhost:14318"
 
 [[connector]]
 name = "signoz.cloud_2"
@@ -54,12 +58,20 @@ fn a_file_gives_each_connector_as_it_is_written_and_write_back_is_off_when_not_s
     assert_eq!(demo.kind, Kind::Signoz);
     assert_eq!(demo.kind.title(), "SigNoz");
     assert_eq!(demo.url.as_str(), "http://signoz:8080/");
+    assert_eq!(demo.browser_url.as_str(), "http://localhost:3301/");
+    assert_eq!(cloud.browser_url, cloud.url);
     assert_eq!(demo.environment, "demo");
     assert_eq!(demo.key_file, Path::new("/etc/tumult/keys/signoz"));
     let names: Vec<&str> = demo.read.iter().map(|feed| feed.name()).collect();
     assert_eq!(names, ["alerts", "services", "calls", "metrics"]);
-    assert!(demo.private_address && demo.write_back);
-    assert!(!cloud.private_address && !cloud.write_back);
+    let back = demo.write_back.as_ref().unwrap();
+    assert_eq!(back.otlp_url.as_str(), "http://signoz-ingester:4318/");
+    assert_eq!(back.key_file, None);
+    let kronika = back.kronika_url.as_ref().unwrap();
+    assert_eq!(kronika.as_str(), "http://localhost:14318/");
+    assert!(demo.private_address && !cloud.private_address);
+    assert_eq!(cloud.write_back, None);
+    assert_eq!(cloud.every, Duration::from_secs(300));
     assert_eq!(cloud.read, [Feed::Alerts]);
     assert_eq!(connectors.find("signoz.cloud_2").unwrap(), cloud);
 }
@@ -126,6 +138,38 @@ fn each_entry_that_is_not_valid_is_refused_with_what_to_write() {
         ),
         (with("\"demo\"", "\"my demo\""), "environment is not valid"),
         (with("[\"alerts\"]", "[]"), "read is empty"),
+        (
+            with("otlp_url = \"http://signoz-ingester:4318\"\n", ""),
+            "write_back is on, and otlp_url is not there",
+        ),
+        (
+            with("http://signoz-ingester:4318", "http://169.254.169.254"),
+            "otlp_url is a link-local",
+        ),
+        (
+            with("http://localhost:3301", "localhost"),
+            "browser_url is not valid",
+        ),
+        (
+            with("http://localhost:14318", "localhost"),
+            "kronika_url is not valid",
+        ),
+        (
+            with("write_back = true", "otlp_key_file = \"key\""),
+            "otlp_key_file must be the full path",
+        ),
+        (
+            with("[\"alerts\"]", "[\"alerts\"]\notlp_url = \"http://a\""),
+            "otlp_url starts with http",
+        ),
+        (
+            with("write_back = true", "every_minutes = 0"),
+            "every_minutes is not valid",
+        ),
+        (
+            with("write_back = true", "every_minutes = 61"),
+            "a number from 1 to 60",
+        ),
     ] {
         let reason = refused(&text);
         assert!(reason.contains(words), "{words}: {reason}");
@@ -139,7 +183,7 @@ fn each_entry_that_is_not_valid_is_refused_with_what_to_write() {
 fn a_field_that_is_not_known_or_not_there_is_refused_with_its_line() {
     let unknown = refused(&with("write_back = true", "wirte_back = true"));
     assert!(
-        unknown.starts_with("line 10: unknown field `wirte_back`"),
+        unknown.starts_with("line 11: unknown field `wirte_back`"),
         "{unknown}"
     );
     let outside = refused("hosts = []");
@@ -227,4 +271,13 @@ fn a_flag_names_the_file_before_the_variable_and_an_empty_name_is_none() {
         home_file(),
         Some(PathBuf::from("/home-of-the-test/.tumult/connectors.toml"))
     );
+}
+
+#[test]
+fn the_minutes_between_two_reads_are_those_of_the_file() {
+    for (written, minutes) in [("1", 1), ("60", 60)] {
+        let text = with("write_back = true", &format!("every_minutes = {written}"));
+        let every = read(&text).unwrap().all()[0].every;
+        assert_eq!(every, Duration::from_secs(minutes * 60));
+    }
 }

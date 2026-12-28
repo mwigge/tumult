@@ -63,16 +63,20 @@ pub async fn cmd_connector_check(name: &str, file: Option<PathBuf>) -> Result<()
             }
         }
     }
-    if connector.write_back && !source.can_write_back() {
-        crate::outln!(
-            "  Tumult can not write to {} yet, so nothing is sent back",
-            connector.kind.title()
-        );
+    match &checked.write_back {
+        None => {}
+        Some(Access::Yes | Access::Partial) => {
+            crate::outln!("  runs        the tool takes them");
+        }
+        Some(Access::No(problem)) => {
+            crate::outln!("  runs        not sent: {problem}");
+            refused.push("runs");
+        }
     }
     if !refused.is_empty() {
         bail!(
-            "connector '{name}' can not read all that the file asks for: {}. The lines above say \
-             why and what to do",
+            "connector '{name}' can not do all that the file asks for: {}. The lines above say why \
+             and what to do",
             refused.join(", ")
         );
     }
@@ -91,7 +95,10 @@ fn read(flag: Option<PathBuf>) -> Result<Connectors> {
 
 fn describe(connector: &Connector) {
     let reads: Vec<&str> = connector.read.iter().map(|feed| feed.name()).collect();
-    let write_back = if connector.write_back { "on" } else { "off" };
+    let write_back = match &connector.write_back {
+        Some(back) => format!("runs go to {}", back.otlp_url),
+        None => "off".to_string(),
+    };
     crate::outln!("{} ({})", connector.name, connector.kind.title());
     crate::outln!("  address     {}", connector.url);
     crate::outln!("  environment {}", connector.environment);

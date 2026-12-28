@@ -128,9 +128,11 @@ pub enum Problem {
         "the request could not be made on this machine. Look at the TLS settings of the system"
     )]
     NotMade,
-    /// This version of Tumult can not do this with this kind of source.
-    #[error("this version of Tumult can not {0} yet. Nothing was sent")]
-    NotBuilt(&'static str),
+    /// The server took the request, and kept nothing of it.
+    #[error(
+        "the server answered that it did not keep what Tumult sent. Look at the log of the server"
+    )]
+    NotKept,
 }
 
 impl Problem {

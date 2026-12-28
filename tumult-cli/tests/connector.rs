@@ -8,7 +8,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::process::Output;
 
 use lab::Lab;
-use tumult_test_utils::{Reply, StandIn, TestCa};
+use tumult_test_utils::{RefusingPort, Reply, StandIn, TestCa};
 
 const KEY: &str = "k3y-that-nobody-may-see";
 
@@ -76,17 +76,20 @@ fn a_list_shows_each_connector_and_sends_nothing() {
 
 #[test]
 fn a_check_says_who_the_key_is_and_what_it_may_read() {
-    let server = StandIn::signoz(KEY);
-    let lab = lab_for(&server.url(""), "write_back = true");
+    let (server, collector) = (StandIn::signoz(KEY), StandIn::collector());
+    let back = format!("write_back = true\notlp_url = \"{}\"", collector.url(""));
+    let lab = lab_for(&server.url(""), &back);
 
     let (code, text) = tumult(&lab, &["connector", "check", "signoz-lab"]);
 
     assert_eq!(code, Some(0), "{text}");
+    let goes = format!("  write back  runs go to {}/", collector.url(""));
+    assert!(text.lines().any(|told| told == goes), "{goes}: {text}");
     for line in [
         "  signed in   yes, as tumult-reader (signoz-viewer)",
         "  alerts      the key may read them",
         "  services    the key may read them",
-        "  Tumult can not write to SigNoz yet, so nothing is sent back",
+        "  runs        the tool takes them",
         "Connector 'signoz-lab' works.",
     ] {
         assert!(text.lines().any(|told| told == line), "{line}: {text}");
@@ -99,19 +102,24 @@ fn a_check_says_who_the_key_is_and_what_it_may_read() {
 fn a_check_names_each_thing_the_key_may_not_read_and_fails() {
     let server = StandIn::signoz(KEY);
     server.teach("GET", "/api/v1/alerts", [Reply::json(403, "{}")]);
-    let partial = r#"{"status":"success","data":{"warning":{"message":"one store is off"}}}"#;
+    let partial = r#"{"status":"success","data":{"warning":{"message":"one store is off"},
+        "data":{"results":[]}}}"#;
     server.teach("POST", "/api/v5/query_range", [Reply::json(200, partial)]);
-    let lab = lab_for(&server.url(""), "");
+    let closed = RefusingPort::new();
+    let back = format!("write_back = true\notlp_url = \"http://{}\"", closed.addr());
+    let lab = lab_for(&server.url(""), &back);
+    let file = lab.path(".tumult/connectors.toml");
+    let text = std::fs::read_to_string(&file).expect("a file");
+    std::fs::write(&file, text.replace("services", "metrics")).expect("a file");
 
     let (code, text) = tumult(&lab, &["connector", "check", "signoz-lab"]);
 
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("  alerts      not read: the key has no right to this"));
-    assert!(text.contains("  services    the key may read them, but the tool warned"));
-    assert!(text.contains("can not read all that the file asks for: alerts."));
+    assert!(text.contains("  metrics     the key may read them, but the tool warned"));
+    assert!(text.contains("  runs        not sent: the server could not be reached"));
+    assert!(text.contains("can not do all that the file asks for: alerts, runs."));
     assert!(!text.contains("one store is off"), "{text}");
-    // Write back is off in this file, so there is nothing to say of it.
-    assert!(!text.contains("can not write"), "{text}");
 }
 
 #[test]
@@ -164,7 +172,7 @@ fn the_file_is_the_flag_then_the_variable_then_the_one_at_home() {
 }
 
 /// A `SigNoz` over TLS on loopback, whose certificate is for `localhost`.
-/// It gives every request the same answer.
+/// It knows one user, and has no alert and no service.
 async fn tls_signoz(dir: &std::path::Path) -> std::net::SocketAddr {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let files = TestCa::new(&["localhost"]).write_to(dir);
@@ -172,12 +180,16 @@ async fn tls_signoz(dir: &std::path::Path) -> std::net::SocketAddr {
         .await
         .expect("the certificate");
     let handle = axum_server::Handle::<std::net::SocketAddr>::new();
-    let answer = || async {
+    let answer = || async { axum::Json(serde_json::json!({"status": "success", "data": []})) };
+    let me = || async {
         axum::Json(serde_json::json!({"status": "success", "data": {"name": "over TLS"}}))
     };
+    let routes = axum::Router::new()
+        .route("/api/v1/service_accounts/me", axum::routing::get(me))
+        .fallback(answer);
     let server = axum_server::bind_rustls("127.0.0.1:0".parse().expect("an address"), config)
         .handle(handle.clone())
-        .serve(axum::Router::new().fallback(answer).into_make_service());
+        .serve(routes.into_make_service());
     tokio::spawn(server);
     handle.listening().await.expect("the address of the server")
 }

@@ -18,6 +18,7 @@
 mod client;
 mod file;
 mod key;
+mod otlp;
 mod outside;
 mod problem;
 mod signoz;
@@ -25,11 +26,14 @@ mod source;
 
 pub use client::Limits;
 pub use file::{
-    home_file, named_file, Connector, Connectors, FileError, Kind, CONNECTORS_VARIABLE,
+    home_file, named_file, Connector, Connectors, FileError, Kind, WriteBack, CONNECTORS_VARIABLE,
 };
 pub use outside::OutsideText;
 pub use problem::{Certificate, Problem};
-pub use source::{open, open_with, Access, Checked, Fact, Facts, Feed, RunMark, Source};
+pub use source::{
+    open, open_with, Access, Answer, Checked, Facts, Feed, HourOfSeries, Numbers, OpenAlert,
+    RunMark, SeenCall, SeenService, Source, Window,
+};
 
 #[cfg(all(test, unix))]
 mod tests;

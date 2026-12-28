@@ -6,8 +6,8 @@ use tumult_graph::hidden::{is_blank, is_hidden};
 const LONGEST: usize = 200;
 
 /// A text that another tool wrote: data, and never an instruction. It is on
-/// one line, has no character that a reader can not see, and has at most 200
-/// characters. A page still has to escape it.
+/// one line, has no character that a reader can not see and no space around
+/// it, and has at most 200 characters. A page still has to escape it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutsideText(String);
 
@@ -20,7 +20,8 @@ impl OutsideText {
             c if is_blank(c) => Some(' '),
             _ => None,
         });
-        Self(shown.take(LONGEST).collect())
+        let shown: String = shown.collect();
+        Self(shown.trim().chars().take(LONGEST).collect())
     }
 
     /// The text.

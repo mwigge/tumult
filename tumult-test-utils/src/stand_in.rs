@@ -25,12 +25,30 @@ impl StandIn {
     /// Panics when no port can be bound on `127.0.0.1`.
     #[must_use]
     pub fn signed_in_by(header: &str, value: &str) -> Self {
+        let (header, value) = (header.to_string(), value.to_string());
+        Self::that_lets_in(move |request| header_of(request, &header) == Some(value.as_str()))
+    }
+
+    /// A collector that takes OTLP over HTTP from anyone, as the one of
+    /// `SigNoz` on your own machines does.
+    ///
+    /// # Panics
+    ///
+    /// Panics when no port can be bound on `127.0.0.1`.
+    #[must_use]
+    pub fn collector() -> Self {
+        let collector = Self::that_lets_in(|_| true);
+        let kept = Reply::json(200, r#"{"partialSuccess":{}}"#);
+        collector.teach("POST", "/v1/traces", [kept]);
+        collector
+    }
+
+    fn that_lets_in(may_ask: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
         let taught = Arc::new(Mutex::new(Taught::new()));
         let known = Arc::clone(&taught);
-        let (header, value) = (header.to_string(), value.to_string());
         let stub = HttpStub::start_on_requests(move |request| {
-            if header_of(request, &header) != Some(value.as_str()) {
-                return Reply::json(401, r#"{"status":"error","error":"no such key"}"#);
+            if !may_ask(request) {
+                return Reply::json(401, UNAUTHENTICATED);
             }
             next_reply(&known, request)
         });
@@ -70,8 +88,8 @@ impl StandIn {
     }
 
     /// A stand-in for `SigNoz` v0.157.2 that takes the key `key` and lets its
-    /// user read everything. Its answers have the form of the API document
-    /// of `SigNoz`, with values of our own.
+    /// user read everything. Its answers have the form that a running
+    /// `SigNoz` gave, with values of our own.
     ///
     /// # Panics
     ///
@@ -86,8 +104,12 @@ impl StandIn {
     }
 }
 
+/// The refusal of a key.
+const UNAUTHENTICATED: &str = r#"{"status":"error","error":{"type":"unauthenticated",
+    "code":"unauthenticated","message":"unauthenticated","errors":[],"suggestions":[]}}"#;
+
 /// The good answers of a `SigNoz`: method, path and body.
-const SIGNOZ_ANSWERS: [(&str, &str, &str); 4] = [
+const SIGNOZ_ANSWERS: [(&str, &str, &str); 5] = [
     (
         "GET",
         "/api/v1/service_accounts/me",
@@ -98,13 +120,29 @@ const SIGNOZ_ANSWERS: [(&str, &str, &str); 4] = [
     ("GET", "/api/v1/alerts", r#"{"status":"success","data":[]}"#),
     (
         "POST",
-        "/api/v5/query_range",
-        r#"{"status":"success","data":{"type":"scalar","data":{"results":[]}}}"#,
+        "/api/v2/services",
+        r#"{"status":"success","data":[
+            {"serviceName":"mail","p99":2000000.5,"avgDuration":1000000.25,"numCalls":60,
+             "callRate":0.2,"numErrors":0,"errorRate":0,"num4XX":0,"fourXXRate":0,
+             "dataWarning":{"topLevelOps":["overflow_operation","send"]}},
+            {"serviceName":"shop","p99":134904709.2,"avgDuration":38743255.08,"numCalls":487,
+             "callRate":1.5,"numErrors":3,"errorRate":25,"num4XX":0,"fourXXRate":0,
+             "dataWarning":{"topLevelOps":["overflow_operation","GET /orders"]}}]}"#,
     ),
     (
-        "GET",
-        "/prometheus/api/v1/query_range",
-        r#"{"status":"success","data":{"resultType":"matrix","result":[]}}"#,
+        "POST",
+        "/api/v1/dependency_graph",
+        r#"[{"parent":"shop","child":"mail","callCount":60,"callRate":0.2,"errorRate":50,
+             "p99":3000000.5,"p95":2000000,"p90":1000000,"p75":900000,"p50":800000},
+            {"parent":"shop","child":"postgresql","callCount":487,"callRate":1.4,"errorRate":0,
+             "p99":20808624.6,"p95":5548993.7,"p90":5258518,"p75":641823.5,"p50":504213}]"#,
+    ),
+    (
+        "POST",
+        "/api/v5/query_range",
+        r#"{"status":"success","data":{"type":"time_series",
+            "meta":{"rowsScanned":0,"bytesScanned":0,"durationMs":0,"stepIntervals":{"A":300}},
+            "data":{"results":[{"queryName":"A","aggregations":null}]}}}"#,
     ),
 ];
 
