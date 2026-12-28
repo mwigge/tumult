@@ -367,7 +367,7 @@ impl ConnectorJob {
 
     /// Tell `tool` of the runs that ended and that it was not told of, and
     /// say how far that is then. Each run is noted as soon as the tool took
-    /// it.
+    /// it. A run that the tool refuses holds no other run back.
     async fn send_runs(
         &self,
         tool: &Tool,
@@ -393,7 +393,11 @@ impl ConnectorJob {
         for run in runs {
             let run_id = run.run_id.clone();
             if let Err(why) = tool.source.write_back(&mark_of(run, environment)).await {
+                let only_this_run = why.is_about_what_was_sent();
                 problem = Some(why);
+                if only_this_run {
+                    continue;
+                }
                 break;
             }
             note_sent(ingest, name, run_id, (self.now)()).await?;
@@ -412,7 +416,13 @@ impl ConnectorJob {
         daemon_metrics::connector_tried(name, RUNS, problem.is_none(), now);
         let after = match problem {
             Some(why) => ConnectorFeed {
-                read_to_ns: Some(since),
+                // A refused run is tried for as long as a late one is sent.
+                read_to_ns: Some(if why.is_about_what_was_sent() {
+                    since.max(now - LATE_RUNS_NS)
+                } else {
+                    since
+                }),
+                facts: before.facts + sent,
                 ..failed(before, &why, now, RUNS_EVERY_NS)
             },
             None => ConnectorFeed {

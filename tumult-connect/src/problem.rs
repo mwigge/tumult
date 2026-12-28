@@ -144,6 +144,12 @@ impl Problem {
         )
     }
 
+    /// Whether the server refused what was sent, and may take something else.
+    #[must_use]
+    pub fn is_about_what_was_sent(&self) -> bool {
+        matches!(self, Self::NotTaken(_) | Self::NotKept)
+    }
+
     /// How long the server asked to wait, at most one hour.
     #[must_use]
     pub fn retry_after(&self) -> Option<Duration> {

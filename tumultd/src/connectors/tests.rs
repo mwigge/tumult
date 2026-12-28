@@ -581,6 +581,45 @@ async fn a_finished_run_goes_back_once_also_after_a_restart() {
 }
 
 #[tokio::test]
+async fn a_run_that_the_tool_refuses_holds_no_other_run_back_and_is_dropped_after_a_week() {
+    let (server, collector) = (StandIn::signoz(KEY), StandIn::collector());
+    let more = format!(
+        "read = [\"alerts\"]\nwrite_back = true\notlp_url = \"{}\"",
+        collector.url("")
+    );
+    let refused = r#"{"partialSuccess":{"rejectedSpans":"1"}}"#;
+    for no in [Reply::json(200, refused), Reply::json(400, "{}")] {
+        let mut lab = Lab::new(&server, &more);
+        let before = asked(&collector, TRACES).len();
+        let sent = || asked(&collector, TRACES).len() - before;
+        lab.insert(&[
+            run("refused", "shop", -2 * HOUR_NS),
+            run("good", "shop", -HOUR_NS),
+        ]);
+        let good = Reply::json(200, "{}");
+        collector.teach("POST", TRACES, [no.clone(), good, no]);
+
+        lab.turn(0).await;
+
+        assert_eq!(sent(), 2);
+        let noted = lab.rows("connector_runs");
+        assert_eq!(noted.len(), 1);
+        assert_eq!(noted[0]["run_id"], "good");
+        let feed = lab.feed(RUNS);
+        assert_eq!((feed.facts, feed.failures), (1, 1));
+        assert!(feed.problem.is_some());
+
+        // It is tried again for a week, and then no more.
+        lab.turn(7 * DAY_NS - 3 * HOUR_NS).await;
+        assert_eq!(sent(), 3);
+        lab.turn(7 * DAY_NS).await;
+        lab.turn(7 * DAY_NS + HOUR_NS).await;
+        assert_eq!(sent(), 4);
+        assert_eq!(lab.feed(RUNS).problem, None);
+    }
+}
+
+#[tokio::test]
 async fn many_runs_go_back_a_few_at_a_turn_and_all_of_them() {
     let (server, collector) = (StandIn::signoz(KEY), StandIn::collector());
     let more = format!(
