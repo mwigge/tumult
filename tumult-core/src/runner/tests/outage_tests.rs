@@ -333,3 +333,43 @@ fn an_outage_that_only_a_sample_saw_was_seen() {
         assert_eq!(journal.status, status, "{down:?}");
     }
 }
+
+/// The journal keeps what the guard measured: the page of the run says how long
+/// the target took of the time it had. The times are those of the method.
+#[test]
+fn the_journal_keeps_when_the_target_was_back_and_how_long_it_had() {
+    let measured = |by: u32, journal: &Journal| {
+        let by = f64::from(by);
+        journal.planned_outages.first().is_some_and(|seen| {
+            seen.back_after_s
+                .is_some_and(|back| (0.12 * by..=0.3 * by).contains(&back))
+        })
+    };
+    let (by, journal) = tried(measured, |by| {
+        run_slower(by, target(Some((0, 120)), 1), 450, 1)
+    });
+    assert!(measured(by, &journal), "{:?}", journal.planned_outages);
+    let [seen] = &journal.planned_outages[..] else {
+        panic!("one guard: {:?}", journal.planned_outages);
+    };
+    assert_eq!(seen.guard, "back");
+    assert!((seen.allowed_s - 0.3 * f64::from(by)).abs() < 1e-9);
+    assert!(Some(seen.down_after_s) < seen.back_after_s, "{seen:?}");
+}
+
+/// A target that was not back has no time it was back after, and a run without
+/// a planned outage has nothing to tell.
+#[test]
+fn the_journal_of_a_target_that_was_not_back_says_so() {
+    let journal = ends_with(&ExperimentStatus::Halted, |by| {
+        run_slower(by, target(Some((0, 5_000)), 1), 2_000, 1)
+    });
+    let backs: Vec<_> = journal.planned_outages.iter().map(|o| o.back_after_s).collect();
+    assert_eq!(backs, [None]);
+    let mut exp = guarded(60, 1);
+    exp.guards[0].back_within_s = None;
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(target(None, 1));
+    let journal = run_each(ms(20), &exp, &executor);
+    assert_eq!(journal.status, ExperimentStatus::Completed);
+    assert_eq!(journal.planned_outages, vec![]);
+}

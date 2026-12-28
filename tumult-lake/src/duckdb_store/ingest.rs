@@ -284,6 +284,7 @@ impl AnalyticsStore {
     ///     slo_impacts: vec![],
     ///     tool_policy: None,
     ///     people: None,
+    ///     planned_outages: vec![],
     /// };
     ///
     /// store.ingest_journal(&journal).unwrap();

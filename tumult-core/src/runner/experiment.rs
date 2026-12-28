@@ -364,7 +364,11 @@ fn run_cleared(
         .unwrap_or_default();
 
     // Stop the guard monitor and learn whether a guard pulled the plug.
-    let Watched { halt, not_seen } = guard_monitor.map(finish_guard_monitor).unwrap_or_default();
+    let Watched {
+        halt,
+        not_seen,
+        outages: planned_outages,
+    } = guard_monitor.map(finish_guard_monitor).unwrap_or_default();
 
     // A planned outage that no look saw is no evidence of anything: the step
     // that was to make it did not do what it says. The samples of the steady
@@ -429,6 +433,7 @@ fn run_cleared(
             halt: Some(halt),
             blast_radius,
             probe_samples,
+            planned_outages,
             ..ended
         }));
     }
@@ -588,6 +593,7 @@ fn run_cleared(
         blast_radius,
         objectives,
         probe_samples,
+        planned_outages,
         ..run.ended(status)
     }))
 }

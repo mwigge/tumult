@@ -88,6 +88,7 @@ fn journal(id: &str, title: &str, status: ExperimentStatus, start_ns: i64, dur_m
         slo_impacts: vec![],
         tool_policy: None,
         people: None,
+        planned_outages: vec![],
     }
 }
 

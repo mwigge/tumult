@@ -387,6 +387,7 @@ mod tests {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         };
         store
             .ingest_journal_with_experiment(&journal, Some(&exp))
@@ -483,6 +484,7 @@ mod tests {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         };
         store
             .ingest_journal_with_experiment(&journal, Some(&exp))
@@ -840,6 +842,7 @@ mod tests {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         };
         store
             .ingest_journal_with_experiment(&journal, Some(&exp))

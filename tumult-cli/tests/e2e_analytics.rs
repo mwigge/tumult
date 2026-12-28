@@ -192,6 +192,7 @@ fn cmd_export_writes_arrow_ipc_readable_file() {
         slo_impacts: vec![],
         tool_policy: None,
         people: None,
+        planned_outages: vec![],
     };
     let journal_path = dir.path().join("arrow-fixture.toon");
     tumult_core::journal::write_journal(&journal, &journal_path).unwrap();

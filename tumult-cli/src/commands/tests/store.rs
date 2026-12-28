@@ -115,6 +115,7 @@ fn store_backup_creates_parquet_files() {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         })
         .unwrap();
     drop(store);
@@ -173,6 +174,7 @@ fn store_purge_removes_old_data() {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         })
         .unwrap();
 
@@ -210,6 +212,7 @@ fn store_purge_removes_old_data() {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         })
         .unwrap();
 
@@ -269,6 +272,7 @@ fn store_stats_reports_counts() {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         })
         .unwrap();
 

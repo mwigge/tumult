@@ -46,6 +46,7 @@ pub fn journal() -> Journal {
         slo_impacts: vec![],
         tool_policy: None,
         people: None,
+        planned_outages: vec![],
     }
 }
 
