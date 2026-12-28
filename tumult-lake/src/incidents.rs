@@ -20,7 +20,8 @@ use crate::store::with_tx;
 use crate::{Reader, Writer};
 
 /// Where a version came from: a report to a competent authority under
-/// the ITS. Later rounds add other sources, such as alerts.
+/// the ITS. The incidents of a tool have the kind of the tool
+/// (`tool_incidents.rs`).
 const SOURCE: &str = "dora-its";
 
 /// How the lake writes a day as text.
@@ -290,7 +291,7 @@ impl Writer {
 
     /// Keep a link of an incident of `lei`, unless the lake keeps it
     /// already. Returns whether it was added.
-    fn put_link(&self, lei: &str, link: &IncidentLink) -> Result<bool, StoreError> {
+    pub(crate) fn put_link(&self, lei: &str, link: &IncidentLink) -> Result<bool, StoreError> {
         let kind = link.kind.as_str();
         let kept: bool = self.conn.query_row(
             sql::incidents::LINK_KEPT,

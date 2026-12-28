@@ -18,7 +18,8 @@ fn stage_rank_sql(column: &str) -> String {
 /// when it was stored later. Each field comes from the newest version that
 /// has it, and the records from the newest version that has any. The
 /// stage, the time and `major` are those of the newest version: an
-/// incident reclassified as non-major is not major.
+/// incident reclassified as non-major is not major. An incident that a
+/// connector read from a tool is no report, so it is not in the view.
 pub(super) fn latest_view() -> String {
     format!(
         "
@@ -40,6 +41,7 @@ WITH ranked AS (
                 rowid DESC
         ) AS newness
     FROM incident_versions
+    WHERE source = 'dora-its'
 ),
 
 newest_fields AS (

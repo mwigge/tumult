@@ -304,6 +304,9 @@ column incident_versions 9 source VARCHAR NOT NULL
 column incident_versions 10 import_id VARCHAR NOT NULL
 column incident_versions 11 recorded_at_ns BIGINT NOT NULL
 column incident_versions 12 submitted_at_given BOOLEAN NULL DEFAULT true
+column incident_versions 13 environment VARCHAR NULL
+column incident_versions 14 tool_json VARCHAR NULL
+column incident_versions 15 text_asked_ns BIGINT NULL
 table load_results
 column load_results 1 experiment_id VARCHAR NOT NULL
 column load_results 2 tool VARCHAR NOT NULL
@@ -959,7 +962,7 @@ view column experiment_runs 4 ended_at_ns BIGINT
 view column experiment_runs 5 duration_ns BIGINT
 view column experiment_runs 6 outcome_status VARCHAR
 view column experiment_runs 7 hypothesis_met BOOLEAN
-view incident_latest | WITH ranked AS (SELECT lei, incident_ref, stage, submitted_at_ns, fields_json, records_json, row_number() OVER (PARTITION BY lei, incident_ref ORDER BY CASE WHEN ((stage = 'initial')) THEN (1) WHEN ((stage = 'intermediate')) THEN (2) WHEN ((stage = 'final')) THEN (3) WHEN ((stage = 'reclassified')) THEN (4) ELSE 0 END DESC, submitted_at_ns DESC, recorded_at_ns DESC, rowid DESC) AS newness FROM incident_versions), newest_fields AS (SELECT r.lei, r.incident_ref, f."key", f."value" FROM ranked AS r , json_each(r.fields_json) AS f QUALIFY (row_number() OVER (PARTITION BY r.lei, r.incident_ref, f."key" ORDER BY r.newness) = 1)), merged AS (SELECT lei, incident_ref, json_group_object("key", "value") AS fields_json FROM newest_fields GROUP BY lei, incident_ref) SELECT r.lei, r.incident_ref, arg_min(r.stage, r.newness) AS stage, (arg_min(r.stage, r.newness) != 'reclassified') AS major, arg_min(r.submitted_at_ns, r.newness) AS submitted_at_ns, count_star() AS versions, COALESCE(any_value(m.fields_json), '{}') AS fields_json, COALESCE(arg_min(r.records_json, r.newness) FILTER (WHERE (r.records_json != '[]')), '[]') AS records_json FROM (ranked AS r LEFT JOIN merged AS m ON (((r.lei = m.lei) AND (r.incident_ref = m.incident_ref)))) GROUP BY r.lei, r.incident_ref
+view incident_latest | WITH ranked AS (SELECT lei, incident_ref, stage, submitted_at_ns, fields_json, records_json, row_number() OVER (PARTITION BY lei, incident_ref ORDER BY CASE WHEN ((stage = 'initial')) THEN (1) WHEN ((stage = 'intermediate')) THEN (2) WHEN ((stage = 'final')) THEN (3) WHEN ((stage = 'reclassified')) THEN (4) ELSE 0 END DESC, submitted_at_ns DESC, recorded_at_ns DESC, rowid DESC) AS newness FROM incident_versions WHERE ("source" = 'dora-its')), newest_fields AS (SELECT r.lei, r.incident_ref, f."key", f."value" FROM ranked AS r , json_each(r.fields_json) AS f QUALIFY (row_number() OVER (PARTITION BY r.lei, r.incident_ref, f."key" ORDER BY r.newness) = 1)), merged AS (SELECT lei, incident_ref, json_group_object("key", "value") AS fields_json FROM newest_fields GROUP BY lei, incident_ref) SELECT r.lei, r.incident_ref, arg_min(r.stage, r.newness) AS stage, (arg_min(r.stage, r.newness) != 'reclassified') AS major, arg_min(r.submitted_at_ns, r.newness) AS submitted_at_ns, count_star() AS versions, COALESCE(any_value(m.fields_json), '{}') AS fields_json, COALESCE(arg_min(r.records_json, r.newness) FILTER (WHERE (r.records_json != '[]')), '[]') AS records_json FROM (ranked AS r LEFT JOIN merged AS m ON (((r.lei = m.lei) AND (r.incident_ref = m.incident_ref)))) GROUP BY r.lei, r.incident_ref
 view column incident_latest 1 lei VARCHAR
 view column incident_latest 2 incident_ref VARCHAR
 view column incident_latest 3 stage VARCHAR
@@ -1001,4 +1004,4 @@ view column run_roots 25 span_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 26 resource_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 27 events JSON
 view column run_roots 28 journal_only BOOLEAN
-schema_meta version 40
+schema_meta version 42

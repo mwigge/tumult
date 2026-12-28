@@ -41,34 +41,13 @@ WHERE
     )
 ";
 
-/// The alerts that the parameters `$1` to `$5` keep, `kept`, and the run
-/// each was noticed in, `noticed`: the first part of [`ALERTS`], which says
-/// what they mean, and of [`ALERTS_BY_NAME`].
-macro_rules! kept_and_noticed {
+/// The CTEs of the runs of Tumult and their faults, for a query of what came
+/// during a run: `tests` is one row for each run that names its target. The
+/// fault is the first action of the method, by the journal of the run or
+/// else by its trace, and the start of the run when neither says.
+macro_rules! run_faults {
     () => {
         "
-WITH kept AS (
-    SELECT * FROM alert_events
-    WHERE
-        (
-            $1 IS NULL
-            OR list_contains(
-                from_json(CAST($1 AS VARCHAR), '[\"VARCHAR\"]'), environment
-            )
-        )
-        AND (
-            CAST($2 AS BOOLEAN) IS NULL
-            OR (resolved_at_ns IS NULL) = CAST($2 AS BOOLEAN)
-        )
-        AND (CAST($3 AS VARCHAR) IS NULL OR source = CAST($3 AS VARCHAR))
-        AND (CAST($4 AS VARCHAR) IS NULL OR service = CAST($4 AS VARCHAR))
-        AND (
-            CAST($5 AS BIGINT) IS NULL
-            OR started_at_ns >= CAST($5 AS BIGINT)
-            OR resolved_at_ns IS NULL
-        )
-),
-
 journal_faults AS (
     SELECT
         experiment_id,
@@ -99,7 +78,42 @@ tests AS (
     LEFT JOIN journal_faults AS j ON r.experiment_id = j.experiment_id
     LEFT JOIN trace_faults AS t ON r.trace_id = t.trace_id
     WHERE r.experiment_id IS NOT NULL AND r.target_system IS NOT NULL
+)"
+    };
+}
+pub(crate) use run_faults;
+
+/// The alerts that the parameters `$1` to `$5` keep, `kept`, and the run
+/// each was noticed in, `noticed`: the first part of [`ALERTS`], which says
+/// what they mean, and of [`ALERTS_BY_NAME`].
+macro_rules! kept_and_noticed {
+    () => {
+        concat!(
+            "
+WITH kept AS (
+    SELECT * FROM alert_events
+    WHERE
+        (
+            $1 IS NULL
+            OR list_contains(
+                from_json(CAST($1 AS VARCHAR), '[\"VARCHAR\"]'), environment
+            )
+        )
+        AND (
+            CAST($2 AS BOOLEAN) IS NULL
+            OR (resolved_at_ns IS NULL) = CAST($2 AS BOOLEAN)
+        )
+        AND (CAST($3 AS VARCHAR) IS NULL OR source = CAST($3 AS VARCHAR))
+        AND (CAST($4 AS VARCHAR) IS NULL OR service = CAST($4 AS VARCHAR))
+        AND (
+            CAST($5 AS BIGINT) IS NULL
+            OR started_at_ns >= CAST($5 AS BIGINT)
+            OR resolved_at_ns IS NULL
+        )
 ),
+",
+            run_faults!(),
+            ",
 
 noticed AS (
     SELECT
@@ -121,6 +135,7 @@ noticed AS (
         ) = 1
 )
 "
+        )
     };
 }
 
