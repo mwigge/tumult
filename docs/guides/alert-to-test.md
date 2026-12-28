@@ -29,7 +29,9 @@ repeats the **symptom**. It does not say what caused the alert.
 
 ## An example
 
-1. **Connect your alerts.** See [Receive alerts](receive-alerts.md).
+1. **Connect your alerts.** A tool sends them, see
+   [Receive alerts](receive-alerts.md). Or Tumult reads them from SigNoz, see
+   [Connect Tumult to your tools](../operate/connect-your-tools.md).
 2. **Register an experiment for the service.** It tells Tumult how to reach
    `orders-db`: here its container.
 3. **An alert comes.** `PostgresqlDown` fires on `orders-db` in `staging`.
