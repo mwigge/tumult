@@ -106,14 +106,14 @@ mod tests {
     const TOP_OF_A_DAY: i64 = 19_999 * DAY + 14;
     const TODAY: i64 = 20_000;
 
-    fn is_near(value: f64, wanted: f64) {
+    fn assert_near(value: f64, wanted: f64) {
         assert!((value - wanted).abs() < 0.001, "{value}, not {wanted}");
     }
 
     #[test]
     fn a_day_is_busy_in_the_afternoon_and_quiet_twelve_hours_from_it() {
         for (of_day, busy) in [(14, 1.0), (2, 0.7), (8, 0.85), (20, 0.85), (17, 0.956_066)] {
-            is_near(busy_at(of_day), busy);
+            assert_near(busy_at(of_day), busy);
         }
     }
 
@@ -123,11 +123,11 @@ mod tests {
         let (least, most) = all
             .iter()
             .fold((2.0_f64, 0.0_f64), |(a, b), one| (a.min(*one), b.max(*one)));
-        is_near(least, 0.96);
-        is_near(most, 1.04);
-        is_near(wobble(101, 0.04), 0.96);
-        is_near(wobble(102, 0.04), 0.9984);
-        is_near(wobble(103, 0.04), 1.0056);
+        assert_near(least, 0.96);
+        assert_near(most, 1.04);
+        assert_near(wobble(101, 0.04), 0.96);
+        assert_near(wobble(102, 0.04), 0.9984);
+        assert_near(wobble(103, 0.04), 1.0056);
     }
 
     #[test]
@@ -135,17 +135,17 @@ mod tests {
         let at = |story: Story, hour: i64| story.slowest_ms(hour, TODAY);
         let of = |hour: i64, most: f64| wobble(hour, most);
         let (slow, day_before) = (TOP_OF_A_DAY, TOP_OF_A_DAY - DAY);
-        is_near(at(Story::AsUsual, slow), 45.0 * of(slow, 0.04));
-        is_near(at(Story::SlowYesterday, slow), 336.0 * of(slow, 0.04));
+        assert_near(at(Story::AsUsual, slow), 45.0 * of(slow, 0.04));
+        assert_near(at(Story::SlowYesterday, slow), 336.0 * of(slow, 0.04));
         let usual = 120.0 * of(day_before, 0.04);
-        is_near(at(Story::SlowYesterday, day_before), usual);
-        is_near(at(Story::ReachesItsLimit, slow), 470.0 * of(slow, 0.01));
+        assert_near(at(Story::SlowYesterday, day_before), usual);
+        assert_near(at(Story::ReachesItsLimit, slow), 470.0 * of(slow, 0.01));
         // At two in the morning each has 0.7 of that.
         let night = TOP_OF_A_DAY - 12;
-        is_near(at(Story::AsUsual, night), 31.5 * of(night, 0.04));
-        is_near(at(Story::SlowYesterday, night), 84.0 * of(night, 0.04));
-        is_near(at(Story::ReachesItsLimit, night), 329.0 * of(night, 0.01));
+        assert_near(at(Story::AsUsual, night), 31.5 * of(night, 0.04));
+        assert_near(at(Story::SlowYesterday, night), 84.0 * of(night, 0.04));
+        assert_near(at(Story::ReachesItsLimit, night), 329.0 * of(night, 0.01));
         let before = 462.0 * of(day_before, 0.01);
-        is_near(at(Story::ReachesItsLimit, day_before), before);
+        assert_near(at(Story::ReachesItsLimit, day_before), before);
     }
 }
