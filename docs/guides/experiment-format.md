@@ -131,7 +131,7 @@ flowchart TD
 | `blast_radius` | text | A note for the audit | `single container` |
 | `max_concurrent_faults` | number | A cap on background steps at once. At least 1 | `2` |
 | `regulatory` | object | The evidence the run gives. See [Regulatory block](#regulatory-block) | |
-| `baseline` | object | Kept so old files stay valid. A run does not use it | |
+| `baseline` | object | Read the probes for `duration_s` before the fault, every `interval_s`, after `warmup_s`. The journal says what was normal, and `anomaly_detected` when the target did not look normal. `method` is `static`, `percentile`, `mean_stddev` (with `sigma`) or `iqr`. No tolerance changes. An hour at most | See [the post on baselines](../blog/08-statistical-baselines.md) |
 
 `target.version`, or `tumult run --target-version`, is the build the run
 measures; else the run reads it from the spans. An unknown key, or a key

@@ -25,6 +25,12 @@ pub struct ProbeBaseline {
     pub error_rate: f64,
     /// Number of samples taken.
     pub samples: u32,
+    /// The bounds the method derives from the samples. `None` for a method
+    /// that derives none, and in a journal from before 3.1.4.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derived_lower: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derived_upper: Option<f64>,
 }
 
 /// Phase 1 output: steady-state baseline captured before fault injection.
@@ -47,13 +53,19 @@ pub struct BaselineResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sigma: Option<f64>,
     pub source: BaselineSource,
-    /// Whether an anomaly was detected in the baseline window.
+    /// Whether the target did not look normal in the baseline window.
     pub anomaly_detected: bool,
+    /// Why, one line for each probe that did not look normal.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anomalies: Vec<String>,
     pub probes: Vec<ProbeBaseline>,
-    /// Derived lower tolerance bound applied to during/post samples.
-    pub tolerance_lower: f64,
-    /// Derived upper tolerance bound applied to during/post samples.
-    pub tolerance_upper: f64,
+    /// One lower bound for all probes, in journals of early versions. Each
+    /// probe has its own now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tolerance_lower: Option<f64>,
+    /// One upper bound for all probes, in journals of early versions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tolerance_upper: Option<f64>,
 }
 
 // ── During Result (Phase 2 output) ─────────────────────────────
@@ -548,6 +560,8 @@ mod tests {
             max: 98.3,
             error_rate: 0.001,
             samples: 60,
+            derived_lower: Some(28.6),
+            derived_upper: Some(61.8),
         };
         let decoded: ProbeBaseline = toon_round_trip(&pb);
         assert_eq!(decoded, pb);
@@ -577,12 +591,30 @@ mod tests {
                 max: 98.3,
                 error_rate: 0.001,
                 samples: 60,
+                derived_lower: None,
+                derived_upper: None,
             }],
-            tolerance_lower: 28.6,
-            tolerance_upper: 61.8,
+            anomalies: vec!["probe 'api-latency': high variance: 0.73, more than 0.50".into()],
+            tolerance_lower: None,
+            tolerance_upper: None,
         };
         let decoded: BaselineResult = toon_round_trip(&result);
         assert_eq!(decoded, result);
+    }
+
+    #[test]
+    fn a_baseline_of_an_early_journal_still_reads() {
+        let stored = "started_at_ns: 1\nended_at_ns: 2\nduration_s: 120.0\nwarmup_s: 15.0\n\
+             samples: 60\ninterval_s: 2.0\nmethod: mean_stddev\nsigma: 2.0\nsource: live\n\
+             anomaly_detected: false\n\
+             probes[1]{name,mean,stddev,p50,p95,p99,min,max,error_rate,samples}:\n  \
+             api,45.2,8.3,43.1,58.7,72.4,12.0,98.3,0.001,60\n\
+             tolerance_lower: 28.6\ntolerance_upper: 61.8\n";
+        let read: BaselineResult = crate::toon::read(stored).unwrap();
+        assert_eq!(read.tolerance_lower, Some(28.6));
+        assert_eq!(read.tolerance_upper, Some(61.8));
+        assert_eq!(read.probes[0].derived_lower, None);
+        assert!(read.anomalies.is_empty());
     }
 
     #[test]

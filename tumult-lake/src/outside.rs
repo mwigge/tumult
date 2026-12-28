@@ -178,6 +178,40 @@ pub struct RunToSend {
     pub ended_ns: i64,
 }
 
+/// One hour of one series, as the look for odd behaviour reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeriesHour {
+    /// The environment of the connector.
+    pub environment: String,
+    /// The service.
+    pub service: String,
+    /// The connector.
+    pub source: String,
+    /// What was measured, such as `p99_ns`.
+    pub series: String,
+    /// The start of the hour, in unix nanoseconds.
+    pub hour_ns: i64,
+    /// The mean of its values.
+    pub mean: f64,
+}
+
+/// When a run took place, and on what.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunTime {
+    /// The id of the run, `experiments.experiment_id`.
+    pub run_id: String,
+    /// The name of its experiment.
+    pub title: Option<String>,
+    /// The service it tested.
+    pub target: Option<String>,
+    /// The environment it was in.
+    pub environment: String,
+    /// When it started, in unix nanoseconds.
+    pub started_ns: i64,
+    /// When it ended, in unix nanoseconds.
+    pub ended_ns: i64,
+}
+
 fn nanos(time: Duration) -> i64 {
     i64::try_from(time.as_nanos()).unwrap_or(i64::MAX)
 }
@@ -451,5 +485,64 @@ impl Reader {
         rows.into_iter()
             .map(|row| Ok(serde_json::from_value(row)?))
             .collect()
+    }
+
+    /// The hours of every series from `from_ns` up to `to_ns` in the
+    /// environments `envs`, and in every one when there are none in the list,
+    /// by series and hour.
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
+    pub fn series_hours(
+        &self,
+        envs: &[String],
+        from_ns: i64,
+        to_ns: i64,
+    ) -> Result<Vec<SeriesHour>, StoreError> {
+        let mut stmt = self.conn.prepare(statements::SERIES_HOURS)?;
+        let rows = stmt.query_map(
+            params![serde_json::to_string(envs)?, from_ns, to_ns],
+            |row| {
+                Ok(SeriesHour {
+                    environment: row.get(0)?,
+                    service: row.get(1)?,
+                    source: row.get(2)?,
+                    series: row.get(3)?,
+                    hour_ns: row.get(4)?,
+                    mean: row.get(5)?,
+                })
+            },
+        )?;
+        rows.map(|row| Ok(row?)).collect()
+    }
+
+    /// The runs that touch the time from `from_ns` up to `to_ns` in the
+    /// environments `envs`, and in every one when there are none in the list,
+    /// the one that started first first. A run that names no environment is
+    /// left out.
+    ///
+    /// # Errors
+    /// Returns an error if the query fails.
+    pub fn run_times(
+        &self,
+        envs: &[String],
+        from_ns: i64,
+        to_ns: i64,
+    ) -> Result<Vec<RunTime>, StoreError> {
+        let mut stmt = self.conn.prepare(statements::RUN_TIMES)?;
+        let rows = stmt.query_map(
+            params![serde_json::to_string(envs)?, from_ns, to_ns],
+            |row| {
+                Ok(RunTime {
+                    run_id: row.get(0)?,
+                    title: row.get(1)?,
+                    target: row.get(2)?,
+                    environment: row.get(3)?,
+                    started_ns: row.get(4)?,
+                    ended_ns: row.get(5)?,
+                })
+            },
+        )?;
+        rows.map(|row| Ok(row?)).collect()
     }
 }

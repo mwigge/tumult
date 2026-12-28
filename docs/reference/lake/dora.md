@@ -246,6 +246,20 @@ One row per link of an incident to a function, service, workload or test. An imp
 | `added_at_ns` | `BIGINT` | no | When the link was added, in nanoseconds since 1970 UTC. | `1772440200000000000` |
 | `import_id` | `VARCHAR` | yes | The import that added the link. NULL for a link a person added. | `imp-1` |
 
+## `incident_causes`
+
+One row per symptom that a person confirmed for an incident. The text it came from, such as a post-mortem, is not kept. A person may take it back.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `lei` | `VARCHAR` | no | The legal entity of the incident. | `529900T8BM49AURSDO55` |
+| `incident_ref` | `VARCHAR` | no | The incident: field 2.1. Links to `incident_versions.incident_ref`. | `INC-1` |
+| `symptom` | `VARCHAR` | no | The name of the symptom in the table of Tumult. | `connections-full` |
+| `words_json` | `VARCHAR` | no | The words of that table that the text held, as JSON. `[]` when the person named the symptom without a text. | `["too many connections"]` |
+| `text_sha256` | `VARCHAR` | yes | The SHA-256 of the text, in lower-case hex. NULL without a text. | `5d0a...c3f2` |
+| `confirmed_by` | `VARCHAR` | no | Who confirmed it. | `olga` |
+| `confirmed_at_ns` | `BIGINT` | no | When it was confirmed, in nanoseconds since 1970 UTC. | `1772440200000000000` |
+
 ## `roi_imports`
 
 One row per import of a register of information file (an EBA report package or its table files). The same file sent again adds a row with the first `import_id` and no template rows.

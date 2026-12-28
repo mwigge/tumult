@@ -205,6 +205,10 @@
 //! (`connector_runs`), and `alert_events.connector` and `confirmed_ns`,
 //! NULL for an alert that only a message told of.
 //!
+//! v41 keeps the causes of an incident that a person confirmed from a text
+//! such as a post-mortem (`crate::causes`), step 41 of `crate::migrate`:
+//! `incident_causes`. The text is not kept.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -235,7 +239,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 40;
+pub const CURRENT_SCHEMA_VERSION: i64 = 41;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and

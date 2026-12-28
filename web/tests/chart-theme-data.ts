@@ -2,6 +2,8 @@
 // Traces, Scores, Resilience and Performance, keyed by path. The chart
 // theme spec and the style snapshot read them.
 
+import { NOTHING_ODD } from './odd-data';
+
 const me = {
     auth_required: false,
     authenticated: true,
@@ -221,6 +223,7 @@ export const bodies: Record<string, unknown> = {
         nfrs: [nfr('p99_latency', 'met', 70), nfr('p50_latency', 'breached', -20)],
     },
     '/api/risks': { as_of_ns: NOW_NS, risks: [], suppressed: [], summary, coverage },
+    '/api/odd-behaviour': NOTHING_ODD,
     '/api/perf': {
         targets: [{ target: 'checkout', environments: ['demo'], runs: 2, last_run_ns: NOW_NS }],
         range: '30d',

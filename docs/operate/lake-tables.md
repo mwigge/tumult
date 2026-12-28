@@ -189,6 +189,7 @@ How a draft, an approval and a token link to a run:
 | `requirement_status_daily` | Status of one requirement of one function on one day | `function_id`, `requirement_id` | yes |
 | `maturity_daily` | Level and index of one legal entity on one day | `lei` | yes |
 | `incident_imports`, `incident_versions`, `incident_links` | Import of an incident file, each report of an incident, each link to a function, service, workload or test | `lei`, `incident_ref`, `import_id` | yes |
+| `incident_causes` | Cause of an incident that a person confirmed from a [post-mortem](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem), without the text | `lei`, `incident_ref` | yes |
 | `roi_imports` and four `roi_*` tables | Import of a register of information, with the rows of B_06.01, B_05.01, B_02.02 and B_07.01 | `import_id` | yes |
 
 ### SLOs

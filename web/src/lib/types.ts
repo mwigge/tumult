@@ -1383,6 +1383,105 @@ export interface ConnectorList {
     connectors: Connector[];
 }
 
+/** One hourly series that a connector reads of a service. */
+export interface OutsideSeries {
+    environment: string;
+    service: string;
+    /** The name of the connector. */
+    source: string;
+    /** What was measured, such as `p99_ns`. */
+    series: string;
+}
+
+/** A run of Tumult in the time of something odd: a time, never a cause. */
+export interface RunBeside {
+    id: string;
+    name: string | null;
+    target: string | null;
+    started_ns: number;
+    ended_ns: number;
+}
+
+/** Hours that are not like the same hours of the weeks before. */
+export interface OddHours extends OutsideSeries {
+    from_ns: number;
+    to_ns: number;
+    direction: 'above' | 'below';
+    value: number;
+    usual: number;
+    /** How far off the usual a typical hour is, as a share of it. */
+    spread: number;
+    runs: RunBeside[];
+    more_runs: number;
+}
+
+/** Whether a series reaches its limit in the next seven days. */
+export type ReachState = 'past' | 'expected' | 'possible' | 'no';
+
+/** The next seven days of a series, by its worst hour of each day. */
+export interface SeriesAhead extends OutsideSeries {
+    last: number;
+    days: { day_ns: number; low: number; expected: number; high: number }[];
+    model: string;
+    /** The threshold of an SLO on the service. */
+    limit: { value: number; slo: string } | null;
+    reach: { state: ReachState; day_ns: number | null } | null;
+}
+
+/** `GET /api/odd-behaviour`. */
+export interface OddBehaviour {
+    as_of_ns: number;
+    /** `silent`: the series whose newest hour is more than 3 hours old. */
+    compared: { series: number; hours: number; hours_not_judged: number; silent: number };
+    odd_total: number;
+    odd: OddHours[];
+    ahead: SeriesAhead[];
+    too_little: (OutsideSeries & { hours: number; hours_missing: number })[];
+}
+
+/** A symptom that a text about an incident may speak of. */
+export interface CauseProposal {
+    symptom: string;
+    says: string;
+    words: string[];
+    /** The sentence it comes from: text of others. */
+    sentence: string;
+    under_a_cause: boolean;
+    sentences: number;
+}
+
+/** What the read of a text found. Nothing of it is stored. */
+export interface CausesRead {
+    text_sha256: string;
+    proposals: CauseProposal[];
+}
+
+/** A cause that a person confirmed. */
+export interface IncidentCause {
+    symptom: string;
+    /** `null` for a symptom that this build does not know. */
+    says: string | null;
+    words: string[];
+    from_a_text: boolean;
+    confirmed_by: string;
+    confirmed_at: string;
+}
+
+/** The test of one cause on one service. */
+export type CauseTest = { service: string; symptom: string; says: string } & (
+    | { state: 'passed'; at_ns: number }
+    | { state: 'missing'; tests: { class: string; function: string; does: string }[] }
+    | { state: 'no_test'; why: string; what_to_do: string }
+);
+
+/** `GET /api/incidents/{lei}/{ref}/causes`. */
+export interface IncidentCauses {
+    causes: IncidentCause[];
+    services: string[];
+    tests: CauseTest[];
+    symptoms: { symptom: string; says: string }[];
+}
+
 /** The filters of `GET /api/alerts`; an empty one is left out. */
 export interface AlertQuery {
     state?: AlertState;

@@ -273,6 +273,14 @@ column import_batches 2 source VARCHAR NOT NULL
 column import_batches 3 imported_at_ns BIGINT NOT NULL
 column import_batches 4 rows INTEGER NOT NULL
 column import_batches 5 label VARCHAR NULL
+table incident_causes
+column incident_causes 1 lei VARCHAR NOT NULL
+column incident_causes 2 incident_ref VARCHAR NOT NULL
+column incident_causes 3 symptom VARCHAR NOT NULL
+column incident_causes 4 words_json VARCHAR NOT NULL
+column incident_causes 5 text_sha256 VARCHAR NULL
+column incident_causes 6 confirmed_by VARCHAR NOT NULL
+column incident_causes 7 confirmed_at_ns BIGINT NOT NULL
 table incident_imports
 column incident_imports 1 import_id VARCHAR NOT NULL
 column incident_imports 2 lei VARCHAR NOT NULL
@@ -1001,4 +1009,4 @@ view column run_roots 25 span_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 26 resource_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 27 events JSON
 view column run_roots 28 journal_only BOOLEAN
-schema_meta version 40
+schema_meta version 41

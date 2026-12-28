@@ -58,6 +58,9 @@ exclude_re = [
     # nothing and succeeds (a journal with no objectives takes that path),
     # so `>=` stores the same rows as `>`.
     "tumult-lake/src/duckdb_store/ingest\\.rs.*replace > with >= in ingest_journal_inner",
+    # An hour at the usual value is no spread off, so it is never odd, and
+    # `above` is read of an odd hour only: `>=` gives the same as `>`.
+    "tumult-api/src/odd/rhythm\\.rs.*replace > with >= in judge",
     # This file is for Windows: Linux does not compile it.
     "tumult-net/src/ending/not_unix\\.rs",
     # This module is for a system that is no Unix: Linux does not compile it.

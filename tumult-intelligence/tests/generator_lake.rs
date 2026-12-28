@@ -10,8 +10,8 @@ use tumult_core::types::{
     Activity, ActivityType, Experiment, ExperimentStatus, ExperimentTarget, Provider,
 };
 use tumult_intelligence::generator::{
-    Candidate, FitTable, Knowledge, Lake, NotDrafted, Peak, FINDING_WITHOUT_RETEST, NEVER_TESTED,
-    SLO_WITHOUT_EXPERIMENT, TESTED_LONG_AGO,
+    Candidate, Causes, FitTable, Knowledge, Lake, NotDrafted, Peak, TestState,
+    FINDING_WITHOUT_RETEST, NEVER_TESTED, SLO_WITHOUT_EXPERIMENT, TESTED_LONG_AGO,
 };
 use tumult_lake::{AnalyticsStore, NewDraft, RegisteredDefinition, SloStatus, Store};
 
@@ -723,4 +723,40 @@ fn the_suggestions_for_one_system_are_of_that_system_alone() {
     }
     assert_eq!(lake.suggest_for("no-such-system"), None);
     assert_eq!(made.seen_by(&["prod"]).suggest_for("cache"), None);
+}
+
+/// A cause of an incident asks for a run that repeats it on the service, and
+/// only one since the incident answers it.
+#[test]
+fn a_confirmed_cause_names_the_test_that_is_missing_on_the_service() {
+    let mut blocks = redis("block the cache", "cache", Some("staging"));
+    if let Provider::Script { function, .. } = &mut blocks.method[0].provider {
+        *function = "block-clients".into();
+    }
+    let lake = Made::new()
+        .registered(&blocks, NEWEST_NS)
+        .ran("blocked", &blocks, ExperimentStatus::Completed, 1)
+        .seen_by(&[]);
+    let causes = Causes::bundled().unwrap();
+    assert_eq!(causes.rows().len(), 19);
+    let ran_at = NEWEST_NS - DAY_NS;
+    let tests_since = |since_ns: i64| {
+        let confirmed = ["hangs", "no such row", "locks"].map(String::from);
+        lake.tests_for(&causes, &confirmed, &["cache".to_string()], since_ns)
+    };
+
+    let answered = tests_since(ran_at - 1);
+    let named: Vec<(&str, &str)> = answered
+        .iter()
+        .map(|test| (test.service.as_str(), test.symptom.as_str()))
+        .collect();
+    assert_eq!(named, [("cache", "hangs"), ("cache", "locks")]);
+    assert_eq!(answered[0].state, TestState::Passed { at_ns: ran_at });
+    assert!(matches!(answered[1].state, TestState::NoTest { .. }));
+
+    let TestState::Missing { tests } = &tests_since(ran_at)[0].state else {
+        panic!("a run before the end of the incident answers nothing");
+    };
+    let functions: Vec<&str> = tests.iter().map(|test| test.function.as_str()).collect();
+    assert_eq!(functions, ["tumult-db-redis::block-clients"]);
 }

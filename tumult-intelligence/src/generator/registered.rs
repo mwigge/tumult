@@ -393,6 +393,11 @@ impl Lake {
         &self.registered.unreadable
     }
 
+    /// The targets of the definitions, and what the lake knows.
+    pub(super) fn known(&self) -> (&[Target], &Knowledge) {
+        (&self.registered.targets, &self.knowledge)
+    }
+
     /// How many targets the definitions name.
     #[must_use]
     pub fn targets(&self) -> usize {

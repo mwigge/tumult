@@ -140,6 +140,31 @@ test('a passing run of the linked test closes the incident', async ({ page }) =>
     await expect(page.getByTestId('incident-loop')).toHaveText('closed');
 });
 
+test('a post-mortem leads to the missing test once a person confirms, and is not kept', async ({
+    page,
+}) => {
+    await page.goto(`${daemon.base}/incidents/${LEI}/${REFERENCE}`);
+    const causes = page.getByTestId('causes');
+    await expect(causes).toContainText('Nobody confirmed a cause yet.');
+
+    await causes
+        .getByLabel('Post-mortem')
+        .fill('Kim was on call.\n\nRoot cause: the worker was killed.\n');
+    await causes.getByRole('button', { name: 'Read the text' }).click();
+    const proposal = page.getByTestId('proposal');
+    await expect(proposal.locator('blockquote')).toHaveText('Root cause: the worker was killed.');
+    await expect(page.getByTestId('cause')).toHaveCount(0);
+
+    await proposal.getByRole('button', { name: /^Confirm/ }).click();
+    await expect(page.getByTestId('cause')).toContainText('it went down');
+
+    // The demo incident is linked to this service.
+    await expect(page.getByTestId('cause-test').first()).toContainText('api-worker');
+
+    const kept = await fetch(`${daemon.base}/api/incidents/${LEI}/${REFERENCE}/causes`);
+    expect(await kept.text()).not.toContain('Kim');
+});
+
 test('the DORA page shows the incident feed connected and links the incidents', async ({
     page,
 }) => {

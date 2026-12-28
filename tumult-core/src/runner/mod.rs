@@ -20,6 +20,7 @@ use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
 mod activity;
+mod baseline;
 mod claim;
 /// K6 load executor — spawns k6 and parses its summary into a `LoadResult`.
 pub mod driver_environment;
@@ -574,9 +575,12 @@ fn claimed_load_executor_for(
 /// Selects the probe-only measurement path or ordinary fault execution.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum BaselineMode {
-    /// Runs the ordinary experiment using its declared static tolerances.
+    /// Runs the experiment. One with a `baseline:` block is measured before
+    /// its fault. The probes are judged by the tolerances they declare.
     #[default]
     Full,
+    /// Runs the experiment and takes no baseline.
+    Skip,
     /// Measures hypothesis probes only; never runs controls, load or faults.
     Only,
 }

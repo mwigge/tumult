@@ -50,6 +50,7 @@ pub const EVIDENCE_TABLES: &[&str] = &[
     "ict_register_history",
     "import_batches",
     "incident_imports",
+    "incident_causes",
     "incident_links",
     "incident_versions",
     "load_results",

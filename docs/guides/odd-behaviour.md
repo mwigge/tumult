@@ -1,0 +1,137 @@
+---
+title: See odd behaviour early
+parent: Send telemetry
+grand_parent: Guides
+nav_order: 8
+summary: "See which services behave in an odd way or will reach a limit, and read the missing test from a post-mortem"
+---
+
+# See odd behaviour early
+
+A service often gets slow before it breaks. When Tumult is
+[connected to your tool](../operate/connect-your-tools.md), it compares each
+hour with the same hour of the weeks before. The page **Performance** says
+which service is not as usual, and which one will reach its limit.
+
+After an incident, Tumult reads your post-mortem with you and says which test
+is missing.
+
+```mermaid
+flowchart TD
+    accTitle: From numbers and a post-mortem to a test
+    accDescr: The connector brings hourly numbers of each service. Tumult compares each hour with the same hour of the weeks before, and shows what is odd with a run of the same time beside it. It also forecasts seven days and compares them with the threshold of an SLO. From a post-mortem, a table of words proposes a symptom, a person confirms it, and Tumult says which test is missing.
+    C[Hourly numbers<br/>of your tool] --> U{Like the same hour<br/>of the weeks before?}
+    U -->|no| O[Odd, with the runs<br/>of the same time]
+    C --> F[Next 7 days,<br/>with a range]
+    F --> L{Past the threshold<br/>of an SLO?}
+    L -->|yes| R[Will reach its limit]
+    P[Post-mortem] --> W[Words propose<br/>a symptom]
+    W --> H{A person says yes?}
+    H -->|yes| M[The missing test]
+```
+
+## Turn it on
+
+1. Add `metrics` to `read` in your
+   [connectors file](../operate/connect-your-tools.md), and start `tumultd`
+   again.
+2. Wait. Tumult needs three weeks of hours to know what is usual. Until then
+   the page says how many days are missing, and nothing else.
+3. For a limit, make a latency [SLO](slo-define.md) of the whole service with
+   a target of 99 % or more. Its threshold is the limit.
+
+## How an hour is compared
+
+| Word | Meaning |
+|---|---|
+| Usual | The median of the same hour of the same weekday in the four weeks before. Three of them must be there |
+| Off | How many times an hour is above or below the usual, less one. Twice as much and half as much are both 100 % |
+| Spread | How far off a typical hour of the last seven days was: the median, and at least 3 % |
+| Odd | More than 6 spreads off for two hours in a row, or more than 9 for one hour |
+
+Numbers that stop coming are not odd. The page says how many series sent
+nothing new for more than three hours. How the tool itself is doing is on the
+page **Alerts**.
+
+An hour in which Tumult tested the service never counts as usual. Faster
+answers are not odd. Less traffic is.
+
+### An example
+
+It is Tuesday, 15:00. The slowest answers of `checkout` took 340 ms.
+
+1. On the four Tuesdays before, this hour had 118, 121, 119 and 135 ms. The
+   usual value is 120 ms.
+2. 340 is 2.83 times 120, so the hour is 183 % off.
+3. A typical hour of the last week was 8 % off. That is the spread.
+4. 183 is 23 spreads. That is more than 9, so the hour is odd.
+
+The page says:
+
+```text
+checkout answered slower than usual
+340 ms, where 120 ms is usual at this hour of the week. A typical hour is about 8 % off.
+```
+
+A run of Tumult in the same hour is shown beside it. That is a time. It does
+not say that the run was the cause.
+
+## How often it is wrong
+
+Measured on 300 made-up months with a known rhythm and known faults: two series
+of 150 services, the last nine days of each month. In the rough months one
+hour of a hundred has three times the noise.
+
+| Fault | Found, calm months | Found, rough months |
+|---|---|---|
+| Answers take 1.5 times as long for 4 hours | 6 of 29 | 6 of 29 |
+| Answers take twice as long for 3 hours | 36 of 40 | 35 of 40 |
+| Answers take 3 times as long for 1 hour | 36 of 36 | 36 of 36 |
+| Half of the traffic is gone for 3 hours | 28 of 29 | 28 of 29 |
+| 70 % of the traffic is gone for 1 hour | 27 of 27 | 27 of 27 |
+| Twice the traffic for 2 hours | 26 of 26 | 26 of 26 |
+| **False alarms** | **2** | **19** |
+
+For 50 services that is one false alarm in two weeks, or two in three days when
+the numbers are rough. Small changes are missed on purpose. Your services have
+another noise than these, so your numbers will differ.
+
+## The next seven days
+
+Tumult takes the slowest hour of each of the last 28 days and forecasts seven
+days with the [built-in model](forecasting.md). 21 whole days must be there.
+Each value has a range that is made to hold 8 of 10 days.
+
+| The page says | It means |
+|---|---|
+| is past its limit | The slowest hour of yesterday was past it |
+| is expected to reach | The expected value is past it, around that day |
+| can reach | Only the upper end of the range is. This is only in the table of all series |
+
+## Read the cause from a post-mortem
+
+1. Open **Incidents** and choose the incident. Link the **service** it was
+   about, if it has no such link.
+2. Paste the post-mortem under **What went wrong, and the missing test**, and
+   press **Read the text**.
+3. Tumult proposes up to five symptoms, each with its sentence. Press **Yes,
+   that happened** where it is true. Nothing counts before that.
+4. For each confirmed symptom the page says whether a test of it passed since
+   the incident, which test is missing, or why Tumult has none.
+
+You can also name a symptom without a text.
+
+- A fixed table of words makes the proposals. No language model reads the text.
+- The part under a title such as **Root cause** or **Trigger** comes first.
+- "The disk was full" and "disk full" are the same to it. "Did not go down" is no
+  proposal.
+- The text is not stored and not logged. Tumult keeps the symptom, the words
+  of its own table, the SHA-256 of the text, who confirmed it and when.
+
+Words can mislead: a proposal is a question, and you answer it.
+
+## Next
+
+- [Connect Tumult to your tools](../operate/connect-your-tools.md)
+- [Incident rows](dora-incidents.md): import an incident
+- [Write a test](run-experiments.md)

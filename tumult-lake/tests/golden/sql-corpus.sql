@@ -2240,6 +2240,25 @@ CREATE TABLE IF NOT EXISTS connector_runs (
 ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS connector VARCHAR;
 ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS confirmed_ns BIGINT;
 
+-- tumult-lake/migrations/V41__incident_causes.sql
+-- Step 41: what a person confirmed of the text about an incident, such as a
+-- post-mortem. symptom is the name of a row of the table of symptoms of the
+-- generator, and words_json the words of that table that the text held, as
+-- a JSON list, empty when the person named the symptom without a text. The
+-- text itself is never kept: text_sha256 says which one it was, NULL without
+-- one. An incident has each symptom once. No key and no index, like the
+-- other tables that receive writes. The statement is IF NOT EXISTS, like
+-- the DDL of step 26.
+CREATE TABLE IF NOT EXISTS incident_causes (
+    lei VARCHAR NOT NULL,
+    incident_ref VARCHAR NOT NULL,
+    symptom VARCHAR NOT NULL,
+    words_json VARCHAR NOT NULL,
+    text_sha256 VARCHAR,
+    confirmed_by VARCHAR NOT NULL,
+    confirmed_at_ns BIGINT NOT NULL
+);
+
 -- tumult-lake/src/sql/alerts.rs:NOTE_ALERT
 UPDATE alert_events SET
     resolved_at_ns = $1,
@@ -2455,6 +2474,31 @@ QUALIFY
         ORDER BY last_started_at_ns DESC, k.name ASC, symptom ASC
     ) <= $8
 ORDER BY last_started_at_ns DESC, k.environment ASC, k.service ASC, k.name ASC, symptom ASC;
+
+-- tumult-lake/src/sql/causes.rs:CAUSE_KEPT
+SELECT count(*) > 0 FROM incident_causes
+WHERE lei = $1 AND incident_ref = $2 AND symptom = $3;
+
+-- tumult-lake/src/sql/causes.rs:INSERT_CAUSE
+INSERT INTO incident_causes (
+    lei, incident_ref, symptom, words_json, text_sha256, confirmed_by,
+    confirmed_at_ns
+)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/causes.rs:DELETE_CAUSE
+DELETE FROM incident_causes WHERE lei = $1 AND incident_ref = $2 AND symptom = $3;
+
+-- tumult-lake/src/sql/causes.rs:CAUSES
+SELECT
+    symptom,
+    words_json,
+    text_sha256,
+    confirmed_by,
+    confirmed_at_ns
+FROM incident_causes
+WHERE lei = $1 AND incident_ref = $2
+ORDER BY confirmed_at_ns ASC, symptom ASC;
 
 -- tumult-lake/src/sql/analytics.rs:EXPERIMENT_EXISTS
 SELECT count(*) FROM experiments WHERE experiment_id = ?;
@@ -3373,6 +3417,47 @@ WHERE
 GROUP BY known.service
 ORDER BY min(known.place) ASC, known.service ASC
 LIMIT $3;
+
+-- tumult-lake/src/sql/outside.rs:SERIES_HOURS
+SELECT
+    environment,
+    service,
+    source,
+    series,
+    hour_ns,
+    mean
+FROM outside_series_hourly
+WHERE
+    hour_ns >= $2
+    AND hour_ns < $3
+    AND (
+        $1 = '[]'
+        OR list_contains(from_json($1, '["VARCHAR"]'), environment)
+    )
+ORDER BY environment ASC, service ASC, source ASC, series ASC, hour_ns ASC;
+
+-- tumult-lake/src/sql/outside.rs:RUN_TIMES
+SELECT
+    experiment_id AS run_id,
+    any_value(experiment_name) AS title,
+    any_value(target_system) AS target,
+    any_value(target_environment) AS environment,
+    min(ts_ns) AS started_ns,
+    max(ts_ns + duration_ns) AS ended_ns
+FROM run_roots
+WHERE
+    experiment_id IS NOT NULL
+    AND target_environment IS NOT NULL
+    AND ts_ns >= $2 - 604800000000000
+    AND ts_ns < $3
+    AND ts_ns + duration_ns > $2
+    AND coalesce(resource_attrs['tumult.synthetic'], '') <> 'true'
+    AND (
+        $1 = '[]'
+        OR list_contains(from_json($1, '["VARCHAR"]'), target_environment)
+    )
+GROUP BY experiment_id
+ORDER BY started_ns ASC, run_id ASC;
 
 -- tumult-lake/src/sql/outside.rs:runs_to_send()
 SELECT
@@ -5845,6 +5930,9 @@ SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(incident_links)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'incident_links') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM incident_links t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(incident_causes)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'incident_causes') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM incident_causes t);
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(roi_imports)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'roi_imports') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM roi_imports t);

@@ -333,7 +333,7 @@ Each only when `read` names it. A number that the tool does not have stays empty
 | `services` | Each service the tool saw: requests a second, share of errors, p99 | Star Map, under **Seen by** | The numbers of the last window. 5,000 services at most, each for 90 days after it was seen last |
 | `calls` | Which service calls which service or database, with the same numbers | Star Map, on the arrow | The same, 20,000 calls at most |
 | `alerts` | The alerts that are open now, 1,000 at most | Page **Alerts**, and the panel Detection of a run | One row for each alert, from its start to its end |
-| `metrics` | Two series: requests a second (spans a second from SigNoz) and p99, as the lowest, the mean and the highest value of each hour | In the lake: `outside_series_hourly` | 50 services and 2,400 rows a day at most, for 400 days |
+| `metrics` | Two series: requests a second (spans a second from SigNoz) and p99, as the lowest, the mean and the highest value of each hour | Page **Performance**: [what is odd and what will reach a limit](../guides/odd-behaviour.md) | 50 services and 2,400 rows a day at most, for 400 days |
 
 Traces, logs and single values stay in the tool. The largest set, 5,000 services
 with 20,000 calls read every 5 minutes, made the lake 4 MB larger in a day.

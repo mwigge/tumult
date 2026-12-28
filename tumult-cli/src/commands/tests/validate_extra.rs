@@ -257,7 +257,7 @@ fn validate_says_that_a_run_does_not_use_the_baseline_block() {
     result.unwrap();
     assert!(
         stdout.contains(
-            "\nBaseline: declared, but a run does not use it (tolerances stay as written)\n"
+            "\nBaseline: a run measures it before the fault (tolerances stay as written)\n"
         ),
         "{stdout}"
     );

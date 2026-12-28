@@ -8,6 +8,7 @@
 //! candidates and the same drafts, byte for byte.
 
 mod alerts;
+mod causes;
 mod draft;
 mod fit;
 mod generate;
@@ -21,6 +22,7 @@ mod target;
 pub use alerts::{
     AlertSuggestion, AlertSuggestions, Alerted, FromAlerts, NoTest, PutAway, Symptom, SymptomTest,
 };
+pub use causes::{Cause, Causes, Proposal, Repeats, TestOfCause, TestState};
 pub use draft::{SetArgument, Step, FAULT_TIMEOUT_S, PROBE_TIMEOUT_S};
 pub use fit::{
     ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, MaySet, NeverOffered, Property,
