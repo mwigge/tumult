@@ -3,7 +3,13 @@
     // links and its post-mortem. The post-mortem is text of others: it is
     // shown as it is, with no link and no markup of it.
     import { when } from '#lib/incidents.js';
-    import { TOOL_OUTLINE_NOTE, endText, noPostMortem, statusLabel } from '#lib/tool-incidents.js';
+    import {
+        TOOL_OUTLINE_NOTE,
+        endText,
+        noPostMortem,
+        notReadText,
+        statusLabel,
+    } from '#lib/tool-incidents.js';
     import type { IncidentView, ToolIncident } from '#lib/types.js';
     import { webLink } from '#lib/web-link.js';
     import IncidentLinksPanel from '#lib/components/IncidentLinksPanel.svelte';
@@ -23,6 +29,7 @@
     } = $props();
 
     const link = $derived(webLink(incident.link));
+    const notRead = $derived(notReadText(incident));
 </script>
 
 {#if view === 'outline'}
@@ -50,6 +57,10 @@
                 <dd class="mono">{when(incident.started_at)}</dd>
                 <dt>Ended</dt>
                 <dd class="mono">{endText(incident)}</dd>
+                {#if notRead}
+                    <dt>Open or ended</dt>
+                    <dd data-testid="not-read">{notRead}</dd>
+                {/if}
                 {#if link}
                     <dt>Its page</dt>
                     <dd><a href={link} rel="noreferrer noopener" target="_blank">{link}</a></dd>

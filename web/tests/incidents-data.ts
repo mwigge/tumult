@@ -160,6 +160,8 @@ export function toolIncident(over: Partial<ToolIncident> = {}): ToolIncident {
         reference: 'PT4KHLK',
         environment: 'staging',
         status: 'over',
+        is_read: true,
+        last_read_at: '2026-12-01T12:05:00Z',
         severity: 'P1',
         title: 'orders-db is down',
         link: 'https://team.pagerduty.example/incidents/PT4KHLK',

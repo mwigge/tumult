@@ -229,6 +229,7 @@ export const TONES = {
         open: 'warn',
         over: 'neutral',
         withdrawn: 'neutral',
+        unknown: 'neutral',
     } satisfies Record<ToolIncidentStatus, Tone>,
     /** Whether a test closed the loop of an incident. */
     loop: { closed: 'ok', open: 'warn', 'not scored': 'neutral' },

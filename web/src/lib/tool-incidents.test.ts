@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { endText, lasted, noPostMortem, servicesOf, statusLabel } from './tool-incidents';
+import {
+    endText,
+    lasted,
+    noPostMortem,
+    notReadText,
+    servicesOf,
+    statusLabel,
+} from './tool-incidents';
 import type { ToolIncident } from './types';
 
 const incident = (over: Partial<ToolIncident> = {}): ToolIncident => ({
@@ -10,6 +17,8 @@ const incident = (over: Partial<ToolIncident> = {}): ToolIncident => ({
     reference: 'P1',
     environment: 'staging',
     status: 'over',
+    is_read: true,
+    last_read_at: '2026-12-01T12:00:00Z',
     severity: null,
     title: null,
     link: null,
@@ -53,5 +62,33 @@ describe('an incident of a tool', () => {
     it('says when its post-mortem comes', () => {
         expect(noPostMortem(incident({ status: 'open' }))).toContain('when it is over');
         expect(noPostMortem(incident())).toContain('Tumult asks PagerDuty for it again');
+        const back = noPostMortem(incident({ status: 'withdrawn', is_read: false }));
+        expect(back).toContain('no longer shows it to Tumult, so Tumult keeps no text of it');
+        const gone = noPostMortem(incident({ is_read: false }));
+        expect(gone).toContain('The connector pager does not read the incidents of staging');
+        expect(gone).not.toContain('again each hour');
+    });
+
+    describe('that no connector reads any more', () => {
+        beforeEach(() => void vi.useFakeTimers({ now: Date.parse('2026-12-01T15:00:00Z') }));
+        afterEach(() => void vi.useRealTimers());
+
+        it('is not called open, and nobody says that it ended', () => {
+            const unknown = incident({ status: 'unknown', is_read: false, ended_at: null });
+            expect(statusLabel('unknown')).toBe('unknown');
+            expect(lasted(unknown)).toBe('open when last read, 3h ago');
+            expect(endText(unknown)).toBe('open when last read, 3h ago');
+            expect(notReadText(unknown)).toBe(
+                'It was open when Tumult last read it, 2026-12-01 12:00 UTC. The connector pager does not read the incidents of staging any more, so Tumult can not tell if it ended.',
+            );
+            const never = incident({ ...unknown, last_read_at: null });
+            expect(lasted(never)).toBe('open when last read');
+            expect(notReadText(never)).toContain('when Tumult last read it. The connector');
+        });
+
+        it('has no such line when it is open and read, or when it is over', () => {
+            expect(notReadText(incident({ status: 'open' }))).toBeNull();
+            expect(notReadText(incident({ is_read: false }))).toBeNull();
+        });
     });
 });

@@ -3002,8 +3002,10 @@ export interface IncidentList {
     from_tools: { incidents: ToolIncident[]; truncated: boolean };
 }
 
-/** How an incident is in its tool. `withdrawn`: the tool says it was none. */
-export type ToolIncidentStatus = 'open' | 'over' | 'withdrawn';
+/** How an incident is in its tool. `withdrawn`: the tool says it was none, or
+    no longer shows it. `unknown`: it was open, and no connector reads it any
+    more, so nobody can tell if it ended. */
+export type ToolIncidentStatus = 'open' | 'over' | 'withdrawn' | 'unknown';
 
 /** An incident that a connector read from an incident tool. */
 export interface ToolIncident {
@@ -3015,8 +3017,12 @@ export interface ToolIncident {
     reference: string;
     environment: string;
     status: ToolIncidentStatus;
+    /** Whether a connector reads it now. */
+    is_read: boolean;
+    /** When its connector last read the incidents of its tool. */
+    last_read_at: string | null;
     severity: string | null;
-    /** Text of others; `null` for a Viewer. */
+    /** Text of others; `null` for a Viewer, and when the tool took it back. */
     title: string | null;
     link: string | null;
     started_at: string;

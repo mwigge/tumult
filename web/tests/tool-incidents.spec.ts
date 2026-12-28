@@ -101,6 +101,46 @@ test('a Viewer reads no text of the incident and is told so', async ({ page }) =
     await expect(page.getByTestId('link-form')).toHaveCount(0);
 });
 
+test('an incident whose connector is gone is not called open, and nobody says that it ended', async ({
+    page,
+}) => {
+    const gone = toolIncident({
+        status: 'unknown',
+        is_read: false,
+        ended_at: null,
+        test: {
+            can_make: false,
+            why_not:
+                'No connector reads this incident any more, so Tumult can not tell if this incident ended.',
+            what_to_do: 'Look for it in its tool.',
+        },
+    });
+    await serveIncidents(page, 'operator', {
+        ...withTools('full', gone),
+        detail: { ...toolDetail('full'), tool_incident: gone },
+    });
+    await page.goto('/incidents');
+    const row = page.getByRole('row', { name: /PT4KHLK/ });
+    await expect(row).toContainText('unknown');
+    await expect(row).toContainText('open when last read, ');
+    for (const claim of ['still open', 'over', '42m']) await expect(row).not.toContainText(claim);
+    await row.getByRole('link', { name: 'PT4KHLK' }).click();
+    await expect(page.getByTestId('not-read')).toHaveText(
+        'It was open when Tumult last read it, 2026-12-01 12:05 UTC. The connector pagerduty-team does not read the incidents of staging any more, so Tumult can not tell if it ended.',
+    );
+    await expect(page.getByText('What to do: Look for it in its tool.')).toBeVisible();
+    await expect(page.getByText('Tumult asks for it when it is over')).toHaveCount(0);
+});
+
+test('an incident that its tool took back has no text, and the page says why', async ({ page }) => {
+    const back = { status: 'withdrawn' as const, title: null, post_mortem: null, links: [] };
+    await serveIncidents(page, 'operator', { detail: toolDetail('full', back) });
+    await page.goto(PATH);
+    await expect(page.getByTestId('tool-incident')).toContainText('taken back');
+    await expect(page.getByText('so Tumult keeps no text of it')).toBeVisible();
+    await expect(page.getByTestId('post-mortem')).toHaveCount(0);
+});
+
 test('the text of a tool stays text, and a link of another kind is none', async ({ page }) => {
     const hostile = { title: EVIL, post_mortem: EVIL, severity: EVIL, link: 'javascript:alert(1)' };
     const answers = {

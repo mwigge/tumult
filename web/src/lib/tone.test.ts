@@ -231,6 +231,7 @@ const EXPECTED: Record<ToneKind, [string, Tone][]> = {
         ['open', 'warn'],
         ['over', 'neutral'],
         ['withdrawn', 'neutral'],
+        ['unknown', 'neutral'],
     ],
     loop: [
         ['closed', 'ok'],
