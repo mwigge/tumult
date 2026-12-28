@@ -75,7 +75,7 @@ pub fn cmd_validate<S: BuildHasher>(
         crate::outln!("Estimate: present (Phase 0)");
     }
     if experiment.baseline.is_some() {
-        crate::outln!("Baseline: declared, but a run does not use it (tolerances stay as written)");
+        crate::outln!("Baseline: a run measures it before the fault (tolerances stay as written)");
     }
     if let Some(mapping) = &experiment.regulatory {
         crate::outln!("Regulatory: mapped");

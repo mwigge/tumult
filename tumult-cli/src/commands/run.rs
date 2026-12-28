@@ -299,6 +299,9 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
     let advice = super::slo::advice_at_start(&experiment).await;
 
     crate::outln!("Running experiment: {}", experiment.title);
+    if baseline_mode == tumult_core::runner::BaselineMode::Full {
+        say_that_a_baseline_comes(&experiment);
+    }
 
     // The user of the CLI owns the values: a refusal names the steps as
     // the filled plan does.
@@ -323,6 +326,7 @@ pub async fn cmd_run_with_baseline_mode<S: ::std::hash::BuildHasher>(
         .map_err(|error| existing_journal_error(error, &run_ways_out(experiment_path)))?;
 
     crate::outln!("Status: {:?}", journal.status);
+    say_what_the_baseline_found(&journal);
     if let Some(measured) = &journal.target_version {
         crate::outln!(
             "Target version: {} ({})",
@@ -449,6 +453,35 @@ fn has_steady_state_probes(experiment: &Experiment) -> bool {
         .steady_state_hypothesis
         .as_ref()
         .is_some_and(|hypothesis| !hypothesis.probes.is_empty())
+}
+
+/// Says on stderr that the run waits before its fault, and for how long.
+fn say_that_a_baseline_comes(experiment: &Experiment) {
+    let Some(block) = &experiment.baseline else {
+        return;
+    };
+    if !has_steady_state_probes(experiment) {
+        return;
+    }
+    crate::errln!(
+        "Measuring what is normal for {} s before the fault. --baseline-mode skip leaves it out",
+        block.warmup_s.unwrap_or(0.0) + block.duration_s
+    );
+}
+
+/// Says on stderr why the target did not look normal before the fault.
+fn say_what_the_baseline_found(journal: &Journal) {
+    let Some(measured) = &journal.baseline_result else {
+        return;
+    };
+    for why in &measured.anomalies {
+        crate::errln!("The target did not look normal before the fault: {why}");
+    }
+    if measured.anomaly_detected {
+        crate::errln!(
+            "So this run may say little about the fault. Look at the target, then run it again"
+        );
+    }
 }
 
 /// Says on stderr when the method has ended and the run starts to watch
