@@ -53,6 +53,8 @@ impl Default for Limits {
 /// The key of a client: the header that carries it, and its file.
 pub(crate) struct KeyOf {
     pub(crate) header: HeaderName,
+    /// What stands before the key in the header, by the key.
+    pub(crate) before: fn(&str) -> &'static str,
     pub(crate) file: PathBuf,
 }
 
@@ -100,6 +102,14 @@ impl Client {
     pub(crate) async fn give(&self, path: &str, body: &Value) -> Result<Value, Problem> {
         self.in_time(&Method::POST, path, &|request: RequestBuilder| {
             request.json(body)
+        })
+        .await
+    }
+
+    /// Ask `path` once to do what `query` says.
+    pub(crate) async fn tell(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, Problem> {
+        self.in_time(&Method::POST, path, &|request: RequestBuilder| {
+            request.query(query)
         })
         .await
     }
@@ -157,7 +167,7 @@ impl Client {
         fill: &(impl Fn(RequestBuilder) -> RequestBuilder + Send + Sync),
     ) -> Result<Value, Problem> {
         let key = match &self.key {
-            Some(key) => Some((&key.header, Key::read(&key.file)?)),
+            Some(key) => Some((key, Key::read(&key.file)?)),
             None => None,
         };
         let mut url = self.base.clone();
@@ -170,8 +180,8 @@ impl Client {
         let mut request = client
             .request(method.clone(), url)
             .header(ACCEPT, "application/json");
-        if let Some((header, key)) = &key {
-            request = request.header((*header).clone(), key.header()?);
+        if let Some((of, key)) = &key {
+            request = request.header(of.header.clone(), key.header(of.before)?);
         }
         let mut response = fill(request)
             .send()

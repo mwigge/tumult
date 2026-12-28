@@ -16,6 +16,7 @@
 //! see.
 
 mod client;
+mod dynatrace;
 mod file;
 mod key;
 mod otlp;

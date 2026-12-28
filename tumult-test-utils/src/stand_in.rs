@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::http_stub::{HttpStub, Reply};
 
+mod dynatrace;
+
 /// The replies to each method and path, in turn. The last one stays.
 type Taught = HashMap<(String, String), VecDeque<Reply>>;
 
@@ -163,9 +165,14 @@ fn next_reply(taught: &Mutex<Taught>, request: &str) -> Reply {
     let method = line.next().unwrap_or_default().to_string();
     let path = line.next().unwrap_or_default();
     let path = path.split('?').next().unwrap_or_default().to_string();
+    next_reply_to(taught, &(method, path))
+}
+
+/// The next reply that is taught for `key`: a method and a path.
+fn next_reply_to(taught: &Mutex<Taught>, key: &(String, String)) -> Reply {
     let mut taught = taught.lock().expect("what is taught");
     let nothing = || Reply::json(404, r#"{"status":"error","error":"no such page"}"#);
-    let Some(replies) = taught.get_mut(&(method, path)) else {
+    let Some(replies) = taught.get_mut(key) else {
         return nothing();
     };
     let last = replies.len() <= 1;

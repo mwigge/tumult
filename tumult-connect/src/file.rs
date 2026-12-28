@@ -12,6 +12,7 @@ use serde::Deserialize;
 use tumult_core::tool_policy::{read_policy_bytes, HttpRule, HttpRules, PolicyError, Seat};
 use url::Url;
 
+use crate::dynatrace;
 use crate::source::Feed;
 
 /// The variable in which an operator names the connectors file.
@@ -24,9 +25,6 @@ const FILE_NAME: &str = "connectors.toml";
 /// The longest name of a connector or of an environment.
 const LONGEST_NAME: usize = 64;
 
-/// The minutes between two reads, when the file does not say.
-const EVERY_MINUTES: u32 = 5;
-
 /// The most minutes between two reads.
 const MOST_MINUTES: u32 = 60;
 
@@ -36,6 +34,8 @@ const MOST_MINUTES: u32 = 60;
 pub enum Kind {
     /// `SigNoz`, in its cloud or on your own machines.
     Signoz,
+    /// Dynatrace, in its cloud.
+    Dynatrace,
 }
 
 impl Kind {
@@ -44,6 +44,15 @@ impl Kind {
     pub const fn title(self) -> &'static str {
         match self {
             Self::Signoz => "SigNoz",
+            Self::Dynatrace => "Dynatrace",
+        }
+    }
+
+    /// The minutes between two reads, when the file does not say.
+    const fn every_minutes(self) -> u32 {
+        match self {
+            Self::Signoz => 5,
+            Self::Dynatrace => dynatrace::EVERY_MINUTES,
         }
     }
 }
@@ -51,8 +60,9 @@ impl Kind {
 /// Where and how Tumult tells a tool of its runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WriteBack {
-    /// The address that takes OTLP over HTTP, without `/v1/traces`.
-    pub otlp_url: Url,
+    /// The address that takes them: for `SigNoz` the one for OTLP over HTTP,
+    /// without `/v1/traces`, and for Dynatrace the one for its events.
+    pub url: Url,
     /// The file that holds the key to send with, for a tool that asks for
     /// one.
     pub key_file: Option<PathBuf>,
@@ -225,6 +235,7 @@ struct WrittenConnector {
     write_back: bool,
     otlp_url: Option<String>,
     otlp_key_file: Option<PathBuf>,
+    events_key_file: Option<PathBuf>,
     kronika_url: Option<String>,
 }
 
@@ -272,7 +283,11 @@ fn told(error: &toml::de::Error, text: &str) -> String {
 }
 
 fn judged(written: WrittenConnector) -> Result<Connector, String> {
+    of_its_kind(&written)?;
     let url = judged_address("url", &written.url, written.private_address)?;
+    if written.kind == Kind::Dynatrace && !written.private_address {
+        dynatrace::judge_url(&url)?;
+    }
     let browser_url = match &written.browser_url {
         Some(text) => judged_url("browser_url", text)?,
         None => url.clone(),
@@ -286,13 +301,15 @@ fn judged(written: WrittenConnector) -> Result<Connector, String> {
     if written.read.is_empty() {
         return Err("read is empty. Name at least one thing to read, such as alerts".into());
     }
-    let every = written.every_minutes.unwrap_or(EVERY_MINUTES);
+    let every = written
+        .every_minutes
+        .unwrap_or(written.kind.every_minutes());
     if !(1..=MOST_MINUTES).contains(&every) {
         return Err(format!(
             "every_minutes is not valid. Write a number from 1 to {MOST_MINUTES}"
         ));
     }
-    let write_back = write_back_of(&written)?;
+    let write_back = write_back_of(&written, &url)?;
     Ok(Connector {
         name: written.name,
         kind: written.kind,
@@ -307,18 +324,44 @@ fn judged(written: WrittenConnector) -> Result<Connector, String> {
     })
 }
 
+/// Refuse a field that the kind of the entry has no use for: a person who
+/// writes it expects it to do something.
+fn of_its_kind(written: &WrittenConnector) -> Result<(), String> {
+    let others = match written.kind {
+        Kind::Signoz => vec![("events_key_file", written.events_key_file.is_some())],
+        Kind::Dynatrace => vec![
+            ("browser_url", written.browser_url.is_some()),
+            ("otlp_url", written.otlp_url.is_some()),
+            ("otlp_key_file", written.otlp_key_file.is_some()),
+        ],
+    };
+    let Some((field, _)) = others.into_iter().find(|(_, there)| *there) else {
+        return Ok(());
+    };
+    Err(format!(
+        "{field} is not for {}. Take it out. The table of the fields in the docs says what each \
+         kind of tool needs",
+        written.kind.title()
+    ))
+}
+
 /// Where to tell the tool of runs, when the entry turns that on. The other
 /// fields for it are judged also when it is off, so that a wrong one is
-/// found before it is needed.
-fn write_back_of(written: &WrittenConnector) -> Result<Option<WriteBack>, String> {
+/// found before it is needed. `url` is the address of the tool.
+fn write_back_of(written: &WrittenConnector, url: &Url) -> Result<Option<WriteBack>, String> {
     let address = |field, text: &Option<String>| {
         text.as_deref()
             .map(|text| judged_address(field, text, written.private_address))
             .transpose()
     };
     let otlp_url = address("otlp_url", &written.otlp_url)?;
-    if let Some(file) = &written.otlp_key_file {
-        is_a_full_path("otlp_key_file", file)?;
+    for (field, file) in [
+        ("otlp_key_file", &written.otlp_key_file),
+        ("events_key_file", &written.events_key_file),
+    ] {
+        if let Some(file) = file {
+            is_a_full_path(field, file)?;
+        }
     }
     let kronika_url = written
         .kronika_url
@@ -328,12 +371,23 @@ fn write_back_of(written: &WrittenConnector) -> Result<Option<WriteBack>, String
     if !written.write_back {
         return Ok(None);
     }
+    if written.kind == Kind::Dynatrace {
+        let key_file = written.events_key_file.clone().ok_or(
+            "write_back is on, and events_key_file is not there. Write the full path of a file \
+             that holds a token that may send events, and nothing else",
+        )?;
+        return Ok(Some(WriteBack {
+            url: dynatrace::events_url(url),
+            key_file: Some(key_file),
+            kronika_url,
+        }));
+    }
     let otlp_url = otlp_url.ok_or(
         "write_back is on, and otlp_url is not there. Write the address where the tool takes \
          OTLP over HTTP, such as http://signoz-ingester:4318",
     )?;
     Ok(Some(WriteBack {
-        otlp_url,
+        url: otlp_url,
         key_file: written.otlp_key_file.clone(),
         kronika_url,
     }))

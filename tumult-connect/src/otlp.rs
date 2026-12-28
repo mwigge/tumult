@@ -92,7 +92,7 @@ fn spans_of(run: &RunMark, kronika: Option<&Url>) -> Value {
 }
 
 /// `bytes` in lower-case hex.
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes.iter().fold(String::new(), |mut text, byte| {
         // Writing to a String can not fail.
@@ -111,7 +111,7 @@ fn nanos(at: DateTime<Utc>) -> String {
 }
 
 /// The page of the run `run_id` in the Krönika at `base`.
-fn page_of(base: &Url, run_id: &str) -> String {
+pub(crate) fn page_of(base: &Url, run_id: &str) -> String {
     let mut page = base.clone();
     if let Ok(mut path) = page.path_segments_mut() {
         path.pop_if_empty().extend(["experiments", run_id]);

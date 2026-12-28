@@ -65,7 +65,7 @@ fn a_file_gives_each_connector_as_it_is_written_and_write_back_is_off_when_not_s
     let names: Vec<&str> = demo.read.iter().map(|feed| feed.name()).collect();
     assert_eq!(names, ["alerts", "services", "calls", "metrics"]);
     let back = demo.write_back.as_ref().unwrap();
-    assert_eq!(back.otlp_url.as_str(), "http://signoz-ingester:4318/");
+    assert_eq!(back.url.as_str(), "http://signoz-ingester:4318/");
     assert_eq!(back.key_file, None);
     let kronika = back.kronika_url.as_ref().unwrap();
     assert_eq!(kronika.as_str(), "http://localhost:14318/");
@@ -224,7 +224,7 @@ fn a_key_in_the_wrong_place_is_not_repeated() {
     let relative = refused(&with("/etc/tumult/keys/signoz", KEY));
     assert!(relative.contains("full path"), "{relative}");
     let kind = refused(&with("\"signoz\"", "\"zabbix\""));
-    assert_eq!(kind, "line 4: a value is not `signoz`");
+    assert_eq!(kind, "line 4: a value is not `signoz` or `dynatrace`");
 }
 
 #[test]

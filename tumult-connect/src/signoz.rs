@@ -102,15 +102,17 @@ impl Signoz {
         };
         let read_key = KeyOf {
             header: KEY_HEADER,
+            before: |_| "",
             file: connector.key_file.clone(),
         };
         let back = connector.write_back.as_ref().map(|back| {
             let key = back.key_file.clone().map(|file| KeyOf {
                 header: SEND_KEY_HEADER,
+                before: |_| "",
                 file,
             });
             Back {
-                client: client(&back.otlp_url, key),
+                client: client(&back.url, key),
                 kronika: back.kronika_url.clone(),
             }
         });
@@ -471,7 +473,7 @@ fn hours_of(series: &Series, answer: Value) -> Result<Vec<HourOfSeries>, Problem
 }
 
 /// The hour `hour` with `values`, of which there is one at least.
-fn hour_of(
+pub(crate) fn hour_of(
     service: &str,
     series: &'static str,
     hour: DateTime<Utc>,

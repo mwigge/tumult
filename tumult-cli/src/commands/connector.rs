@@ -96,7 +96,7 @@ fn read(flag: Option<PathBuf>) -> Result<Connectors> {
 fn describe(connector: &Connector) {
     let reads: Vec<&str> = connector.read.iter().map(|feed| feed.name()).collect();
     let write_back = match &connector.write_back {
-        Some(back) => format!("runs go to {}", back.otlp_url),
+        Some(back) => format!("runs go to {}", back.url),
         None => "off".to_string(),
     };
     crate::outln!("{} ({})", connector.name, connector.kind.title());

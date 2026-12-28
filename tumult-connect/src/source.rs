@@ -8,6 +8,7 @@ use serde::Deserialize;
 use tumult_http::{Resolve, SystemResolver};
 
 use crate::client::Limits;
+use crate::dynatrace::Dynatrace;
 use crate::file::{Connector, Kind};
 use crate::outside::OutsideText;
 use crate::problem::Problem;
@@ -242,5 +243,6 @@ pub fn open_with(
     let resolver: Arc<dyn Resolve> = Arc::new(resolver);
     match connector.kind {
         Kind::Signoz => Box::new(Signoz::new(connector, limits, &resolver)),
+        Kind::Dynatrace => Box::new(Dynatrace::new(connector, limits, &resolver)),
     }
 }
