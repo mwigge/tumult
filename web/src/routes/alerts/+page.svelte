@@ -186,8 +186,9 @@
                 )}</pre>
             <p class="dim">
                 For Grafana, and for what Tumult does with an alert, see
-                <a href={ALERTS_GUIDE_URL}>Receive alerts</a>. Tumult can also read the alerts of
-                SigNoz itself, see <a href={CONNECT_GUIDE_URL}>Connect Tumult to your tools</a>.
+                <a href={ALERTS_GUIDE_URL}>Receive alerts</a>. Tumult can also read the alerts in
+                SigNoz and Grafana by itself, see
+                <a href={CONNECT_GUIDE_URL}>Connect Tumult to your tools</a>.
             </p>
         </Panel>
     {:else}
