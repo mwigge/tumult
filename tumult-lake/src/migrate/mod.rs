@@ -124,6 +124,11 @@ pub(crate) const STEPS: &[Step] = &[
         name: "topology by source",
         action: Action::Sql(include_str!("../../migrations/V39__topology_by_source.sql")),
     },
+    Step {
+        number: 40,
+        name: "outside facts",
+        action: Action::Sql(include_str!("../../migrations/V40__outside_facts.sql")),
+    },
 ];
 
 /// One schema step.

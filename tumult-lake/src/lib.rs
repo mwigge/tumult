@@ -97,6 +97,8 @@ mod manual;
 #[cfg(feature = "duckdb")]
 mod migrate;
 #[cfg(feature = "duckdb")]
+mod outside;
+#[cfg(feature = "duckdb")]
 mod perf;
 #[cfg(feature = "duckdb")]
 pub mod query;
@@ -202,6 +204,11 @@ pub use manual::{
 };
 #[cfg(feature = "duckdb")]
 pub use migrate::MigrationError;
+#[cfg(feature = "duckdb")]
+pub use outside::{
+    ConnectorFeed, OutsideCall, OutsideFacts, OutsideHour, OutsideRead, OutsideService, RunToSend,
+    ServerKind, OUTSIDE_CALLS, OUTSIDE_HOURS_A_DAY, OUTSIDE_SERVICES,
+};
 #[cfg(feature = "duckdb")]
 pub use perf::PerfVerdictRow;
 pub use query_row::QueryRow;

@@ -2164,6 +2164,82 @@ WHERE
     AND starts_with(src, 'svc:') AND starts_with(dst, 'svc:')
 GROUP BY src, dst;
 
+-- tumult-lake/migrations/V40__outside_facts.sql
+-- Step 40: what the connectors read from the tools a team already uses, such
+-- as SigNoz. source is the name of the connector in the file of the
+-- operator, and environment the one that file gives it. A row is what one
+-- source saw: nothing here is declared, and what two sources saw is never
+-- added up. first_seen_ns and last_seen_ns are the times the source saw it,
+-- by the end of the window that Tumult asked for. confirmed_ns is when Tumult
+-- last asked and it was there. The rates are those of the last window, NULL
+-- when the source gives none. server_kind is 'service' or 'peer', NULL when
+-- the source does not say. A row of outside_series_hourly is one complete
+-- UTC hour of one series. connector_feeds is how far each connector has read
+-- each feed, so a restart goes on where it was, and connector_runs the runs
+-- it told its tool of. alert_events.connector is the connector that found
+-- the alert in its tool, and confirmed_ns when it last did, both NULL when
+-- only a message told of the alert. The names are texts of others, kept
+-- short and without control characters. No key and no index, like the other
+-- tables that receive writes. The statements are IF NOT EXISTS, like the
+-- DDL of step 26.
+CREATE TABLE IF NOT EXISTS outside_services (
+    source VARCHAR NOT NULL,
+    environment VARCHAR NOT NULL,
+    service VARCHAR NOT NULL,
+    remote_id VARCHAR,
+    calls_per_s DOUBLE,
+    error_share DOUBLE,
+    p99_ns DOUBLE,
+    first_seen_ns BIGINT NOT NULL,
+    last_seen_ns BIGINT NOT NULL,
+    confirmed_ns BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS outside_calls (
+    source VARCHAR NOT NULL,
+    environment VARCHAR NOT NULL,
+    client VARCHAR NOT NULL,
+    server VARCHAR NOT NULL,
+    server_kind VARCHAR,
+    calls_per_s DOUBLE,
+    error_share DOUBLE,
+    p99_ns DOUBLE,
+    first_seen_ns BIGINT NOT NULL,
+    last_seen_ns BIGINT NOT NULL,
+    confirmed_ns BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS outside_series_hourly (
+    source VARCHAR NOT NULL,
+    environment VARCHAR NOT NULL,
+    service VARCHAR NOT NULL,
+    series VARCHAR NOT NULL,
+    hour_ns BIGINT NOT NULL,
+    low DOUBLE NOT NULL,
+    mean DOUBLE NOT NULL,
+    high DOUBLE NOT NULL,
+    points BIGINT NOT NULL,
+    confirmed_ns BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS connector_feeds (
+    connector VARCHAR NOT NULL,
+    environment VARCHAR NOT NULL,
+    feed VARCHAR NOT NULL,
+    read_to_ns BIGINT,
+    last_try_ns BIGINT NOT NULL,
+    last_good_ns BIGINT,
+    next_try_ns BIGINT NOT NULL,
+    failures BIGINT NOT NULL,
+    problem VARCHAR,
+    note VARCHAR,
+    facts BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS connector_runs (
+    connector VARCHAR NOT NULL,
+    run_id VARCHAR NOT NULL,
+    sent_at_ns BIGINT NOT NULL
+);
+ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS connector VARCHAR;
+ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS confirmed_ns BIGINT;
+
 -- tumult-lake/src/sql/alerts.rs:NOTE_ALERT
 UPDATE alert_events SET
     resolved_at_ns = $1,
@@ -2171,7 +2247,12 @@ UPDATE alert_events SET
     notices = notices + 1,
     summary = $3,
     sent_json = $4
-WHERE started_at_ns = $5 AND id = $6;
+WHERE
+    started_at_ns BETWEEN $5 AND $5 + 999999
+    AND (
+        id = $6
+        OR (connector IS NOT NULL AND environment = $7 AND fingerprint = $8)
+    );
 
 -- tumult-lake/src/sql/alerts.rs:INSERT_ALERT
 INSERT INTO alert_events (
@@ -2184,8 +2265,11 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?);
 -- tumult-lake/src/sql/alerts.rs:LAST_NOTICE
 SELECT max(last_seen_ns) AS last_ns FROM alert_events
 WHERE
-    $1 IS NULL
-    OR list_contains(from_json(CAST($1 AS VARCHAR), '["VARCHAR"]'), environment);
+    notices > 0
+    AND (
+        $1 IS NULL
+        OR list_contains(from_json(CAST($1 AS VARCHAR), '["VARCHAR"]'), environment)
+    );
 
 -- tumult-lake/src/sql/alerts.rs:ALERTS
 WITH kept AS (
@@ -2885,6 +2969,321 @@ INSERT INTO evidence_attachments (
 
 -- tumult-lake/src/sql/manual.rs:INSERT_IMPORT_BATCH
 INSERT INTO import_batches (id, source, imported_at_ns, rows, label) VALUES (?,?,?,?,?);
+
+-- tumult-lake/src/sql/outside.rs:UPDATE_SERVICES
+UPDATE outside_services AS o SET
+    remote_id = f.remote_id,
+    calls_per_s = f.calls_per_s,
+    error_share = f.error_share,
+    p99_ns = f.p99_ns,
+    last_seen_ns = CAST($4 AS BIGINT),
+    confirmed_ns = greatest(o.confirmed_ns, CAST($5 AS BIGINT))
+FROM (
+    SELECT unnest(from_json(CAST($3 AS VARCHAR), '[{
+        "service": "VARCHAR", "remote_id": "VARCHAR", "calls_per_s": "DOUBLE",
+        "error_share": "DOUBLE", "p99_ns": "DOUBLE"
+    }]'), recursive := true)
+) AS f
+WHERE
+    o.source = CAST($1 AS VARCHAR)
+    AND o.environment = CAST($2 AS VARCHAR)
+    AND o.service = f.service
+    AND o.last_seen_ns <= CAST($4 AS BIGINT);
+
+-- tumult-lake/src/sql/outside.rs:INSERT_SERVICES
+INSERT INTO outside_services (
+    source, environment, service, remote_id, calls_per_s, error_share, p99_ns,
+    first_seen_ns, last_seen_ns, confirmed_ns
+)
+SELECT
+    CAST($1 AS VARCHAR),
+    CAST($2 AS VARCHAR),
+    f.service,
+    f.remote_id,
+    f.calls_per_s,
+    f.error_share,
+    f.p99_ns,
+    CAST($4 AS BIGINT),
+    CAST($4 AS BIGINT),
+    CAST($5 AS BIGINT)
+FROM (
+    SELECT unnest(from_json(CAST($3 AS VARCHAR), '[{
+        "service": "VARCHAR", "remote_id": "VARCHAR", "calls_per_s": "DOUBLE",
+        "error_share": "DOUBLE", "p99_ns": "DOUBLE"
+    }]'), recursive := true)
+) AS f
+WHERE NOT EXISTS (
+    SELECT 1 FROM outside_services AS o
+    WHERE
+        o.source = CAST($1 AS VARCHAR)
+        AND o.environment = CAST($2 AS VARCHAR)
+        AND o.service = f.service
+);
+
+-- tumult-lake/src/sql/outside.rs:PRUNE_SERVICES
+DELETE FROM outside_services
+WHERE rowid IN (
+    SELECT o.rowid FROM outside_services AS o
+    WHERE o.source = CAST($1 AS VARCHAR) AND o.environment = CAST($2 AS VARCHAR)
+    QUALIFY
+        o.last_seen_ns < CAST($3 AS BIGINT)
+        OR row_number() OVER (
+            ORDER BY o.last_seen_ns DESC, o.calls_per_s DESC NULLS LAST, o.service ASC
+        ) > CAST($4 AS BIGINT)
+);
+
+-- tumult-lake/src/sql/outside.rs:UPDATE_CALLS
+UPDATE outside_calls AS o SET
+    server_kind = f.server_kind,
+    calls_per_s = f.calls_per_s,
+    error_share = f.error_share,
+    p99_ns = f.p99_ns,
+    last_seen_ns = CAST($4 AS BIGINT),
+    confirmed_ns = greatest(o.confirmed_ns, CAST($5 AS BIGINT))
+FROM (
+    SELECT unnest(from_json(CAST($3 AS VARCHAR), '[{
+        "client": "VARCHAR", "server": "VARCHAR", "server_kind": "VARCHAR",
+        "calls_per_s": "DOUBLE", "error_share": "DOUBLE", "p99_ns": "DOUBLE"
+    }]'), recursive := true)
+) AS f
+WHERE
+    o.source = CAST($1 AS VARCHAR)
+    AND o.environment = CAST($2 AS VARCHAR)
+    AND o.client = f.client
+    AND o.server = f.server
+    AND o.last_seen_ns <= CAST($4 AS BIGINT);
+
+-- tumult-lake/src/sql/outside.rs:INSERT_CALLS
+INSERT INTO outside_calls (
+    source, environment, client, server, server_kind, calls_per_s, error_share,
+    p99_ns, first_seen_ns, last_seen_ns, confirmed_ns
+)
+SELECT
+    CAST($1 AS VARCHAR),
+    CAST($2 AS VARCHAR),
+    f.client,
+    f.server,
+    f.server_kind,
+    f.calls_per_s,
+    f.error_share,
+    f.p99_ns,
+    CAST($4 AS BIGINT),
+    CAST($4 AS BIGINT),
+    CAST($5 AS BIGINT)
+FROM (
+    SELECT unnest(from_json(CAST($3 AS VARCHAR), '[{
+        "client": "VARCHAR", "server": "VARCHAR", "server_kind": "VARCHAR",
+        "calls_per_s": "DOUBLE", "error_share": "DOUBLE", "p99_ns": "DOUBLE"
+    }]'), recursive := true)
+) AS f
+WHERE NOT EXISTS (
+    SELECT 1 FROM outside_calls AS o
+    WHERE
+        o.source = CAST($1 AS VARCHAR)
+        AND o.environment = CAST($2 AS VARCHAR)
+        AND o.client = f.client
+        AND o.server = f.server
+);
+
+-- tumult-lake/src/sql/outside.rs:PRUNE_CALLS
+DELETE FROM outside_calls
+WHERE rowid IN (
+    SELECT o.rowid FROM outside_calls AS o
+    WHERE o.source = CAST($1 AS VARCHAR) AND o.environment = CAST($2 AS VARCHAR)
+    QUALIFY
+        o.last_seen_ns < CAST($3 AS BIGINT)
+        OR row_number() OVER (
+            ORDER BY
+                o.last_seen_ns DESC,
+                o.calls_per_s DESC NULLS LAST,
+                o.client ASC,
+                o.server ASC
+        ) > CAST($4 AS BIGINT)
+);
+
+-- tumult-lake/src/sql/outside.rs:INSERT_HOURS
+INSERT INTO outside_series_hourly (
+    source, environment, service, series, hour_ns, low, mean, high, points,
+    confirmed_ns
+)
+WITH held AS (
+    SELECT
+        hour_ns // 86400000000000 AS day_number,
+        count(*) AS rows_held
+    FROM outside_series_hourly
+    WHERE source = CAST($1 AS VARCHAR)
+    GROUP BY hour_ns // 86400000000000
+),
+
+new_hours AS (
+    SELECT f.* FROM (
+        SELECT unnest(from_json(CAST($3 AS VARCHAR), '[{
+            "service": "VARCHAR", "series": "VARCHAR", "hour_ns": "BIGINT",
+            "low": "DOUBLE", "mean": "DOUBLE", "high": "DOUBLE", "points": "BIGINT"
+        }]'), recursive := true)
+    ) AS f
+    WHERE NOT EXISTS (
+        SELECT 1 FROM outside_series_hourly AS o
+        WHERE
+            o.source = CAST($1 AS VARCHAR)
+            AND o.environment = CAST($2 AS VARCHAR)
+            AND o.service = f.service
+            AND o.series = f.series
+            AND o.hour_ns = f.hour_ns
+    )
+)
+
+SELECT
+    CAST($1 AS VARCHAR),
+    CAST($2 AS VARCHAR),
+    n.service,
+    n.series,
+    n.hour_ns,
+    n.low,
+    n.mean,
+    n.high,
+    n.points,
+    CAST($4 AS BIGINT)
+FROM new_hours AS n
+LEFT JOIN held AS h ON n.hour_ns // 86400000000000 = h.day_number
+QUALIFY
+    row_number() OVER (
+        PARTITION BY n.hour_ns // 86400000000000
+        ORDER BY n.hour_ns ASC, n.service ASC, n.series ASC
+    ) + coalesce(h.rows_held, 0) <= CAST($5 AS BIGINT);
+
+-- tumult-lake/src/sql/outside.rs:PRUNE_HOURS
+DELETE FROM outside_series_hourly WHERE source = $1 AND hour_ns < $2;
+
+-- tumult-lake/src/sql/outside.rs:CONFIRM_ALERT
+UPDATE alert_events SET
+    source = $3,
+    connector = $1,
+    confirmed_ns = $2,
+    resolved_at_ns = NULL,
+    last_seen_ns = CASE WHEN notices = 0 THEN $2 ELSE last_seen_ns END,
+    summary = $5,
+    sent_json = $6
+WHERE
+    started_at_ns BETWEEN $4 AND $4 + 999999
+    AND environment = $7
+    AND fingerprint = $8
+    AND last_seen_ns <= $2
+    AND coalesce(confirmed_ns, 0) <= $2;
+
+-- tumult-lake/src/sql/outside.rs:KNOWN_ALERT
+SELECT count(*) FROM alert_events
+WHERE
+    started_at_ns BETWEEN $3 AND $3 + 999999
+    AND environment = $1
+    AND fingerprint = $2;
+
+-- tumult-lake/src/sql/outside.rs:INSERT_FOUND_ALERT
+INSERT INTO alert_events (
+    id, source, environment, fingerprint, name, service, severity, summary,
+    started_at_ns, resolved_at_ns, first_seen_ns, last_seen_ns, notices,
+    sent_json, connector, confirmed_ns
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 0, ?, ?, ?);
+
+-- tumult-lake/src/sql/outside.rs:END_ALERTS
+UPDATE alert_events SET
+    resolved_at_ns = $3,
+    last_seen_ns = CASE WHEN notices = 0 THEN $3 ELSE last_seen_ns END
+WHERE
+    connector = $1
+    AND environment = $2
+    AND resolved_at_ns IS NULL
+    AND confirmed_ns < $3
+    AND last_seen_ns < $3;
+
+-- tumult-lake/src/sql/outside.rs:FEEDS
+SELECT
+    connector,
+    environment,
+    feed,
+    read_to_ns,
+    last_try_ns,
+    last_good_ns,
+    next_try_ns,
+    failures,
+    problem,
+    note,
+    facts
+FROM connector_feeds
+ORDER BY connector ASC, environment ASC, feed ASC;
+
+-- tumult-lake/src/sql/outside.rs:DELETE_FEED
+DELETE FROM connector_feeds WHERE connector = $1 AND environment = $2 AND feed = $3;
+
+-- tumult-lake/src/sql/outside.rs:INSERT_FEED
+INSERT INTO connector_feeds (
+    connector, environment, feed, read_to_ns, last_try_ns, last_good_ns,
+    next_try_ns, failures, problem, note, facts
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- tumult-lake/src/sql/outside.rs:INSERT_SENT_RUN
+INSERT INTO connector_runs (connector, run_id, sent_at_ns)
+SELECT
+    CAST($1 AS VARCHAR),
+    CAST($2 AS VARCHAR),
+    CAST($3 AS BIGINT)
+WHERE NOT EXISTS (
+    SELECT 1 FROM connector_runs
+    WHERE connector = CAST($1 AS VARCHAR) AND run_id = CAST($2 AS VARCHAR)
+);
+
+-- tumult-lake/src/sql/outside.rs:KNOWN_SERVICES
+SELECT known.service FROM (
+    SELECT
+        target_system AS service,
+        0 AS place
+    FROM run_roots
+    WHERE target_environment = CAST($1 AS VARCHAR)
+    UNION ALL
+    SELECT
+        service,
+        0 AS place
+    FROM topology_services
+    UNION ALL
+    SELECT
+        service_name AS service,
+        1 AS place
+    FROM spans
+    WHERE ts_ns >= CAST($2 AS BIGINT) AND target_environment = CAST($1 AS VARCHAR)
+) AS known
+WHERE
+    coalesce(known.service, '') <> ''
+    AND known.service NOT IN ('tumult', 'tumultd', 'tumult-mcp')
+GROUP BY known.service
+ORDER BY min(known.place) ASC, known.service ASC
+LIMIT $3;
+
+-- tumult-lake/src/sql/outside.rs:runs_to_send()
+SELECT
+    r.experiment_id AS run_id,
+    any_value(r.experiment_name) AS title,
+    any_value(r.target_system) AS target,
+    any_value(coalesce(r.fault_type, r.plugin_name)) AS fault,
+    any_value(lower(coalesce(r.outcome_status, l.log_attrs['status']))) AS outcome,
+    min(r.ts_ns) AS started_ns,
+    max(r.ts_ns + r.duration_ns) AS ended_ns
+FROM run_roots AS r LEFT JOIN run_completions AS l ON r.experiment_id = l.experiment_id
+WHERE
+    r.target_environment = CAST($1 AS VARCHAR)
+    AND r.experiment_id IS NOT NULL
+    AND r.ts_ns >= CAST($2 AS BIGINT) - 604800000000000
+    AND r.ts_ns + r.duration_ns >= CAST($2 AS BIGINT)
+    AND lower(coalesce(r.outcome_status, l.log_attrs['status'])) IS NOT NULL
+    AND coalesce(r.resource_attrs['tumult.synthetic'], '') <> 'true'
+    AND NOT EXISTS (
+        SELECT 1 FROM connector_runs AS sent
+        WHERE sent.connector = CAST($3 AS VARCHAR) AND sent.run_id = r.experiment_id
+    )
+GROUP BY r.experiment_id
+ORDER BY ended_ns ASC, run_id ASC
+LIMIT $4;
 
 -- tumult-lake/src/sql/perf.rs:INSERT_VERDICT
 INSERT INTO perf_verdicts (
@@ -5359,6 +5758,21 @@ SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR
 
 -- tumult-lake/src/lake.rs:fingerprint_sql(alert_events)
 SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'alert_events') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM alert_events t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(outside_services)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'outside_services') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM outside_services t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(outside_calls)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'outside_calls') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM outside_calls t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(outside_series_hourly)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'outside_series_hourly') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM outside_series_hourly t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(connector_feeds)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'connector_feeds') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM connector_feeds t);
+
+-- tumult-lake/src/lake.rs:fingerprint_sql(connector_runs)
+SELECT sha256( (SELECT COALESCE(string_agg(sha256(CAST(row_to_json(c) AS VARCHAR)), ',' ORDER BY ordinal_position), '') FROM (SELECT column_name, data_type, is_nullable, column_default, ordinal_position FROM information_schema.columns WHERE table_schema = 'main' AND table_name = 'connector_runs') c) || ':' || COALESCE(string_agg(h, ',' ORDER BY h), '')) AS fp FROM (SELECT sha256(CAST(row_to_json(t) AS VARCHAR)) AS h FROM connector_runs t);
 
 -- tumult-lake/src/lake.rs:count_sql("runs")
 SELECT count(*) AS n FROM runs;

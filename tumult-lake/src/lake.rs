@@ -111,6 +111,13 @@ const TABLES: &[&str] = &[
     "service_changes",
     // The alerts that Alertmanager and Grafana sent.
     "alert_events",
+    // What the connectors read from other tools, how far they are, and the
+    // runs they told those tools of.
+    "outside_services",
+    "outside_calls",
+    "outside_series_hourly",
+    "connector_feeds",
+    "connector_runs",
 ];
 const EXCLUDED: &[&str] = &[
     "users",

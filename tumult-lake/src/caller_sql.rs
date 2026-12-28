@@ -94,10 +94,16 @@ pub const EVIDENCE_TABLES: &[&str] = &[
 /// sign in and how (`users`, `sessions`, `tokens`), which environments a
 /// user sees, where events go and with which key (`webhooks`, its cursors
 /// and its dead letters), the credential fingerprints and the cleanup
-/// bindings of runs, the alerts of other tools, whose text comes from
-/// outside, and the state the lake keeps for itself.
+/// bindings of runs, the alerts of other tools and what the connectors read
+/// there, whose text comes from outside, and the state the lake keeps for
+/// itself.
 pub const PRIVATE_TABLES: &[&str] = &[
     "alert_events",
+    "connector_feeds",
+    "connector_runs",
+    "outside_calls",
+    "outside_series_hourly",
+    "outside_services",
     "run_execution_pins",
     "run_recovery_plans",
     "schema_ledger",

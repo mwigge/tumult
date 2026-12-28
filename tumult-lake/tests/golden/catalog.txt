@@ -53,6 +53,8 @@ column alert_events 11 first_seen_ns BIGINT NOT NULL
 column alert_events 12 last_seen_ns BIGINT NOT NULL
 column alert_events 13 notices BIGINT NOT NULL
 column alert_events 14 sent_json VARCHAR NOT NULL
+column alert_events 15 connector VARCHAR NULL
+column alert_events 16 confirmed_ns BIGINT NULL
 table approval_decisions
 column approval_decisions 1 run_id VARCHAR NOT NULL
 column approval_decisions 2 approver VARCHAR NOT NULL
@@ -105,6 +107,22 @@ column autopilot_events 1 decision_id VARCHAR NOT NULL
 column autopilot_events 2 at_ns BIGINT NOT NULL
 column autopilot_events 3 kind VARCHAR NOT NULL
 column autopilot_events 4 detail JSON NOT NULL
+table connector_feeds
+column connector_feeds 1 connector VARCHAR NOT NULL
+column connector_feeds 2 environment VARCHAR NOT NULL
+column connector_feeds 3 feed VARCHAR NOT NULL
+column connector_feeds 4 read_to_ns BIGINT NULL
+column connector_feeds 5 last_try_ns BIGINT NOT NULL
+column connector_feeds 6 last_good_ns BIGINT NULL
+column connector_feeds 7 next_try_ns BIGINT NOT NULL
+column connector_feeds 8 failures BIGINT NOT NULL
+column connector_feeds 9 problem VARCHAR NULL
+column connector_feeds 10 note VARCHAR NULL
+column connector_feeds 11 facts BIGINT NOT NULL
+table connector_runs
+column connector_runs 1 connector VARCHAR NOT NULL
+column connector_runs 2 run_id VARCHAR NOT NULL
+column connector_runs 3 sent_at_ns BIGINT NOT NULL
 table entity_versions
 column entity_versions 1 entity_key VARCHAR NOT NULL
 column entity_versions 2 environment VARCHAR NOT NULL DEFAULT ''
@@ -508,6 +526,40 @@ column nfr_verdicts 10 criticality VARCHAR NOT NULL
 column nfr_verdicts 11 recovered BOOLEAN NULL
 column nfr_verdicts 12 reason VARCHAR NULL
 column nfr_verdicts 13 slo_id VARCHAR NULL
+table outside_calls
+column outside_calls 1 source VARCHAR NOT NULL
+column outside_calls 2 environment VARCHAR NOT NULL
+column outside_calls 3 client VARCHAR NOT NULL
+column outside_calls 4 server VARCHAR NOT NULL
+column outside_calls 5 server_kind VARCHAR NULL
+column outside_calls 6 calls_per_s DOUBLE NULL
+column outside_calls 7 error_share DOUBLE NULL
+column outside_calls 8 p99_ns DOUBLE NULL
+column outside_calls 9 first_seen_ns BIGINT NOT NULL
+column outside_calls 10 last_seen_ns BIGINT NOT NULL
+column outside_calls 11 confirmed_ns BIGINT NOT NULL
+table outside_series_hourly
+column outside_series_hourly 1 source VARCHAR NOT NULL
+column outside_series_hourly 2 environment VARCHAR NOT NULL
+column outside_series_hourly 3 service VARCHAR NOT NULL
+column outside_series_hourly 4 series VARCHAR NOT NULL
+column outside_series_hourly 5 hour_ns BIGINT NOT NULL
+column outside_series_hourly 6 low DOUBLE NOT NULL
+column outside_series_hourly 7 mean DOUBLE NOT NULL
+column outside_series_hourly 8 high DOUBLE NOT NULL
+column outside_series_hourly 9 points BIGINT NOT NULL
+column outside_series_hourly 10 confirmed_ns BIGINT NOT NULL
+table outside_services
+column outside_services 1 source VARCHAR NOT NULL
+column outside_services 2 environment VARCHAR NOT NULL
+column outside_services 3 service VARCHAR NOT NULL
+column outside_services 4 remote_id VARCHAR NULL
+column outside_services 5 calls_per_s DOUBLE NULL
+column outside_services 6 error_share DOUBLE NULL
+column outside_services 7 p99_ns DOUBLE NULL
+column outside_services 8 first_seen_ns BIGINT NOT NULL
+column outside_services 9 last_seen_ns BIGINT NOT NULL
+column outside_services 10 confirmed_ns BIGINT NOT NULL
 table perf_verdicts
 column perf_verdicts 1 target VARCHAR NOT NULL
 column perf_verdicts 2 probe VARCHAR NOT NULL
@@ -949,4 +1001,4 @@ view column run_roots 25 span_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 26 resource_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 27 events JSON
 view column run_roots 28 journal_only BOOLEAN
-schema_meta version 39
+schema_meta version 40

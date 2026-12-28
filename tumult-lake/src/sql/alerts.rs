@@ -1,8 +1,10 @@
 //! The statements of the alerts other tools sent (`alerts.rs`).
 
-/// Note one more notice of the alert that started at `$5` and has the id
-/// `$6`: its end (NULL while it fires), when the notice came, and what the
-/// source says of it now.
+/// Note one more notice of the alert that started in the millisecond from
+/// `$5` and has the id `$6`: its end (NULL while it fires), when the notice
+/// came, and what the source says of it now. A row that a connector made of
+/// the same alert, with the environment `$7` and the fingerprint `$8`, is
+/// that alert.
 pub(crate) const NOTE_ALERT: &str = "
 UPDATE alert_events SET
     resolved_at_ns = $1,
@@ -10,7 +12,12 @@ UPDATE alert_events SET
     notices = notices + 1,
     summary = $3,
     sent_json = $4
-WHERE started_at_ns = $5 AND id = $6
+WHERE
+    started_at_ns BETWEEN $5 AND $5 + 999999
+    AND (
+        id = $6
+        OR (connector IS NOT NULL AND environment = $7 AND fingerprint = $8)
+    )
 ";
 
 pub(crate) const INSERT_ALERT: &str = "
@@ -23,12 +30,15 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
 ";
 
 /// When the last notice came in the environments `$1`, a JSON list, or NULL
-/// for every one.
+/// for every one. What a connector found is no notice.
 pub(crate) const LAST_NOTICE: &str = "
 SELECT max(last_seen_ns) AS last_ns FROM alert_events
 WHERE
-    $1 IS NULL
-    OR list_contains(from_json(CAST($1 AS VARCHAR), '[\"VARCHAR\"]'), environment)
+    notices > 0
+    AND (
+        $1 IS NULL
+        OR list_contains(from_json(CAST($1 AS VARCHAR), '[\"VARCHAR\"]'), environment)
+    )
 ";
 
 /// The alerts, the one that started last first, at most `$8` of them, each

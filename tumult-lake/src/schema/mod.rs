@@ -198,6 +198,13 @@
 //! `topology_services` and `topology_dependencies`, what each source
 //! declares. The declared nodes and edges of the graph are made from them.
 //!
+//! v40 keeps what the connectors read from the tools of a team, step 40 of
+//! `crate::migrate`: `outside_services`, `outside_calls` and
+//! `outside_series_hourly` (`crate::outside`), how far each connector has
+//! read (`connector_feeds`), the runs it told its tool of
+//! (`connector_runs`), and `alert_events.connector` and `confirmed_ns`,
+//! NULL for an alert that only a message told of.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -228,7 +235,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 39;
+pub const CURRENT_SCHEMA_VERSION: i64 = 40;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and

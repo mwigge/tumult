@@ -1,6 +1,8 @@
 //! The alerts that other tools sent, such as Alertmanager and Grafana:
 //! `alert_events`, one row for one alert from its start to its end. A
-//! repeat changes no count of alerts: it is one more notice of its row.
+//! repeat changes no count of alerts: it is one more notice of its row. A
+//! connector that finds the alert in its tool confirms the same row
+//! (`outside.rs`).
 //!
 //! An alert on the service of a run, after its fault, is proof that the
 //! monitoring saw the fault, and no finding. A read works that out, so an
@@ -20,7 +22,7 @@ use crate::{Reader, SqlParam, Writer};
 /// noticed in it: a rule of Prometheus waits for its `for:` before it fires.
 pub const ALERT_AFTER_RUN: Duration = Duration::from_secs(5 * 60);
 
-/// Which kind of tool sent an alert.
+/// Which kind of tool an alert is from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AlertSource {
@@ -28,6 +30,8 @@ pub enum AlertSource {
     Alertmanager,
     /// Grafana Alerting.
     Grafana,
+    /// `SigNoz`, read by a connector.
+    Signoz,
 }
 
 impl AlertSource {
@@ -37,6 +41,7 @@ impl AlertSource {
         match self {
             Self::Alertmanager => "alertmanager",
             Self::Grafana => "grafana",
+            Self::Signoz => "signoz",
         }
     }
 }
@@ -66,10 +71,20 @@ pub struct AlertNotice {
     pub sent_json: String,
 }
 
+/// The nanoseconds of a millisecond.
+const MS_NS: i64 = 1_000_000;
+
 impl AlertNotice {
+    /// The start of the millisecond the alert started in. A tool that is
+    /// asked says the start to the millisecond, and its messages to the
+    /// nanosecond.
+    pub(crate) fn start_ms_ns(&self) -> i64 {
+        self.started_at_ns - self.started_at_ns.rem_euclid(MS_NS)
+    }
+
     /// The id of the alert: the same for each notice of it. A NUL ends each
     /// part, so two lists of parts never join to one text.
-    fn id(&self) -> String {
+    pub(crate) fn id(&self) -> String {
         let mut hasher = Sha256::new();
         let started = self.started_at_ns.to_string();
         for part in [
@@ -135,10 +150,15 @@ pub struct StoredAlert {
     pub first_seen_ns: i64,
     /// When the last notice came.
     pub last_seen_ns: i64,
-    /// How many notices came.
+    /// How many notices came: 0 when only a connector found it.
     pub notices: i64,
     /// What the source sent of it, as JSON.
     pub sent_json: String,
+    /// The connector that found it in its tool; `None` when only a message
+    /// told of it.
+    pub connector: Option<String>,
+    /// When that connector last found it there.
+    pub confirmed_ns: Option<i64>,
     /// The run it was noticed in.
     #[serde(skip)]
     pub run: Option<AlertRun>,
@@ -241,8 +261,10 @@ fn keep_alert(
         now_ns,
         notice.summary,
         notice.sent_json,
-        notice.started_at_ns,
+        notice.start_ms_ns(),
         id,
+        notice.environment,
+        notice.fingerprint,
     ])?;
     if noted > 0 {
         return Ok(false);
