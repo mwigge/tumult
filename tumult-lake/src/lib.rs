@@ -142,7 +142,8 @@ mod writer;
 
 #[cfg(feature = "duckdb")]
 pub use alerts::{
-    AlertFilter, AlertNotice, AlertRun, AlertSource, AlertsKept, StoredAlert, ALERT_AFTER_RUN,
+    AlertFilter, AlertNotice, AlertRun, AlertSource, AlertsKept, AlertsOfAName, StoredAlert,
+    ALERTS_BY_NAME_WINDOW, ALERT_AFTER_RUN, ALERT_NAMES_OF_A_SERVICE,
 };
 #[cfg(feature = "duckdb")]
 pub use approvals::{
