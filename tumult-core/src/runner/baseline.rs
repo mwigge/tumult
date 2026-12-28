@@ -475,8 +475,8 @@ mod tests {
     fn a_run_watches_an_hour_at_most_with_the_warmup() {
         let fits = |warmup_s, duration_s, interval_s| {
             let block = BaselineConfig {
-                warmup_s,
                 duration_s,
+                warmup_s,
                 interval_s,
                 ..block(BaselineMethod::Iqr, None)
             };
