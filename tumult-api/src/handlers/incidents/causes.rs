@@ -14,9 +14,13 @@
 //!   back.
 //! * `GET /api/incidents/{lei}/{ref}/causes` (Viewer): the confirmed
 //!   `causes`, the `tests` of each on each service the incident is linked
-//!   to, and the `symptoms` one can name by hand. A test is `missing`,
-//!   `passed` since the incident was over, or there is `no_test`, with why
-//!   and what to do.
+//!   to, and the `symptoms` one can name by hand. A test was `tested` since
+//!   the incident was over, or it is `missing`, with the `candidate` that
+//!   `POST /api/drafts` makes a draft of for each environment. It is there to
+//!   `run_again` when it ran before. Else there is `no_test`, with the same
+//!   `why_not` and `what_to_do` as for an alert.
+
+use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
 use axum::{Extension, Json};
@@ -24,12 +28,13 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_compliance::dora::incident as derived;
 use tumult_core::compliance::incidents::LinkKind;
-use tumult_intelligence::generator::{Causes, TestOfCause};
+use tumult_intelligence::generator::{Causes, NoTest, TestOfCause, TestState, ToMake};
 use tumult_lake::{CauseChange, IncidentCause, Reader};
 
 use super::{no_incident, on_writer, time};
 use crate::auth::Principal;
 use crate::error::{bad_request, store_error, ApiError};
+use crate::handlers::alerts::suggestions::refused_of;
 use crate::sql_util::{internal, now_ns, with_reader};
 use crate::ApiState;
 
@@ -281,7 +286,7 @@ pub(crate) async fn list(
         .map(|row| json!({ "symptom": row.id, "says": row.says }))
         .collect();
     let services = known.services.clone();
-    let tests = tests_of(&state, table, known).await?;
+    let tests = tests_of(&state, known).await?;
     Ok(Json(json!({
         "causes": causes,
         "services": services,
@@ -292,19 +297,61 @@ pub(crate) async fn list(
 
 /// The test of each cause on each service. The lake is asked only when there
 /// is a cause.
-async fn tests_of(
-    state: &ApiState,
-    table: Causes,
-    known: Known,
-) -> Result<Vec<TestOfCause>, ApiError> {
+async fn tests_of(state: &ApiState, known: Known) -> Result<Vec<Value>, ApiError> {
     if known.causes.is_empty() {
         return Ok(Vec::new());
     }
     let lake = crate::drafts::read_lake(state, Vec::new()).await?;
-    let confirmed: Vec<String> = known
-        .causes
-        .into_iter()
-        .map(|cause| cause.symptom)
+    let found = tokio::task::spawn_blocking(move || {
+        let causes = known.causes.into_iter();
+        let confirmed: Vec<String> = causes.map(|cause| cause.symptom).collect();
+        lake.tests_for(&confirmed, &known.services, known.ended_ns)
+    })
+    .await
+    .map_err(|e| internal(format!("the generator failed: {e}")))?;
+    let to_make = found.iter().flat_map(|test| match &test.state {
+        TestState::Missing(tests) => tests.as_slice(),
+        _ => &[],
+    });
+    let refused = refused_of(state, to_make.map(|one| &one.candidate)).await?;
+    Ok(found.iter().map(|test| shown(test, &refused)).collect())
+}
+
+/// `test` as the API shows it, without the ones of `refused`, which the daemon
+/// would not run.
+fn shown(test: &TestOfCause, refused: &BTreeMap<String, NoTest>) -> Value {
+    let mut told = match &test.state {
+        TestState::Tested { at_ns } => json!({ "state": "tested", "at_ns": at_ns }),
+        TestState::RunAgain => json!({ "state": "run_again" }),
+        TestState::NoTest(no) => no_test(no),
+        TestState::Missing(tests) => missing(tests, refused),
+    };
+    told["service"] = json!(test.service);
+    told["symptom"] = json!(test.symptom);
+    told["says"] = json!(test.says);
+    told
+}
+
+fn no_test(no: &NoTest) -> Value {
+    json!({ "state": "no_test", "why_not": no.why_not, "what_to_do": no.what_to_do })
+}
+
+fn missing(tests: &[ToMake], refused: &BTreeMap<String, NoTest>) -> Value {
+    let refusal = |one: &ToMake| refused.get(&one.candidate.id);
+    let offered: Vec<Value> = tests
+        .iter()
+        .filter(|one| refusal(one).is_none())
+        .map(|one| {
+            json!({
+                "candidate": one.candidate.id,
+                "environment": one.candidate.environment.value,
+                "does": one.does,
+                "shows": one.candidate.proves.hypothesis,
+            })
+        })
         .collect();
-    Ok(lake.tests_for(&table, &confirmed, &known.services, known.ended_ns))
+    match tests.iter().find_map(refusal) {
+        Some(no) if offered.is_empty() => no_test(no),
+        _ => json!({ "state": "missing", "tests": offered }),
+    }
 }

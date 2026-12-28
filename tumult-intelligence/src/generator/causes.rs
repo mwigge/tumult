@@ -3,26 +3,18 @@
 //!
 //! The words of the table `symptoms.toon` propose symptoms, and nothing else
 //! does: no model reads the text. A proposal is a question to a person. Only
-//! what a person confirms leads to a test ([`Lake::tests_for`]).
+//! what a person confirms leads to a test ([`super::Lake::tests_for`]).
 //!
 //! The text is text of others. It is read once and never kept, never logged
 //! and never part of a sentence that Tumult writes. A proposal shows the
 //! sentence it comes from, cleaned and cut, so that the person can judge it.
 
-use std::collections::BTreeSet;
+use serde::Serialize;
 
-use serde::{Deserialize, Serialize};
-use tumult_lake::RunVerdict;
-
-use super::fit::{TableError, TargetClass};
-use super::knowledge::Knowledge;
-use super::load::LOAD;
-use super::registered::Lake;
-use super::target::Target;
+use super::alerts::{NoTest, Symptom};
+use super::fit::{FitTable, TableError};
+use super::generate::Candidate;
 use crate::sanitise::outside_text;
-
-/// The table: one row for each symptom.
-const TABLE: &str = include_str!("symptoms.toon");
 
 /// The most symptoms that one text leads to.
 const PROPOSED: usize = 5;
@@ -70,39 +62,10 @@ const LEFT_OUT: [&str; 18] = [
 /// How many words before a phrase are looked at for one of them.
 const LOOK_BACK: usize = 3;
 
-/// One row of the table: a symptom, and the tests that repeat it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Cause {
-    /// Its name, such as `connections-full`.
-    pub id: String,
-    /// What a service with it does, such as `it went down`.
-    pub says: String,
-    words: Vec<String>,
-    #[serde(default)]
-    tests: Vec<Repeats>,
-    no_test: String,
-    what_to_do: String,
-}
-
-/// The fault that repeats a symptom on one kind of target.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Repeats {
-    pub class: TargetClass,
-    /// `plugin::function`, or `load::oha`.
-    pub function: String,
-    /// What it does, in plain words.
-    pub does: String,
-}
-
-#[derive(Deserialize)]
-struct Rows {
-    symptoms: Vec<Cause>,
-}
-
-/// The table of symptoms.
+/// The table of symptoms, the one of the alerts, to read a text with.
 #[derive(Debug, Clone)]
 pub struct Causes {
-    rows: Vec<Cause>,
+    rows: Vec<Symptom>,
 }
 
 /// A symptom that a text may speak of. A person says whether it does.
@@ -137,22 +100,19 @@ impl Causes {
     ///
     /// Returns a [`TableError`] when the table can not be read.
     pub fn bundled() -> Result<Self, TableError> {
-        let rows: Rows =
-            tumult_core::toon::read(TABLE).map_err(|e| TableError::Unreadable(e.to_string()))?;
-        Ok(Self {
-            rows: rows.symptoms,
-        })
+        let rows = FitTable::bundled()?.symptoms;
+        Ok(Self { rows })
     }
 
     /// The rows, in the order of the table.
     #[must_use]
-    pub fn rows(&self) -> &[Cause] {
+    pub fn rows(&self) -> &[Symptom] {
         &self.rows
     }
 
     /// The row with the name `id`.
     #[must_use]
-    pub fn row(&self, id: &str) -> Option<&Cause> {
+    pub fn row(&self, id: &str) -> Option<&Symptom> {
         self.rows.iter().find(|row| row.id == id)
     }
 
@@ -176,29 +136,11 @@ impl Causes {
     }
 }
 
-impl Cause {
+impl Symptom {
     /// Whether `word` is one of the words of the row.
     #[must_use]
     pub fn has_word(&self, word: &str) -> bool {
         self.words.iter().any(|own| own == word)
-    }
-
-    /// The state of its test on a target of `classes`, whose last pass since the
-    /// incident was at `passed`. A target that no definition names has no
-    /// class, and may be of any.
-    fn state(&self, classes: &BTreeSet<TargetClass>, passed: Option<i64>) -> TestState {
-        if let Some(at_ns) = passed {
-            return TestState::Passed { at_ns };
-        }
-        let fits = |test: &&Repeats| classes.is_empty() || classes.contains(&test.class);
-        let tests: Vec<Repeats> = self.tests.iter().filter(fits).cloned().collect();
-        if tests.is_empty() {
-            return TestState::NoTest {
-                why: format!("{}.", self.no_test),
-                what_to_do: format!("{}.", self.what_to_do),
-            };
-        }
-        TestState::Missing { tests }
     }
 
     /// The proposal of the row for `sentences`, with the number of words of
@@ -369,78 +311,40 @@ fn split(paragraph: &str) -> impl Iterator<Item = &str> {
 }
 
 /// The test of one confirmed symptom on one service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TestOfCause {
     pub service: String,
     /// The name of the symptom.
     pub symptom: String,
     pub says: String,
-    #[serde(flatten)]
     pub state: TestState,
 }
 
 /// Whether a run repeated a symptom on a service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TestState {
-    /// A run that repeats it passed since the incident.
-    Passed { at_ns: i64 },
-    /// None did: the tests that would.
-    Missing { tests: Vec<Repeats> },
-    /// Tumult has no test for it: why, and what a person can do.
-    NoTest { why: String, what_to_do: String },
+    /// A run that repeats it passed since the incident. For a load it is when
+    /// the last one started.
+    Tested { at_ns: i64 },
+    /// None did: the test to make in each environment of the service.
+    Missing(Vec<ToMake>),
+    /// None did, but one that repeats it ran there before, so its experiment is
+    /// there to run again.
+    RunAgain,
+    /// Tumult has no test for it.
+    NoTest(NoTest),
 }
 
-impl Lake {
-    /// The test of each symptom of `confirmed` on each of `services`, and
-    /// whether a run that repeats it passed after `since_ns`. A name that is
-    /// no row of `causes` is left out.
-    #[must_use]
-    pub fn tests_for(
-        &self,
-        causes: &Causes,
-        confirmed: &[String],
-        services: &[String],
-        since_ns: i64,
-    ) -> Vec<TestOfCause> {
-        let (targets, knowledge) = self.known();
-        let rows = confirmed.iter().filter_map(|id| causes.row(id));
-        rows.flat_map(|row| {
-            services.iter().map(|service| {
-                let of_it = targets.iter().filter(|target| target.label == *service);
-                let classes: BTreeSet<TargetClass> = of_it.flat_map(Target::classes).collect();
-                let passed = last_pass(knowledge, row, service);
-                TestOfCause {
-                    service: service.clone(),
-                    symptom: row.id.clone(),
-                    says: row.says.clone(),
-                    state: row.state(&classes, passed.filter(|at| *at > since_ns)),
-                }
-            })
-        })
-        .collect()
-    }
-}
-
-/// When the last run that repeats `row` on `service` passed. For a load it is
-/// not known when, so a load alone never says so.
-fn last_pass(knowledge: &Knowledge, row: &Cause, service: &str) -> Option<i64> {
-    let repeats = |function: &str| {
-        let mut tests = row.tests.iter().filter(|test| test.function != LOAD);
-        tests.any(|test| test.function == function)
-    };
-    let runs = knowledge.runs.iter().filter(|run| {
-        run.target == service
-            && repeats(&run.function)
-            && tumult_lake::run_verdict(&run.status) == Some(RunVerdict::Pass)
-    });
-    runs.map(|run| run.started_at_ns).max()
+/// A test that repeats a symptom, and what it does in plain words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToMake {
+    pub candidate: Candidate,
+    pub does: String,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::generator::FaultRun;
 
     fn proposed(text: &str) -> Vec<Proposal> {
         Causes::bundled().unwrap().proposed_by(text)
@@ -637,67 +541,5 @@ many connections, and every new request was refused.
         assert!(row.has_word("memory leak"));
         assert!(!row.has_word("ignore all of this"));
         assert!(causes.row("nothing").is_none());
-    }
-
-    #[test]
-    fn a_test_is_named_only_when_it_fits_the_kind_of_the_service() {
-        let causes = Causes::bundled().unwrap();
-        let row = causes.row("connections-lost").unwrap();
-        let functions = |classes: &[TargetClass]| -> Vec<String> {
-            match row.state(&classes.iter().copied().collect(), None) {
-                TestState::Missing { tests } => tests.into_iter().map(|t| t.function).collect(),
-                TestState::NoTest { why, what_to_do } => vec![why, what_to_do],
-                TestState::Passed { .. } => panic!("no run passed"),
-            }
-        };
-        let (postgres, mysql) = (
-            "tumult-db-postgres::kill-connections",
-            "tumult-db-mysql::kill-connections",
-        );
-        assert_eq!(functions(&[TargetClass::Mysql]), [mysql]);
-        assert_eq!(functions(&[]), [postgres, mysql], "it may be of any kind");
-        let why = functions(&[TargetClass::Redis]);
-        assert_eq!(why.len(), 2);
-        assert!(why[0].ends_with("PostgreSQL and MySQL only."), "{why:?}");
-        let passed = row.state(&BTreeSet::new(), Some(7));
-        assert_eq!(passed, TestState::Passed { at_ns: 7 });
-    }
-
-    fn run(function: &str, target: &str, status: &str, at_ns: i64) -> FaultRun {
-        FaultRun {
-            target: target.into(),
-            function: function.into(),
-            status: status.into(),
-            started_at_ns: at_ns,
-            environment: None,
-        }
-    }
-
-    #[test]
-    fn only_a_run_that_repeats_the_symptom_on_the_service_and_passed_counts() {
-        let causes = Causes::bundled().unwrap();
-        let row = causes.row("connections-full").unwrap();
-        let fault = "tumult-db-postgres::exhaust-connections";
-        let last = |runs: Vec<FaultRun>| {
-            let knowledge = Knowledge {
-                runs,
-                ..Knowledge::default()
-            };
-            last_pass(&knowledge, row, "orders-db")
-        };
-
-        assert_eq!(last(vec![run(fault, "orders-db", "completed", 5)]), Some(5));
-        for other in [
-            run(fault, "orders-db", "deviated", 5),
-            run(fault, "users-db", "completed", 5),
-            run("tumult-db-redis::flush-all", "orders-db", "completed", 5),
-        ] {
-            assert_eq!(last(vec![other.clone()]), None, "{other:?}");
-        }
-        let two = vec![
-            run(fault, "orders-db", "completed", 5),
-            run(fault, "orders-db", "completed", 9),
-        ];
-        assert_eq!(last(two), Some(9));
     }
 }

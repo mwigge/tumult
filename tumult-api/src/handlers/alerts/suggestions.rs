@@ -19,7 +19,9 @@ use axum::http::StatusCode;
 use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tumult_intelligence::generator::{AlertSuggestion, AlertSuggestions, FromAlerts};
+use tumult_intelligence::generator::{
+    AlertSuggestion, AlertSuggestions, Candidate, FromAlerts, NoTest,
+};
 use tumult_lake::StoredAlert;
 
 use crate::auth::Principal;
@@ -34,8 +36,8 @@ const MAX_SUGGESTIONS: usize = 20;
 /// The suggestions of the lake, and why the daemon would not run some.
 pub(crate) struct AlertTests {
     found: AlertSuggestions,
-    /// The reason of the daemon, by the id of the suggestion.
-    refused: BTreeMap<String, String>,
+    /// The reason of the daemon, by the id of the candidate.
+    refused: BTreeMap<String, NoTest>,
 }
 
 /// What the alerts in the environments `envs` lead to. The newest
@@ -49,18 +51,33 @@ pub(crate) async fn alert_tests(
     let found = tokio::task::spawn_blocking(move || lake.from_alerts())
         .await
         .map_err(|e| internal(format!("the generator failed: {e}")))?;
-    let mut refused = BTreeMap::new();
     let suggested = found.all.iter().filter_map(|one| match &one.came_of_it {
-        FromAlerts::Suggested { candidate, .. } => Some((&one.id, &candidate.draft)),
+        FromAlerts::Suggested { candidate, .. } => Some(&**candidate),
         _ => None,
     });
-    for (id, draft) in suggested.take(MAX_SUGGESTIONS) {
-        if let Err(answer) = crate::runs::checked(state, draft, &HashMap::new()).await? {
-            let why = answer["error"].as_str().unwrap_or_default().to_string();
-            refused.insert(id.clone(), why);
+    let refused = refused_of(state, suggested).await?;
+    Ok(AlertTests { found, refused })
+}
+
+/// Of the first [`MAX_SUGGESTIONS`] of `candidates`, those that the daemon
+/// would not run, by their id, with why.
+pub(crate) async fn refused_of(
+    state: &ApiState,
+    candidates: impl Iterator<Item = &Candidate>,
+) -> Result<BTreeMap<String, NoTest>, ApiError> {
+    let mut refused = BTreeMap::new();
+    for candidate in candidates.take(MAX_SUGGESTIONS) {
+        let checked = crate::runs::checked(state, &candidate.draft, &HashMap::new()).await?;
+        if let Err(answer) = checked {
+            let why = answer["error"].as_str().unwrap_or_default();
+            let no_test = NoTest {
+                why_not: format!("The daemon would not run the test: {why}"),
+                what_to_do: "An admin changes what the reason names.".to_string(),
+            };
+            refused.insert(candidate.id.clone(), no_test);
         }
     }
-    Ok(AlertTests { found, refused })
+    Ok(refused)
 }
 
 /// That there is no test, why, and what a person can do.
@@ -83,12 +100,17 @@ impl AlertTests {
         }
     }
 
+    /// Why the daemon would not run the test of `one`, when it would not.
+    fn refusal_of(&self, one: &AlertSuggestion) -> Option<&NoTest> {
+        match &one.came_of_it {
+            FromAlerts::Suggested { candidate, .. } => self.refused.get(&candidate.id),
+            _ => None,
+        }
+    }
+
     fn told_of(&self, one: &AlertSuggestion) -> Value {
-        if let Some(why) = self.refused.get(&one.id) {
-            return no_test(
-                &format!("The daemon would not run the test: {why}"),
-                "An admin changes what the reason names.",
-            );
+        if let Some(no) = self.refusal_of(one) {
+            return no_test(&no.why_not, &no.what_to_do);
         }
         match &one.came_of_it {
             FromAlerts::Suggested { candidate, does } => json!({
@@ -113,8 +135,7 @@ impl AlertTests {
     /// The ones with a test that the daemon would run.
     fn suggested(&self) -> impl Iterator<Item = &AlertSuggestion> {
         self.found.all.iter().filter(|one| {
-            matches!(one.came_of_it, FromAlerts::Suggested { .. })
-                && !self.refused.contains_key(&one.id)
+            matches!(one.came_of_it, FromAlerts::Suggested { .. }) && self.refusal_of(one).is_none()
         })
     }
 

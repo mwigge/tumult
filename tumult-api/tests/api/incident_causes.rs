@@ -7,6 +7,7 @@ use tumult_core::types::{
     Activity, ActivityType, Experiment, ExperimentStatus, ExperimentTarget, Provider,
 };
 
+use crate::alerts::{one_alert, send, token_for_alerts};
 use crate::common::*;
 use crate::risks::store_runs;
 
@@ -23,7 +24,11 @@ fn causes_path(more: &str) -> String {
 /// A server that keeps the incident INC-1, linked to the service `orders-db`,
 /// and a token of an operator and of a viewer.
 async fn with_an_incident() -> (TestServer, String, String) {
-    let srv = spawn_server().await;
+    with_an_incident_on(spawn_server().await).await
+}
+
+/// [`with_an_incident`], on the server `srv`.
+async fn with_an_incident_on(srv: TestServer) -> (TestServer, String, String) {
     let file = json!({
         "format": "tumult.incidents/v1",
         "lei": LEI,
@@ -70,20 +75,18 @@ async fn list(srv: &TestServer, token: &str) -> Value {
     body
 }
 
-/// A passed run on `orders-db` whose fault uses up its connections, at
-/// `at_ns`.
-fn passed_run(at_ns: i64) -> crate::risks::StoredRun {
-    let mut journal =
-        tumult_lake::duckdb_store::sample_journal("connections", ExperimentStatus::Completed);
-    journal.started_at_ns = at_ns;
-    journal.ended_at_ns = journal.started_at_ns + MINUTE;
+/// An experiment on `orders-db` whose fault uses up its connections.
+fn drill() -> Experiment {
     let fault = Activity {
         name: "action-1".into(),
         activity_type: ActivityType::Action,
         provider: Provider::Script {
             plugin: "tumult-db-postgres".into(),
             function: "exhaust-connections".into(),
-            arguments: std::collections::HashMap::new(),
+            arguments: std::collections::HashMap::from([
+                ("pg_host".to_string(), json!("orders.lab")),
+                ("pg_database".to_string(), json!("orders")),
+            ]),
             timeout_s: None,
         },
         tolerance: None,
@@ -92,8 +95,8 @@ fn passed_run(at_ns: i64) -> crate::risks::StoredRun {
         background: false,
         label_selector: None,
     };
-    let definition = Experiment {
-        title: journal.experiment_title.clone(),
+    Experiment {
+        title: "connections drill".into(),
         method: vec![fault],
         target: Some(ExperimentTarget {
             system: "orders-db".into(),
@@ -104,13 +107,145 @@ fn passed_run(at_ns: i64) -> crate::risks::StoredRun {
             version: None,
         }),
         ..Experiment::default()
-    };
+    }
+}
+
+/// A passed run of [`drill`] at `at_ns`.
+fn passed_run(at_ns: i64) -> crate::risks::StoredRun {
+    let mut journal =
+        tumult_lake::duckdb_store::sample_journal("connections", ExperimentStatus::Completed);
+    journal.started_at_ns = at_ns;
+    journal.ended_at_ns = journal.started_at_ns + MINUTE;
+    let mut definition = drill();
+    definition.title.clone_from(&journal.experiment_title);
     (journal, definition)
+}
+
+/// Register [`drill`], so Tumult knows `orders-db`.
+async fn register_the_drill(srv: &TestServer) {
+    let toon = tumult_authoring::encode_experiment(&drill()).unwrap();
+    let hash = tumult_lake::definition_hash(&toon);
+    let definition = tumult_lake::RegisteredDefinition {
+        id: tumult_lake::definition_id(&hash),
+        name: "connections drill".into(),
+        definition_toon: toon,
+        content_hash: hash,
+        registered_at_ns: 1,
+        registered_by: None,
+    };
+    exec_write(srv, move |writer| {
+        let kept = writer.register_definition(&definition);
+        kept.map_err(|e| e.to_string())
+    })
+    .await;
+}
+
+/// Confirm `symptom` on the incident `reference`; its test after that.
+async fn test_of(srv: &TestServer, operator: &str, reference: &str, symptom: &str) -> Value {
+    let path = causes_path("").replace("INC-1", reference);
+    let confirm = json!({ "symptom": symptom });
+    let (status, said) = post_auth(&srv.base, &path, operator, confirm).await;
+    assert_eq!(status, 200, "{said}");
+    let (status, body) = get_auth(&srv.base, &path, operator).await;
+    assert_eq!(status, 200, "{body}");
+    let tests = body["tests"].as_array().unwrap();
+    let of_it = tests.iter().find(|test| test["symptom"] == symptom);
+    of_it.unwrap_or_else(|| panic!("{body}")).clone()
+}
+
+/// What the page Alerts says of the test for an alert of `symptom` on
+/// `service` in staging.
+async fn test_of_an_alert(srv: &TestServer, service: &str, symptom: &str) -> Value {
+    let root = add_scoped_token(srv, "root", "admin", &[]).await;
+    let sender = token_for_alerts(srv, &root, "staging").await;
+    let message = one_alert(|alert| {
+        alert["labels"] =
+            json!({"alertname": "An alert", "service": service, "tumult_symptom": symptom});
+    });
+    let (status, said) = send(srv, &sender, &message).await;
+    assert_eq!(status, 200, "{said}");
+    let (status, list) = get_auth(&srv.base, "/api/alerts", &root).await;
+    assert_eq!((status, &list["count"]), (200, &json!(1)), "{list}");
+    list["alerts"][0]["test"].clone()
+}
+
+#[tokio::test]
+async fn the_missing_test_opens_the_same_draft_as_an_alert_of_the_symptom_does() {
+    let (srv, operator, viewer) = with_an_incident().await;
+    register_the_drill(&srv).await;
+
+    let test = test_of(&srv, &operator, "INC-1", "connections-full").await;
+
+    assert_eq!(test["state"], "missing", "{test}");
+    let to_make = &test["tests"][0];
+    let of_an_alert = test_of_an_alert(&srv, "orders-db", "connections-full").await;
+    assert_eq!(of_an_alert["can_make"], true, "{of_an_alert}");
+    assert_eq!(to_make["candidate"], of_an_alert["candidate"], "{test}");
+    assert_eq!(to_make["does"], of_an_alert["does"]);
+    assert_eq!(to_make["environment"], "staging");
+    assert!(to_make["shows"].as_str().unwrap().contains("orders-db"));
+
+    let body = json!({ "candidate": to_make["candidate"] });
+    let (status, _) = post_auth(&srv.base, "/api/drafts", &viewer, body.clone()).await;
+    assert_eq!(status, 403, "a viewer makes no draft");
+    let (status, draft) = post_auth(&srv.base, "/api/drafts", &operator, body).await;
+    assert_eq!((status, &draft["valid"]), (201, &json!(true)), "{draft}");
+}
+
+#[tokio::test]
+async fn why_there_is_no_test_reads_the_same_on_the_page_of_an_alert() {
+    for (reference, service, symptom, says) in [
+        ("INC-1", "orders-db", "disk", "Tumult fills a disk"),
+        (
+            "INC-1",
+            "orders-db",
+            "down",
+            "Tumult can take down a container",
+        ),
+        ("INC-2", "mail", "down", "Tumult does not know this service"),
+    ] {
+        let (srv, operator, _) = with_an_incident().await;
+        register_the_drill(&srv).await;
+
+        let test = test_of(&srv, &operator, reference, symptom).await;
+
+        assert_eq!(test["state"], "no_test", "{test}");
+        let why = test["why_not"].as_str().unwrap();
+        assert!(why.starts_with(says), "{why}");
+        let of_an_alert = test_of_an_alert(&srv, service, symptom).await;
+        for same in ["why_not", "what_to_do"] {
+            assert_eq!(test[same], of_an_alert[same], "{same}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_test_that_the_daemon_would_not_run_is_no_test_to_make() {
+    let dir = tempfile::tempdir().unwrap();
+    let policy = dir.path().join("tools.toon");
+    std::fs::write(&policy, "").unwrap();
+    let srv = spawn_server_under_the_policy_file(policy).await;
+    let (srv, operator, _) = with_an_incident_on(srv).await;
+    register_the_drill(&srv).await;
+
+    let test = test_of(&srv, &operator, "INC-1", "connections-full").await;
+
+    assert_eq!(test["state"], "no_test", "{test}");
+    let why = test["why_not"].as_str().unwrap();
+    assert!(
+        why.starts_with("The daemon would not run the test: "),
+        "{why}"
+    );
+    let of_an_alert = test_of_an_alert(&srv, "orders-db", "connections-full").await;
+    for same in ["why_not", "what_to_do"] {
+        assert_eq!(test[same], of_an_alert[same], "{same}");
+    }
 }
 
 #[tokio::test]
 async fn a_post_mortem_leads_to_the_missing_test_only_once_a_person_confirms() {
     let (srv, operator, viewer) = with_an_incident().await;
+    register_the_drill(&srv).await;
 
     let text = json!({ "text": POST_MORTEM });
     let (status, read) = post_auth(&srv.base, &causes_path("/read"), &operator, text).await;
@@ -149,15 +284,13 @@ async fn a_post_mortem_leads_to_the_missing_test_only_once_a_person_confirms() {
     let test = &after["tests"][0];
     assert_eq!(test["state"], "missing", "{after}");
     assert_eq!(test["service"], "orders-db");
-    assert_eq!(
-        test["tests"][0]["function"],
-        "tumult-db-postgres::exhaust-connections"
-    );
+    let does = test["tests"][0]["does"].as_str().unwrap();
+    assert!(does.starts_with("opens many connections"), "{does}");
     assert!(!after.to_string().contains("Kim"), "{after}");
 
     store_runs(&srv, vec![passed_run(now_ns() - 5 * MINUTE)]).await;
     let tested = list(&srv, &viewer).await;
-    assert_eq!(tested["tests"][0]["state"], "passed", "{tested}");
+    assert_eq!(tested["tests"][0]["state"], "tested", "{tested}");
     assert!(tested["tests"][0]["at_ns"].is_i64());
 
     let one = causes_path("?symptom=connections-full");
@@ -169,8 +302,9 @@ async fn a_post_mortem_leads_to_the_missing_test_only_once_a_person_confirms() {
 }
 
 #[tokio::test]
-async fn a_run_before_the_incident_does_not_answer_it() {
+async fn a_run_before_the_incident_does_not_answer_it_and_is_there_to_run_again() {
     let (srv, operator, viewer) = with_an_incident().await;
+    register_the_drill(&srv).await;
     let confirm = json!({ "symptom": "connections-full" });
     post_auth(&srv.base, &causes_path(""), &operator, confirm).await;
     // 2026-01-01, and the incident was in March.
@@ -179,23 +313,7 @@ async fn a_run_before_the_incident_does_not_answer_it() {
     let body = list(&srv, &viewer).await;
 
     assert_eq!(body["causes"][0]["from_a_text"], false);
-    assert_eq!(body["tests"][0]["state"], "missing", "{body}");
-}
-
-#[tokio::test]
-async fn a_symptom_with_no_test_says_why_and_what_to_do() {
-    let (srv, operator, viewer) = with_an_incident().await;
-    let confirm = json!({ "symptom": "disk" });
-    post_auth(&srv.base, &causes_path(""), &operator, confirm).await;
-
-    let test = &list(&srv, &viewer).await["tests"][0];
-
-    assert_eq!(test["state"], "no_test", "{test}");
-    assert!(test["why"]
-        .as_str()
-        .unwrap()
-        .starts_with("Tumult fills a disk"));
-    assert!(test["what_to_do"].as_str().unwrap().starts_with("Practise"));
+    assert_eq!(body["tests"][0]["state"], "run_again", "{body}");
 }
 
 #[tokio::test]
