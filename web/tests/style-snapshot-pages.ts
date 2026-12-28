@@ -227,13 +227,13 @@ const draft = {
     version: 2,
     newest_version: 2,
     kind: 'experiment',
-    name: 'simulate-hang on cache',
+    name: 'Freeze cache for 20 seconds',
     environment: 'staging',
     target: 'cache',
     registry_id: 'reg-draft-2',
     content_hash: 'b'.repeat(64),
     drafted_at_ns: NOW_NS - 60e9,
-    definition_toon: 'title: simulate-hang on cache\nkind: chaos\n',
+    definition_toon: 'title: Freeze cache for 20 seconds\nkind: chaos\n',
     drafted_by: 'olga',
     client: 'claude-code',
     candidate: 'cand-1',
@@ -257,10 +257,12 @@ const draft = {
             },
         ],
         proves: {
-            hypothesis: 'cache stays healthy while the fault acts on it.',
+            hypothesis:
+                'cache is healthy again within 30 seconds of the start of the change, which takes it down for 20 seconds.',
             probe: 'tumult-db-redis::redis-ping',
         },
-        blast_radius: 'One redis, cache, in staging: it ends by itself.',
+        blast_radius:
+            'One Redis server, cache, in staging. Freeze cache for 20 seconds. The test acts on it alone, and the change ends by itself.',
         fault: {
             function: 'tumult-db-redis::simulate-hang',
             arguments: [
@@ -306,7 +308,7 @@ const draft = {
                 id: 'r_1',
                 rule: 'latest_run_failed',
                 severity: 'high',
-                title: 'The latest run failed: simulate-hang on cache',
+                title: 'The latest run failed: Freeze cache for 20 seconds',
             },
         ],
         retest: { of_run: 'run-1', state: 'due', by_run: null },
@@ -1290,6 +1292,13 @@ export const STATES: SnapshotPage[] = [
                 queue: [{ ...blockedApproval, cannot_approve: blocked }],
             },
         },
+    }),
+    stateOf('draft', {
+        name: 'draft-open',
+        path: '/drafts/draft-1',
+        shows: 'the part for a reviewer',
+        phoneToo: true,
+        open: opens('[data-testid=for-a-reviewer] > summary', '[data-testid=draft-text]'),
     }),
     stateOf('users', {
         name: 'users-open',

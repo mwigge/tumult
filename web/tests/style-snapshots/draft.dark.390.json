@@ -321,7 +321,7 @@
       "display": "block"
     },
     "div.shell > main[main].main > div.panel #5 > div.scope > div.note": {
-      "color": "rgb(139, 152, 165)",
+      "color": "rgb(127, 140, 151)",
       "display": "block",
       "border-left": "2px solid rgb(245, 158, 11)",
       "padding": "4px 12px",
@@ -552,52 +552,26 @@
       "padding": "16px",
       "margin": "0px 0px 16px"
     },
-    "div.shell > main[main].main > div.panel #6 > h2[heading] \"FOR A REVIEWER\"": {
+    "div.shell > main[main].main > div.panel #6 > details[group]": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.panel #6 > details[group] > summary[DisclosureTriangle] \"FOR A REVIEWER who asked for it, what it…\"": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.panel #6 > details[group] > summary[DisclosureTriangle] \"FOR A REVIEWER who asked for it, what it…\" > h2[heading] \"FOR A REVIEWER\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
       "letter-spacing": "0.6px",
       "text-transform": "uppercase",
-      "display": "block",
-      "margin": "0px 0px 12px"
+      "display": "inline",
+      "margin": "0px 8px 12px 0px"
     },
-    "div.shell > main[main].main > div.panel #6 > div.by": {
-      "display": "flex",
-      "gap": "12px"
-    },
-    "div.shell > main[main].main > div.panel #6 > div.by > b": {
-      "font-weight": "700",
-      "display": "block"
-    },
-    "div.shell > main[main].main > div.panel #6 > div.by > span.hint": {
+    "div.shell > main[main].main > div.panel #6 > details[group] > summary[DisclosureTriangle] \"FOR A REVIEWER who asked for it, what it…\" > span.hint": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
-      "display": "block",
+      "display": "inline",
       "margin": "8px 0px 0px"
-    },
-    "div.shell > main[main].main > div.panel #6 > p[paragraph]": {
-      "display": "block",
-      "margin": "13px 0px"
-    },
-    "div.shell > main[main].main > div.panel #6 > p[paragraph] > span.mono": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.panel #6 > p[paragraph] #2": {
-      "display": "block",
-      "margin": "13px 0px"
-    },
-    "div.shell > main[main].main > div.panel #6 > p[paragraph].hint": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "12px",
-      "display": "block",
-      "margin": "8px 0px 12px"
-    },
-    "div.shell > main[main].main > div.panel #6 > p[paragraph].hint > span.mono": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.04px",
-      "display": "inline"
     },
     "div.shell > main[main].main > div.panel #7": {
       "display": "block",
@@ -607,10 +581,9 @@
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "border-left": "1px solid rgb(36, 45, 54)",
       "border-radius": "6px",
-      "padding": "16px",
-      "margin": "0px 0px 16px"
+      "padding": "16px"
     },
-    "div.shell > main[main].main > div.panel #7 > h2[heading] \"WHAT IT SETS\"": {
+    "div.shell > main[main].main > div.panel #7 > h2[heading] \"VERSIONS\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "font-weight": "600",
@@ -628,7 +601,7 @@
     "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"ARGUMENT\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"VERSION\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -638,7 +611,7 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"VALUE\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"HASH\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -648,7 +621,17 @@
       "border-bottom": "1px solid rgb(51, 64, 76)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"WHERE IT CAME FROM\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"DEFINITION\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #7 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"DRAFTED\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -664,21 +647,30 @@
     "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row]": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell].mono \"duration\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell] \"2\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell] \"2\" > a[link] \"2\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell].mono \"bbbbbbbb\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell].mono \"20\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell].mono \"reg-draft-2\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell] \"the one who asked for the draft\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] > td[cell] \"1m ago\"": {
       "display": "table-cell",
       "border-bottom": "1px solid rgb(36, 45, 54)",
       "padding": "8px 12px"
@@ -686,181 +678,31 @@
     "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2": {
       "display": "table-row"
     },
-    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell].mono \"redis_host\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell] \"1\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell].mono \"cache.shop\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell] \"the definition cache drill\"": {
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #8": {
-      "display": "block",
-      "background-color": "rgb(21, 27, 33)",
-      "border-top": "1px solid rgb(36, 45, 54)",
-      "border-right": "1px solid rgb(36, 45, 54)",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "border-left": "1px solid rgb(36, 45, 54)",
-      "border-radius": "6px",
-      "padding": "16px",
-      "margin": "0px 0px 16px"
-    },
-    "div.shell > main[main].main > div.panel #8 > h2[heading] \"THE EXPERIMENT\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "12px",
-      "font-weight": "600",
-      "letter-spacing": "0.6px",
-      "text-transform": "uppercase",
-      "display": "block",
-      "margin": "0px 0px 12px"
-    },
-    "div.shell > main[main].main > div.panel #8 > pre.mono": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "12px",
-      "display": "block"
-    },
-    "div.shell > main[main].main > div.panel #8 > a[link] \"open it in New run →\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell] \"1\" > a[link] \"1\"": {
       "color": "rgb(94, 177, 239)",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.panel #9": {
-      "display": "block",
-      "background-color": "rgb(21, 27, 33)",
-      "border-top": "1px solid rgb(36, 45, 54)",
-      "border-right": "1px solid rgb(36, 45, 54)",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "border-left": "1px solid rgb(36, 45, 54)",
-      "border-radius": "6px",
-      "padding": "16px"
-    },
-    "div.shell > main[main].main > div.panel #9 > h2[heading] \"VERSIONS\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "12px",
-      "font-weight": "600",
-      "letter-spacing": "0.6px",
-      "text-transform": "uppercase",
-      "display": "block",
-      "margin": "0px 0px 12px"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data": {
-      "display": "table"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > thead[rowgroup]": {
-      "display": "table-header-group"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > thead[rowgroup] > tr[row]": {
-      "display": "table-row"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"VERSION\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"HASH\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"DEFINITION\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"DRAFTED\"": {
-      "color": "rgb(139, 152, 165)",
-      "font-size": "11px",
-      "font-weight": "600",
-      "letter-spacing": "0.5px",
-      "text-transform": "uppercase",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(51, 64, 76)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tbody": {
-      "display": "table-row-group"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tr[row]": {
-      "display": "table-row"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tr[row] > td[cell] \"2\"": {
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tr[row] > td[cell] \"2\" > a[link] \"2\"": {
-      "color": "rgb(94, 177, 239)",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tr[row] > td[cell].mono \"bbbbbbbb\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tr[row] > td[cell].mono \"reg-draft-2\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
-      "font-size": "11.96px",
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tr[row] > td[cell] \"1m ago\"": {
-      "display": "table-cell",
-      "border-bottom": "1px solid rgb(36, 45, 54)",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tr[row] #2": {
-      "display": "table-row"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tr[row] #2 > td[cell] \"1\"": {
-      "display": "table-cell",
-      "padding": "8px 12px"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tr[row] #2 > td[cell] \"1\" > a[link] \"1\"": {
-      "color": "rgb(94, 177, 239)",
-      "display": "inline"
-    },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tr[row] #2 > td[cell].mono \"aaaaaaaa\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell].mono \"aaaaaaaa\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tr[row] #2 > td[cell].mono \"reg-draft-1\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell].mono \"reg-draft-1\"": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "11.96px",
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #9 > table[table].data > tr[row] #2 > td[cell] \"1h ago\"": {
+    "div.shell > main[main].main > div.panel #7 > table[table].data > tr[row] #2 > td[cell] \"1h ago\"": {
       "display": "table-cell",
       "padding": "8px 12px"
     },
-    "div.shell > main[main].main > div.panel #9 > p[paragraph].hint": {
+    "div.shell > main[main].main > div.panel #7 > p[paragraph].hint": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",
       "display": "block",

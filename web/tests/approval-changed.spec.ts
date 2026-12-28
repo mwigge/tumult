@@ -61,6 +61,19 @@ test('the page of a run holds Approve until its reader read a change', async ({ 
     await readsTheChangeAndApproves(page, sent);
 });
 
+test('an opened request says first what its test does', async ({ page }) => {
+    const states = targetOf('approvals-open');
+    const dry = structuredClone(states.api['/api/runs/dry-run']) as {
+        plan: { scope: { blast_radius: string } };
+    };
+    const words = 'One container, shop, in demo. Freeze shop for 4 seconds.';
+    dry.plan.scope.blast_radius = words;
+    await show(page, { ...states, api: { ...states.api, '/api/runs/dry-run': dry } });
+
+    const row = page.locator('tr.detail-row');
+    await expect(row.locator('p').first()).toHaveText(words);
+});
+
 test('the approval queue holds Approve until its reader read a change', async ({ page }) => {
     const target = targetOf('approvals');
     const body = structuredClone(target.api['/api/approvals']) as {

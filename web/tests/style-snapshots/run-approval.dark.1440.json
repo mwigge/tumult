@@ -618,7 +618,7 @@
       "display": "block"
     },
     "div.shell > main[main].main > div.panel > div.scope > div.note": {
-      "color": "rgb(139, 152, 165)",
+      "color": "rgb(127, 140, 151)",
       "display": "block",
       "border-left": "2px solid rgb(245, 158, 11)",
       "padding": "4px 12px",
