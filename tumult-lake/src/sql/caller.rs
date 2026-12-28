@@ -18,7 +18,7 @@ pub(crate) const NO_OPTIMIZER: &str = "SET SESSION enable_optimizer = false";
 /// The names of every step of the optimizer but the one that leaves out the
 /// columns that a query does not use, with commas between them.
 pub(crate) const OTHER_OPTIMIZERS: &str = "
-SELECT string_agg(name, ',') AS names
+SELECT string_agg(name, ',') AS other_steps
 FROM duckdb_optimizers()
 WHERE name <> 'unused_columns'
 ";
@@ -31,7 +31,7 @@ pub(crate) fn turn_off(names: &str) -> String {
 
 /// The statement that makes each table and then each view of the database.
 pub(crate) const SCHEMA: &str = "
-SELECT made.sql AS statement
+SELECT made.sql AS made_by
 FROM (
     SELECT
         t.sql,

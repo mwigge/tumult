@@ -2769,7 +2769,7 @@ SET SESSION explain_output = 'physical_only';
 SET SESSION enable_optimizer = false;
 
 -- tumult-lake/src/sql/caller.rs:OTHER_OPTIMIZERS
-SELECT string_agg(name, ',') AS names
+SELECT string_agg(name, ',') AS other_steps
 FROM duckdb_optimizers()
 WHERE name <> 'unused_columns';
 
@@ -2777,7 +2777,7 @@ WHERE name <> 'unused_columns';
 SET GLOBAL disabled_optimizers = 'filter_pushdown,top_n';
 
 -- tumult-lake/src/sql/caller.rs:SCHEMA
-SELECT made.sql AS statement
+SELECT made.sql AS made_by
 FROM (
     SELECT
         t.sql,
