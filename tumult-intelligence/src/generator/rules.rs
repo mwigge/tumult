@@ -66,7 +66,6 @@ impl Fired {
 /// What the rules read about one fault on one target.
 pub(crate) struct Facts<'a> {
     pub(crate) target: &'a str,
-    pub(crate) function: &'a str,
     /// The runs of this fault on this target that came to a verdict on it,
     /// oldest first. A run that ended before its fault, or was broken off,
     /// tested nothing: the fault is as it was before that run.
@@ -107,7 +106,6 @@ impl<'a> Facts<'a> {
         runs.sort_by_key(|run| run.started_at_ns);
         Self {
             target,
-            function,
             runs,
             passed_on_target,
             slos: knowledge
@@ -168,14 +166,14 @@ pub(crate) fn finding_without_retest(facts: &Facts<'_>) -> Option<Fired> {
         ]),
         says: if last.status.eq_ignore_ascii_case(FAILED) {
             format!(
-                "The last run of {} on {} failed: a step of it did not do what the plan says, so \
-                 the run shows nothing yet.",
-                facts.function, facts.target
+                "The last test of this kind on {} failed: a step of it did not do what the plan \
+                 says, so it shows nothing yet.",
+                facts.target
             )
         } else {
             format!(
-                "The last run of {} on {} ended {}, and no run since shows a fix.",
-                facts.function, facts.target, last.status
+                "The last test of this kind on {} did not pass, and no run since shows a fix.",
+                facts.target
             )
         },
     })
@@ -361,7 +359,7 @@ pub(crate) fn never_tested(facts: &Facts<'_>) -> Option<Fired> {
     Some(Fired {
         rule: NEVER_TESTED,
         inputs: inputs([("runs", "0".to_string())]),
-        says: format!("No run tested {} on {}.", facts.function, facts.target),
+        says: format!("No test of this kind ran on {} yet.", facts.target),
     })
 }
 
@@ -383,8 +381,8 @@ pub(crate) fn tested_long_ago(facts: &Facts<'_>) -> Option<Fired> {
             ("days", days.to_string()),
         ]),
         says: format!(
-            "The last run of {} on {} is {days} days older than the newest run.",
-            facts.function, facts.target
+            "The last test of this kind on {} is {days} days older than the newest run.",
+            facts.target
         ),
     })
 }
@@ -402,7 +400,7 @@ impl Fired {
         self.inputs
             .retain(|name, _| name.as_str() == "last_started_at_ns");
         self.says = format!(
-            "The last run of the fault here is more than {} days old.",
+            "The last test of this kind here is more than {} days old.",
             LONG_AGO_NS / DAY_NS
         );
         self
@@ -452,7 +450,6 @@ mod tests {
     fn facts(runs: &[FaultRun], as_of_day: Option<i64>) -> Facts<'_> {
         Facts {
             target: "cache",
-            function: F,
             runs: runs.iter().collect(),
             passed_on_target: false,
             slos: Vec::new(),
@@ -488,6 +485,32 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The name of the function has a field of its own beside the reasons.
+    #[test]
+    fn a_reason_speaks_of_the_test_and_names_no_function() {
+        let says = |status: &str, as_of| {
+            let fired = fire(&facts(&[run(status, 1)], Some(as_of)));
+            fired.into_iter().map(|f| f.says).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            says("halted", 2),
+            ["The last test of this kind on cache did not pass, and no run since shows a fix."]
+        );
+        assert_eq!(
+            says("failed", 2),
+            [
+                "The last test of this kind on cache failed: a step of it did not do what the \
+                 plan says, so it shows nothing yet."
+            ]
+        );
+        assert_eq!(
+            says("completed", 91),
+            ["The last test of this kind on cache is 90 days older than the newest run."]
+        );
+        let never = never_tested(&facts(&[], None)).unwrap();
+        assert_eq!(never.says, "No test of this kind ran on cache yet.");
     }
 
     #[test]

@@ -997,6 +997,7 @@ fn routes() -> Router<ApiState> {
         .route("/api/authoring/scaffold", post(authoring::scaffold))
         .route("/api/backlog", get(backlog::backlog))
         .route("/api/candidates", get(drafts::candidates))
+        .route("/api/candidates/{id}", get(drafts::candidate))
         .route("/api/drafts", post(drafts::create))
         .route("/api/drafts/{id}", get(drafts::detail))
         .route("/api/registry", get(runs::registry_list))

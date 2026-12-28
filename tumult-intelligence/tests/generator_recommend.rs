@@ -163,6 +163,16 @@ fn recommend_adds_the_candidates_and_keeps_every_field_it_had() {
         recommend(&options).unwrap()
     };
     assert!(text.contains("Suggested experiments"), "{text}");
+    let summary = |candidate: &Value| {
+        let words = |name: &str| candidate["summary"][name].as_str().unwrap().to_string();
+        (words("does"), words("passes"))
+    };
+    let (does, passes) = summary(&with["candidates"][0]);
+    let lines = format!(
+        "1. {does}\n   {passes}\n   Test: {} on def:redis-chaos\n",
+        with["candidates"][0]["function"].as_str().unwrap()
+    );
+    assert!(text.contains(&lines), "{lines} is not in {text}");
     assert!(
         text.contains("tumult-containers::pause-container on def:redis-chaos"),
         "{text}"

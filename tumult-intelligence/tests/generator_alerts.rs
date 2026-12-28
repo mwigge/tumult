@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use serde_json::{json, Value};
 use tumult_core::engine::parse_experiment;
 use tumult_core::types::{
-    Activity, ActivityType, Experiment, ExperimentStatus, ExperimentTarget, Provider,
+    Activity, ActivityType, Experiment, ExperimentStatus, ExperimentTarget, Hypothesis, Provider,
 };
 use tumult_intelligence::generator::{
     AlertSuggestion, Candidate, FitTable, FromAlerts, Lake, TargetClass, ALERTED_WITHOUT_TEST,
@@ -302,6 +302,230 @@ fn every_row_of_the_table_leads_from_an_alert_to_a_draft() {
         }
     }
     assert_eq!(functions.len(), 12, "{functions:?}");
+}
+
+/// The words of each test that an alert can lead to: what it does to which
+/// service and for how long, and when it passes. No name of a function, a
+/// plugin or a rule is in them.
+#[test]
+fn each_test_of_the_table_is_told_in_two_short_sentences() {
+    const SLOW_QUERY: [&str; 2] = [
+        "Run one query on shop that takes 100 milliseconds",
+        "It must stay healthy.",
+    ];
+    let words = [
+        (
+            "down on container",
+            [
+                "Stop shop without warning, and start it again after 2 seconds",
+                "Its container must run again within 10 seconds.",
+            ],
+        ),
+        (
+            "hangs on redis",
+            [
+                "Make everyone who uses shop wait for 5 seconds",
+                "It must answer again within 15 seconds.",
+            ],
+        ),
+        (
+            "hangs on container",
+            [
+                "Freeze shop for 4 seconds",
+                "Its container must run again within 10 seconds.",
+            ],
+        ),
+        (
+            "connections-full on postgres",
+            [
+                "Open 50 connections to shop and hold them for 30 seconds",
+                "It must stay healthy.",
+            ],
+        ),
+        (
+            "connections-lost on postgres",
+            [
+                "Close all open connections to shop once",
+                "It must stay healthy.",
+            ],
+        ),
+        (
+            "connections-lost on mysql",
+            [
+                "Close all open connections to shop once",
+                "It must stay healthy.",
+            ],
+        ),
+        ("slow-queries on postgres", SLOW_QUERY),
+        (
+            "locks on postgres",
+            [
+                "Lock the table lines of shop for 10 seconds",
+                "It must stay healthy.",
+            ],
+        ),
+        (
+            "locks on mysql",
+            [
+                "Lock the table lines of shop for 10 seconds",
+                "It must stay healthy.",
+            ],
+        ),
+        (
+            "traffic on http-service",
+            [
+                "Send shop the traffic of its busiest minute for 2 minutes",
+                "At most 1 of 100 requests may fail, and 95 of 100 must be answered within 20 \
+                 milliseconds.",
+            ],
+        ),
+        ("slow on postgres", SLOW_QUERY),
+        (
+            "slow on k8s-workload",
+            [
+                "Slow down the network of one pod of shop for 30 seconds",
+                "It must stay healthy.",
+            ],
+        ),
+        (
+            "cpu on k8s-workload",
+            [
+                "Keep the CPU of one pod of shop busy for 30 seconds",
+                "It must stay healthy.",
+            ],
+        ),
+    ];
+    let table = FitTable::bundled().unwrap();
+    let mut told = Vec::new();
+    for symptom in &table.symptoms {
+        for test in &symptom.tests {
+            let made = Made::new(&[shop(test.class, "staging")]);
+            made.served();
+            made.alerted(&[alert(&format!("Shop {}", symptom.words[0]), 5)], 5);
+            let suggestion = made.suggestion();
+            let summary = &candidate_of(&suggestion).summary;
+            let row = format!("{} on {}", symptom.id, test.class.as_str());
+            let steps = summary.steps.join(" ");
+            assert!(steps.contains(&summary.does), "{row}: {steps}");
+            assert!(!steps.contains("::"), "{row}: {steps}");
+            assert!(!steps.contains(&test.function), "{row}: {steps}");
+            told.push((row, [summary.does.clone(), summary.passes.clone()]));
+        }
+    }
+    let told: Vec<_> = told
+        .iter()
+        .map(|(row, [does, passes])| (row.as_str(), [does.as_str(), passes.as_str()]))
+        .collect();
+    assert_eq!(told, words);
+}
+
+/// With a health check of the service, the test looks at more than its
+/// container, and says so.
+#[test]
+fn a_test_with_a_health_check_says_that_the_service_must_be_back() {
+    let mut experiment = shop(TargetClass::Container, "staging");
+    let check = [("url", "http://shop.lab:8080/health")];
+    let mut check = step("tumult-http::check", true, &check);
+    check.activity_type = ActivityType::Probe;
+    experiment.steady_state_hypothesis = Some(Hypothesis {
+        title: "shop answers".into(),
+        probes: vec![check],
+    });
+    let made = Made::new(&[experiment]);
+    made.alerted(&[alert("ShopNotReady", 5)], 5);
+
+    let suggestion = made.suggestion();
+
+    let summary = &candidate_of(&suggestion).summary;
+    assert_eq!(summary.does, "Freeze shop for 4 seconds");
+    assert_eq!(summary.passes, "It must be back within 10 seconds.");
+    assert_eq!(
+        summary.steps,
+        [
+            "Check that shop is healthy. If it is not, the test ends here and changes nothing.",
+            "Freeze shop for 4 seconds.",
+            "Look at shop all the time. The test stops when it is not back within 10 seconds of \
+             the start of step 2.",
+            "When the test stops early, Tumult undoes the change too.",
+        ]
+    );
+}
+
+/// What a person sets in a draft is what its words say.
+#[test]
+fn the_words_of_a_draft_follow_the_values_that_a_person_set() {
+    let cases: [(TargetClass, &str, &str, &str, [&str; 2]); 6] = [
+        (
+            TargetClass::Redis,
+            "ShopNotReady",
+            "duration",
+            "20000",
+            [
+                "Make everyone who uses shop wait for 20 seconds",
+                "It must answer again within 30 seconds.",
+            ],
+        ),
+        (
+            TargetClass::Postgres,
+            "ShopConnectionsLost",
+            "only_idle",
+            "true",
+            [
+                "Close all idle connections to shop once",
+                "It must stay healthy.",
+            ],
+        ),
+        (
+            TargetClass::Postgres,
+            "ShopTooManyConnections",
+            "connection_count",
+            "1",
+            [
+                "Open 1 connection to shop and hold it for 30 seconds",
+                "It must stay healthy.",
+            ],
+        ),
+        (
+            TargetClass::Postgres,
+            "ShopSlowQueries",
+            "latency_ms",
+            "1500",
+            [
+                "Run one query on shop that takes 1.5 seconds",
+                "It must stay healthy.",
+            ],
+        ),
+        (
+            TargetClass::Postgres,
+            "ShopDeadlock",
+            "duration",
+            "60",
+            [
+                "Lock the table lines of shop for 1 minute",
+                "It must stay healthy.",
+            ],
+        ),
+        (
+            TargetClass::HttpService,
+            "ShopHighTraffic",
+            "duration_s",
+            "90",
+            [
+                "Send shop the traffic of its busiest minute for 90 seconds",
+                "At most 1 of 100 requests may fail, and 95 of 100 must be answered within 20 \
+                 milliseconds.",
+            ],
+        ),
+    ];
+    for (class, name, value, set, words) in cases {
+        let made = Made::new(&[shop(class, "staging")]);
+        made.served();
+        made.alerted(&[alert(name, 5)], 5);
+        let id = candidate_of(&made.suggestion()).id.clone();
+        let values = BTreeMap::from([(value.to_string(), set.to_string())]);
+        let summary = made.lake().draft(&id, &values).unwrap().summary;
+        assert_eq!([summary.does.as_str(), &summary.passes], words, "{name}");
+    }
 }
 
 #[test]

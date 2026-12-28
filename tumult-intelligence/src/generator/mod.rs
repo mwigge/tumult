@@ -16,6 +16,7 @@ mod load;
 mod ownership;
 mod registered;
 mod rules;
+mod summary;
 mod target;
 
 pub use alerts::{
@@ -36,4 +37,5 @@ pub use rules::{
     Fired, ALERTED_WITHOUT_TEST, DEPENDENCY_WITHOUT_FALLBACK, FINDING_WITHOUT_RETEST, NEVER_TESTED,
     PEAK_WITHOUT_LOAD_TEST, RULES, SLO_WITHOUT_EXPERIMENT, TESTED_LONG_AGO,
 };
+pub use summary::Summary;
 pub use target::{Known, Target};

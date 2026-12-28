@@ -1,11 +1,11 @@
-// From a candidate of the generator to the page of its draft.
+// From a suggested test to a draft that a run can be asked for of.
 
 import { api } from './api';
-import { draftHref } from './drafts';
+import type { DraftDetail } from './types';
 
-/** Make the draft of `candidate`; the address of its page. */
-export async function draftOf(candidate: string): Promise<string> {
+/** Keep the draft of `candidate`, or find the one there is. */
+export async function draftOf(candidate: string): Promise<DraftDetail> {
     const made = await api.makeDraft(candidate);
     if (!made.valid) throw new Error(`The daemon would not run it: ${made.error}`);
-    return draftHref(made);
+    return made;
 }

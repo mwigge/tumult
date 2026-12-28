@@ -117,10 +117,10 @@ async fn an_alert_becomes_a_run_that_only_production_wants_another_person_for() 
     assert_eq!(one["alerts"]["names"], json!(["CacheDown"]));
     assert_eq!(one["came_back"], false);
     assert_eq!(one["test"]["function"], "tumult-containers::kill-container");
-    assert!(one["test"]["does"]
-        .as_str()
-        .unwrap()
-        .contains("starts it again"));
+    assert_eq!(
+        one["test"]["summary"]["does"],
+        "Stop cache without warning, and start it again after 2 seconds"
+    );
     let run = asked_for(&p, &p.root, one).await;
     let (status, body) = approve(&p.srv.base, &p.root, &run).await;
     assert_eq!((status, &body["state"]), (200, &json!("queued")), "{body}");
@@ -251,6 +251,14 @@ async fn each_alert_says_which_test_it_leads_to_or_why_there_is_none() {
     assert_eq!(down["can_make"], true, "{down}");
     assert_eq!(down["suggestion"], one["id"]);
     assert_eq!(down["candidate"], one["test"]["candidate"]);
+    let summary = &one["test"]["summary"];
+    assert!(summary["passes"].is_string(), "{one}");
+    assert_eq!(&down["summary"], summary);
+    let path = "/api/candidates?limit=50";
+    let (_, candidates) = get_auth(&p.srv.base, path, &p.olga).await;
+    let all = candidates["candidates"].as_array().unwrap();
+    let same = all.iter().find(|other| other["id"] == down["candidate"]);
+    assert_eq!(&same.unwrap()["summary"], summary, "the same words");
     assert_eq!(
         (&list["total"], &list["without_a_test"]),
         (&json!(1), &json!(1))

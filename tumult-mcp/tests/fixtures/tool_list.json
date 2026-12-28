@@ -1659,6 +1659,28 @@
                   }
                 ]
               },
+              "summary": {
+                "properties": {
+                  "does": {
+                    "type": "string"
+                  },
+                  "passes": {
+                    "type": "string"
+                  },
+                  "steps": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "does",
+                  "passes",
+                  "steps"
+                ],
+                "type": "object"
+              },
               "target": {
                 "type": "string"
               },
@@ -1712,6 +1734,7 @@
               "function",
               "probe",
               "proves",
+              "summary",
               "target",
               "tier",
               "why"

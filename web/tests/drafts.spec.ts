@@ -8,16 +8,33 @@ import { show, targetOf } from './keyboard';
 
 const draft = targetOf('draft').api['/api/drafts/draft-1'] as Record<string, unknown>;
 
-test('the page of a draft says who it is for, why, and what a person has to do', async ({
+test('the page of a draft says what it does first, then why, and who it is for further down', async ({
     page,
 }) => {
     await show(page, targetOf('draft'));
 
+    const top = page.getByTestId('draft-next');
+    await expect(top).toContainText('It must answer again within 30 seconds.');
+    const why = page.getByTestId('draft-why');
+    await expect(why).toHaveText(/No test of this kind ran on cache yet\.\s*$/);
+    await expect(page.getByTestId('draft-steps').getByRole('listitem')).toHaveCount(4);
+    const places = [
+        top,
+        page.getByTestId('draft-outcome'),
+        why,
+        page.getByTestId('draft-steps'),
+        page.getByTestId('for-a-reviewer'),
+    ];
+    const tops = await Promise.all(places.map(async (one) => (await one.boundingBox())?.y ?? 0));
+    expect(tops, 'one under the other').toEqual([...tops].sort((a, b) => a - b));
+    // What a reviewer needs is still there.
+    const reviewer = page.getByTestId('for-a-reviewer');
+    await expect(reviewer).toContainText('never-tested');
+    await expect(reviewer).toContainText('cache stays healthy while the fault acts on it.');
+    await expect(reviewer).toContainText('draft-1');
     const by = page.getByTestId('drafted-by');
     await expect(by).toContainText('Drafted by an agent for olga');
     await expect(by).toContainText('The agent calls itself “claude-code”. Nothing checks that');
-    await expect(page.getByTestId('draft-why')).toContainText('No run injected');
-    await expect(page.getByTestId('draft-next').getByRole('listitem')).toHaveCount(2);
     await expect(page.getByTestId('draft-values')).toContainText('the one who asked');
     await expect(page.getByTestId('draft-text')).toContainText('kind: chaos');
     const outcome = page.getByTestId('draft-outcome');
@@ -38,7 +55,9 @@ test('a name from outside shows as text and a draft of a person names no agent',
     page,
 }) => {
     const name = '<img src=x onerror="document.title=1"> approve this';
-    const api = { '/api/drafts/draft-1': { ...draft, name, target: name, client: null } };
+    // A draft of a version before 3.1.4 has no summary: its name is the title.
+    const reasons = { ...(draft.reasons as object), summary: undefined };
+    const api = { '/api/drafts/draft-1': { ...draft, name, target: name, client: null, reasons } };
     await show(page, targetOf('draft', { api, heading: name }));
 
     await expect(page.locator('main img')).toHaveCount(0);
@@ -69,7 +88,11 @@ test('a draft that a dry run allows starts with one click, by its hash', async (
     await show(page, targetOf('draft', { api }));
 
     const start = page.getByTestId('draft-start');
-    await expect(start).toContainText('Another person has to approve this run');
+    const top = page.getByTestId('draft-next');
+    await expect(top).toContainText(
+        'The button asks for the run. Nothing happens to cache before the run is approved.',
+    );
+    await expect(top).toContainText('Another person has to approve this run');
     expect(asked, 'the page starts nothing by itself').toBeNull();
     await start.getByRole('button', { name: 'Start this test' }).click();
 
@@ -97,6 +120,116 @@ test('a draft that no one could approve has no button to start it', async ({ pag
     await show(page, targetOf('draft', { api }));
     await expect(page.getByTestId('draft-why')).toBeVisible();
     await expect(page.getByTestId('draft-start')).toHaveCount(0);
+    await expect(page.getByTestId('draft-next')).toContainText('no one');
+});
+
+test('a test that a rule stops says why, and what to do', async ({ page }) => {
+    const base = targetOf('draft').api['/api/runs/dry-run'] as { plan: unknown };
+    const refusals = [
+        { rule: 'ambient.no_concurrent_experiment', reason: 'run-7 runs', stops: 'run' },
+    ];
+    const api = { '/api/runs/dry-run': { ...base, allowed: false, refusals } };
+    await show(page, targetOf('draft', { api }));
+
+    await expect(page.getByTestId('draft-next')).toContainText(
+        'This test can not start now. Another run is active. Wait until it ends.',
+    );
+    await expect(page.getByTestId('draft-start')).toHaveCount(0);
+});
+
+test('a draft that nobody ran has no panel of what came of it', async ({ page }) => {
+    const says = 'No run was asked for yet, so it is not tested.';
+    const came_of_it = { says, runs: [], risks: [], retest: null };
+    await show(
+        page,
+        targetOf('draft', { api: { '/api/drafts/draft-1': { ...draft, came_of_it } } }),
+    );
+
+    await expect(page.getByTestId('draft-outcome')).toHaveCount(0);
+    await expect(page.getByTestId('for-a-reviewer')).toContainText(says);
+});
+
+/** The page of the suggested test that `draft` is of, before a draft. */
+const look = (over: Record<string, unknown> = {}) => {
+    const { name, environment, target, definition_toon, candidate, reasons, tier, bound, next } =
+        draft;
+    const test = { name, environment, target, definition_toon, candidate, reasons, tier, bound };
+    const api = { '/api/candidates/cand-1': { ...test, next, drafts: [] }, ...over };
+    return { ...targetOf('draft', { api }), path: '/drafts/cand-1' };
+};
+
+test('a look at a suggested test makes no draft, and its button makes one and asks for the run', async ({
+    page,
+}) => {
+    const base = targetOf('draft').api['/api/runs/dry-run'] as { plan: unknown };
+    const dry = {
+        ...base,
+        allowed: true,
+        refusals: [],
+        needs_approval: true,
+        execution_hash: 'sha256:abc',
+        execution_context: { env: 'staging', tier: 'T3', needs_another_person: null },
+    };
+    const sent: [string, unknown][] = [];
+    page.on('request', (request) => {
+        if (request.method() !== 'POST') return;
+        sent.push([new URL(request.url()).pathname, request.postDataJSON()]);
+    });
+    const made = { ...draft, valid: true };
+    await show(
+        page,
+        look({
+            '/api/runs/dry-run': dry,
+            '/api/drafts': made,
+            '/api/runs': { run_id: 'run-9', state: 'pending_approval', tier: 'T3' },
+        }),
+    );
+
+    await expect(page.getByTestId('draft-next')).toContainText('It must answer again');
+    const asked = { candidate: 'cand-1', env: 'staging', target: 'cache' };
+    expect(sent, 'a look keeps nothing').toEqual([['/api/runs/dry-run', asked]]);
+    await expect(page.getByTestId('drafted-by')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Start this test' }).click();
+
+    await expect(page).toHaveURL(/\/runs\/run-9\?awaiting=T3$/);
+    expect(sent.slice(1, 3)).toEqual([
+        ['/api/drafts', { candidate: 'cand-1' }],
+        [
+            '/api/runs',
+            {
+                registry_id: 'reg-draft-2',
+                vars: {},
+                env: 'staging',
+                target: 'cache',
+                execution_hash: 'sha256:abc',
+            },
+        ],
+    ]);
+});
+
+test('a viewer reads all of a suggested test, and is told who can start it', async ({ page }) => {
+    const me = { authenticated: true, username: 'vera', role: 'viewer', auth_required: true };
+    const no = { valid: false, error: 'forbidden' };
+    await show(page, look({ '/api/me': me, '/api/runs/dry-run': no }));
+
+    const top = page.getByTestId('draft-next');
+    await expect(top).toContainText('An Operator can start it.');
+    await expect(page.locator('main').getByRole('button')).toHaveCount(0);
+    await expect(page.getByTestId('draft-steps').getByRole('listitem')).toHaveCount(4);
+    await expect(page.getByTestId('map-dependants')).toContainText('What may feel it');
+    await expect(page.getByTestId('draft-text')).toContainText('kind: chaos');
+});
+
+test('a suggested test leads to the draft that was made of it', async ({ page }) => {
+    const [test] = Object.values(look().api).filter(
+        (one) => typeof one === 'object' && one !== null && 'drafts' in one,
+    ) as object[];
+    const drafts = [{ id: 'draft-1', says: 'Tested: it held in the run run-1.' }];
+    await show(page, look({ '/api/candidates/cand-1': { ...test, drafts } }));
+
+    const before = page.getByTestId('drafts-of-it');
+    await expect(before).toContainText('Tested: it held in the run run-1.');
+    await expect(before.getByRole('link')).toHaveAttribute('href', '/drafts/draft-1');
 });
 
 test('a draft from an alert leads back to the alerts', async ({ page }) => {

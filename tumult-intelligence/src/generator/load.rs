@@ -16,6 +16,7 @@ use super::draft::{
 };
 use super::fit::{FitTable, MaySet, Property};
 use super::knowledge::Peak;
+use super::summary;
 use super::target::Target;
 
 /// The function a load candidate names: no plugin has it, the runner starts
@@ -48,6 +49,14 @@ fn rate(peak: &Peak) -> u32 {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // clamped
     let rate = a_second(peak).ceil().clamp(1.0, f64::from(MAX_LOAD_RPS)) as u32;
     rate
+}
+
+/// The most errors of the load, as a share of its requests.
+const ERRORS: f64 = 0.01;
+
+/// The longest answer of 95 of 100 requests: twice that of the minute.
+fn slowest_ms(peak: &Peak) -> f64 {
+    (2.0 * peak.p95_ms).ceil().max(1.0)
 }
 
 /// How many users give about the requests of `peak`: the requests a second
@@ -208,6 +217,12 @@ pub(crate) fn draft(
         },
         probe,
         rollback: None,
+        summary: summary::of_a_load(
+            &target.label,
+            seconds_as_float(seconds),
+            ERRORS * 100.0,
+            slowest_ms(peak),
+        ),
     })
 }
 
@@ -233,12 +248,17 @@ fn objectives(peak: &Peak) -> Vec<NfrObjective> {
         slo: None,
     };
     vec![
-        objective("few-errors", NfrKind::Availability, "load.error_rate", 0.01),
+        objective(
+            "few-errors",
+            NfrKind::Availability,
+            "load.error_rate",
+            ERRORS,
+        ),
         objective(
             "answers-in-time",
             NfrKind::Latency,
             "load.latency_p95_ms",
-            (2.0 * peak.p95_ms).ceil().max(1.0),
+            slowest_ms(peak),
         ),
     ]
 }

@@ -234,11 +234,21 @@ const draft = {
     client: 'claude-code',
     candidate: 'cand-1',
     reasons: {
+        summary: {
+            does: 'Freeze cache for 20 seconds',
+            passes: 'It must answer again within 30 seconds.',
+            steps: [
+                'Check that cache is healthy. If it is not, the test ends here and changes nothing.',
+                'Freeze cache for 20 seconds.',
+                'Look at cache all the time. The test stops when it is not back within 30 seconds of the start of step 2.',
+                'The change ends by itself, also when the test stops early.',
+            ],
+        },
         function: 'tumult-db-redis::simulate-hang',
         why: [
             {
                 rule: 'never-tested',
-                says: 'No run injected tumult-db-redis::simulate-hang on cache.',
+                says: 'No test of this kind ran on cache yet.',
                 inputs: { runs: '0' },
             },
         ],
@@ -835,7 +845,7 @@ export const PAGES: SnapshotPage[] = [
     {
         name: 'draft',
         path: '/drafts/draft-1',
-        heading: 'simulate-hang on cache',
+        heading: 'Freeze cache for 20 seconds',
         api: {
             '/api/drafts/draft-1': draft,
             '/api/runs/dry-run': { valid: true, registry_id: 'reg-draft-2', plan: { scope } },

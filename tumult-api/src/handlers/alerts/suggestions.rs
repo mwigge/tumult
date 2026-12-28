@@ -2,9 +2,8 @@
 //!
 //! * `GET /api/alerts/suggestions?environment=` (Viewer) lists them, the
 //!   newest alert first: one for each kind of alert on each service, with how
-//!   many alerts came, what the test does and what it shows, and the id of
-//!   the candidate that `POST /api/drafts` makes a draft of. The ones that a
-//!   person put away stand apart, each with the reason.
+//!   many alerts came, the summary of the test, and the id of the candidate
+//!   that `POST /api/drafts` makes a draft of. The ones that a person put away stand apart, each with the reason.
 //! * `POST /api/alerts/suggestions/{id}/put-away` (Operator) puts one away
 //!   with a reason. It comes back when an alert of its kind starts after that.
 //!
@@ -103,11 +102,11 @@ impl AlertTests {
             );
         }
         match &one.came_of_it {
-            FromAlerts::Suggested { candidate, does } => json!({
+            FromAlerts::Suggested { candidate, .. } => json!({
                 "can_make": true,
                 "suggestion": one.id,
                 "candidate": candidate.id,
-                "does": does,
+                "summary": candidate.summary,
             }),
             FromAlerts::PutAway => {
                 let mut told = no_test(
@@ -148,12 +147,11 @@ fn shown(one: &AlertSuggestion) -> Value {
         "came_back": one.came_back(),
         "put_away": one.put_away,
     });
-    if let FromAlerts::Suggested { candidate, does } = &one.came_of_it {
+    if let FromAlerts::Suggested { candidate, .. } = &one.came_of_it {
         told["test"] = json!({
             "candidate": candidate.id,
             "function": candidate.function,
-            "does": does,
-            "shows": candidate.proves.hypothesis,
+            "summary": candidate.summary,
             "blast_radius": candidate.blast_radius,
             "on_a_service": candidate.on_a_service,
         });

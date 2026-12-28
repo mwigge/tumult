@@ -19,6 +19,7 @@ use super::load;
 use super::rules::{
     alerted_without_test, busiest_minute, fire, peak_without_load_test, Facts, Fired,
 };
+use super::summary::Summary;
 use super::target::{Known, Target};
 
 /// What a candidate would prove.
@@ -47,6 +48,8 @@ pub struct Candidate {
     /// The same for the same target, environment and fault, so a caller can
     /// ask for the draft of it later.
     pub id: String,
+    /// What it does, in the words that every reader gets.
+    pub summary: Summary,
     /// `fault` or `load`.
     pub kind: &'static str,
     /// The id of the target node.
@@ -467,6 +470,7 @@ fn candidate(
         fault,
         probe,
         rollback,
+        summary,
     } = match acts {
         Acts::Fault(entry) => draft(entry, target, table, plugins, values)?,
         Acts::Load(peak) => load::draft(target, peak, table, plugins, values)?,
@@ -477,6 +481,7 @@ fn candidate(
     let environment = target.environment.clone().unwrap_or_default();
     Ok(Candidate {
         id: candidate_id(target, acts),
+        summary,
         kind: match acts {
             Acts::Fault(_) => "fault",
             Acts::Load(_) => "load",
