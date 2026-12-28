@@ -17,6 +17,8 @@ use tumult_plugin::discovery::DiscoveredPlugin;
 use tumult_plugin::manifest::{ArgumentType, ScriptArgument, ScriptPluginManifest, TargetKind};
 use tumult_plugin::native::NativeExecutorRegistry;
 
+use super::alerts::{symptoms_of, Symptom};
+
 /// The data of the fit table that no manifest holds.
 const TABLE: &str = include_str!("table.toon");
 
@@ -104,6 +106,10 @@ pub enum Property {
     Database,
     /// The name of a Kubernetes object, such as a deployment.
     Name,
+    /// The labels of the pods of a Kubernetes workload, such as `app=web`.
+    Selector,
+    /// The name of a table of [`Property::Database`].
+    Table,
 }
 
 impl Property {
@@ -135,6 +141,8 @@ impl Property {
             Self::Port => "port",
             Self::Database => "database",
             Self::Name => "name",
+            Self::Selector => "selector",
+            Self::Table => "table",
         }
     }
 
@@ -142,7 +150,7 @@ impl Property {
     /// such as its port or its database.
     #[must_use]
     pub fn names_the_target(self) -> bool {
-        !matches!(self, Self::Port | Self::Database)
+        !matches!(self, Self::Port | Self::Database | Self::Table)
     }
 }
 
@@ -220,6 +228,10 @@ pub struct FitEntry {
     /// For a fault that takes the target down by design: for how long.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outage: Option<Outage>,
+    /// For a fault whose step returns at once: the seconds it goes on after
+    /// that. The method waits for its end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub goes_on_for_s: Option<i64>,
 }
 
 /// The seconds that a look of the guard waits for an answer of a target that
@@ -341,6 +353,8 @@ pub struct FitTable {
     /// The functions of the catalog with no `fits` and not on the list of
     /// [`Self::never`]. Empty for the bundled plugins: a test checks it.
     pub unplaced: Vec<String>,
+    /// Which kind of alert leads to which of the faults.
+    pub symptoms: Vec<Symptom>,
 }
 
 /// The part of a manifest the fit table reads.
@@ -421,10 +435,13 @@ struct EndRow {
     in_a_second: Option<i64>,
     #[serde(default)]
     back_within_s: Option<i64>,
+    #[serde(default)]
+    goes_on_for_s: Option<i64>,
 }
 
-/// How a fault ends, and the outage it plans.
-type Ends = (Ending, Option<Outage>);
+/// How a fault ends, the outage it plans, and how long it goes on after its
+/// step.
+type Ends = (Ending, Option<Outage>, Option<i64>);
 
 impl EndRow {
     /// The outage of the row: a fault that a rollback undoes is held, and one
@@ -460,6 +477,7 @@ impl EndRow {
     fn ending(self) -> Result<((String, String), Ends), TableError> {
         let id = format!("{}::{}", self.plugin, self.function);
         let outage = self.outage(&id)?;
+        let goes_on_for_s = self.goes_on_for_s;
         let ending = match (self.by.as_str(), self.after, self.undo, self.killed) {
             ("itself", Some(after), None, Some(killed)) => Ending::Itself { after, killed },
             ("rollback", None, Some(undo), None) => Ending::Rollback {
@@ -472,7 +490,10 @@ impl EndRow {
                 )))
             }
         };
-        Ok(((self.plugin, self.function), (ending, outage)))
+        Ok((
+            (self.plugin, self.function),
+            (ending, outage, goes_on_for_s),
+        ))
     }
 }
 
@@ -491,6 +512,10 @@ struct NativeSource {
     from: Option<Property>,
     #[serde(default)]
     value: Option<String>,
+    /// A step of a draft must give it, also when the function takes another
+    /// argument in its place.
+    #[serde(default)]
+    required: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -508,10 +533,12 @@ impl FitTable {
     ///
     /// As [`Self::of`].
     pub fn bundled() -> Result<Self, TableError> {
-        Self::of(
+        let mut table = Self::of(
             &tumult_plugin::discovery::bundled().plugins,
             tumult_exec::native_registry(),
-        )
+        )?;
+        table.symptoms = symptoms_of(&table)?;
+        Ok(table)
     }
 
     /// The fit table of `scripts` and `native`.
@@ -562,9 +589,10 @@ impl FitTable {
                 continue;
             }
             match ends.remove(&(entry.plugin.clone(), entry.function.clone())) {
-                Some((ending, outage)) => {
+                Some((ending, outage, goes_on_for_s)) => {
                     entry.ending = Some(ending);
                     entry.outage = outage;
+                    entry.goes_on_for_s = goes_on_for_s;
                 }
                 None => fit.unplaced.push(format!("{} (how it ends)", entry.id())),
             }
@@ -756,6 +784,7 @@ impl FitTable {
                 native: false,
                 ending: None,
                 outage: None,
+                goes_on_for_s: None,
             });
         }
         Ok(())
@@ -890,7 +919,8 @@ fn is_secret(name: &str) -> bool {
 
 /// Where each argument of a script function takes its value from, sorted
 /// by name. A target argument takes the property of its kind, a port the
-/// port, and a text argument whose name ends in `database` the database.
+/// port, and a text argument whose name ends in `database` the database, or
+/// in `table` a table of it.
 pub(super) fn script_sources(
     manifest: &ScriptPluginManifest,
     arguments: &[ScriptArgument],
@@ -904,9 +934,13 @@ pub(super) fn script_sources(
                 .map(Property::of_target)
                 .or_else(|| argument.port_of.as_ref().map(|_| Property::Port))
                 .or_else(|| {
-                    let database =
-                        argument.kind == ArgumentType::Text && argument.name.ends_with("database");
-                    database.then_some(Property::Database)
+                    let named = |part: &str| {
+                        argument.kind == ArgumentType::Text && argument.name.ends_with(part)
+                    };
+                    let table = || named("table").then_some(Property::Table);
+                    named("database")
+                        .then_some(Property::Database)
+                        .or_else(table)
                 });
             ArgumentSource {
                 name: argument.name.clone(),
@@ -953,7 +987,7 @@ fn native_entry(
             let set = fit.arguments.iter().find(|s| s.name == d.name);
             ArgumentSource {
                 name: d.name.to_string(),
-                required: d.required,
+                required: d.required || set.is_some_and(|s| s.required),
                 from: set.and_then(|s| s.from),
                 value: set.and_then(|s| s.value.clone()),
                 default: None,
@@ -982,6 +1016,7 @@ fn native_entry(
         native: true,
         ending: None,
         outage: None,
+        goes_on_for_s: None,
     })
 }
 

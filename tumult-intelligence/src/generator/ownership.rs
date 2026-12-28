@@ -22,11 +22,12 @@ const OF_A_SERVER: [Property; 5] = [
 ];
 
 /// The properties that name something and no server.
-pub(super) const OF_NO_SERVER: [Property; 4] = [
+pub(super) const OF_NO_SERVER: [Property; 5] = [
     Property::Address,
     Property::AddressList,
     Property::Namespace,
     Property::Name,
+    Property::Selector,
 ];
 
 /// The properties that name a server.

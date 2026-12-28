@@ -314,6 +314,7 @@ fn traffic_and_a_load_of_no_named_environment_count_for_the_service() {
     let loaded = |environment: Option<&str>| {
         vec![Loaded {
             target: "cart".into(),
+            last_at_ns: 1,
             environment: environment.map(str::to_string),
         }]
     };

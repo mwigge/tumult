@@ -60,12 +60,11 @@ fn a_redis_node_is_offered_redis_faults_and_no_fault_of_another_database() {
 }
 
 /// The classes with no fault the generator offers: an HTTP service takes
-/// the faults of its container; a Kafka broker, a workload and a host have
-/// faults only a person runs.
-const NO_FAULT_OF_THEIR_OWN: [TargetClass; 4] = [
+/// the faults of its container; a Kafka broker and a host have faults only a
+/// person runs.
+const NO_FAULT_OF_THEIR_OWN: [TargetClass; 3] = [
     TargetClass::HttpService,
     TargetClass::KafkaBroker,
-    TargetClass::K8sWorkload,
     TargetClass::Host,
 ];
 

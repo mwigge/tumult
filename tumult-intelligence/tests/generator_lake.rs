@@ -680,10 +680,12 @@ fn what_a_caller_may_set_is_a_number_or_a_yes_or_no_for_every_fault() {
         settable,
         [
             "tumult-db-mysql::kill-connections only_idle",
+            "tumult-db-mysql::lock-table duration",
             "tumult-db-postgres::exhaust-connections connection_count",
             "tumult-db-postgres::exhaust-connections duration",
             "tumult-db-postgres::inject-latency latency_ms",
             "tumult-db-postgres::kill-connections only_idle",
+            "tumult-db-postgres::lock-table duration",
             "tumult-db-redis::block-clients duration",
             "tumult-db-redis::simulate-hang duration",
         ]

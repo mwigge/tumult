@@ -8077,6 +8077,7 @@ name = "tumult-intelligence"
 version = "3.1.3"
 dependencies = [
  "async-trait",
+ "chrono",
  "duckdb",
  "indexmap",
  "reqwest 0.12.28",

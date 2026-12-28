@@ -54,6 +54,7 @@ actions[12]:
   - name: lock-table
     script: actions/lock-table.sh
     description: Acquire exclusive lock on a table
+    fits[1]: postgres
     programs[6]: date,dirname,mktemp,psql,rm,sed
     arguments[7]:
       - name: duration

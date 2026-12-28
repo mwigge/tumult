@@ -1,0 +1,144 @@
+symptoms[19]:
+  - id: down
+    says: "it went down, or restarts again and again"
+    words[21]: down,"crash looping","crash loop",crashlooping,crashloopbackoff,crashed,killed,absent,restarted,restarting,"too many restarts","not running",offline,flapping,"target missing","all targets missing","job missing","instance missing","service unavailable","not available","is dead"
+    tests[1]:
+      - class: container
+        function: "tumult-containers::kill-container"
+        does: "stops the container at once, and starts it again"
+    no_test: "Tumult can take down a container that it knows by name. For this kind of system it has no such fault with a sure way back"
+    what_to_do: "Name the container of the service in a step of its experiment, or write the test yourself"
+  - id: hangs
+    says: "it does not answer, or is not healthy"
+    words[23]: "not ready",unhealthy,"not healthy",unresponsive,"not responding","not answering",unreachable,"probe failed","health check failed","healthcheck failed","healthcheck failing","no response",timeout,timeouts,"timed out",hang,hangs,hanging,stuck,frozen,"cluster state not ok","low uptime","container waiting"
+    tests[2]:
+      - class: redis
+        function: "tumult-db-redis::block-clients"
+        does: "makes every client of the cache wait for some seconds"
+      - class: container
+        function: "tumult-containers::pause-container"
+        does: "freezes the container for some seconds, and wakes it up again"
+    no_test: "Tumult can freeze a container that it knows by name. For this kind of system it has no such fault with a sure way back"
+    what_to_do: "Name the container of the service in a step of its experiment, or write the test yourself"
+  - id: connections-full
+    says: "it has too many connections"
+    words[15]: "too many connections","max connections","max connections reached","connections exhausted","connection exhaustion","connection pool exhausted","pool exhausted","connection limit","connections limit","rejected connections","connections high","high connections","connections near limit","connection saturation","connections saturated"
+    tests[1]:
+      - class: postgres
+        function: "tumult-db-postgres::exhaust-connections"
+        does: "opens many connections to the database, holds them for some seconds and closes them"
+    no_test: "Tumult can fill up the connections of PostgreSQL only"
+    what_to_do: "For another database, write a load test of the service that uses it"
+  - id: connections-lost
+    says: "it loses connections"
+    words[14]: "connection lost","connections lost","lost connection","lost connections","connection reset","connections reset","connection dropped","connections dropped","connection errors","aborted connections","connections aborted","broken connections",disconnected,"connection terminated"
+    tests[2]:
+      - class: postgres
+        function: "tumult-db-postgres::kill-connections"
+        does: "ends the open connections of the database once"
+      - class: mysql
+        function: "tumult-db-mysql::kill-connections"
+        does: "ends the open connections of the database once"
+    no_test: "Tumult can end the connections of PostgreSQL and MySQL only"
+    what_to_do: "Write the test yourself. The page Author shows what fits the service"
+  - id: slow-queries
+    says: "its queries are slow"
+    words[12]: "slow queries","slow query","query slow","queries slow","query latency","query duration","long running query","long running queries","long running transaction","long running transactions","long transaction","long transactions"
+    tests[1]:
+      - class: postgres
+        function: "tumult-db-postgres::inject-latency"
+        does: "runs one slow query in the database"
+    no_test: "Tumult can run a slow query in PostgreSQL only"
+    what_to_do: "Write the test yourself. The page Author shows what fits the service"
+  - id: locks
+    says: "its queries wait for a lock"
+    words[14]: "dead lock","dead locks",deadlock,deadlocks,"deadlock detected","lock wait","lock waits","too many locks","too many locks acquired","lock timeout","lock contention","locks high","table locked","blocked queries"
+    tests[2]:
+      - class: postgres
+        function: "tumult-db-postgres::lock-table"
+        does: "locks one table for some seconds, so that every query of it waits"
+      - class: mysql
+        function: "tumult-db-mysql::lock-table"
+        does: "locks one table for some seconds, so that every query of it waits"
+    no_test: "Tumult can lock a table of PostgreSQL and MySQL only"
+    what_to_do: "Write the test yourself. The page Author shows what fits the service"
+  - id: traffic
+    says: "it gets more traffic than usual"
+    words[16]: "high traffic","traffic high","traffic spike","maxed out","scale maximum","at maximum","too many requests","request rate high","high request rate","requests high","high qps","qps high","high rps","rps high","high query load",overloaded
+    tests[1]:
+      - class: http-service
+        function: "load::oha"
+        does: "sends the traffic of the busiest minute again"
+    no_test: "Tumult can send traffic to a service that answers HTTP, and this one is not known as one"
+    what_to_do: "Register an experiment with the technology http and a check of its address"
+  - id: slow
+    says: "it answers slowly"
+    words[14]: slow,slowness,latency,"high latency","latency high","response time","response times","slow response","slow responses","slow http","slow probe","probe slow",p95,p99
+    tests[2]:
+      - class: postgres
+        function: "tumult-db-postgres::inject-latency"
+        does: "runs one slow query in the database"
+      - class: k8s-workload
+        function: "tumult-kubernetes::pod_network_latency"
+        does: "makes the network of one pod slow for some seconds"
+    no_test: "The tools that slow a container down leave it slow when a run is broken off, so Tumult does not suggest them"
+    what_to_do: "Write the test yourself. The page Author shows what fits the service"
+  - id: cpu
+    says: "it is short of CPU"
+    words[14]: "high cpu","cpu high","cpu load","cpu usage high","cpu saturation","cpu pressure","cpu throttling",throttling,throttled,"high throttle rate","load average","high load","cpu steal","cpu exhausted"
+    tests[1]:
+      - class: k8s-workload
+        function: "tumult-kubernetes::pod_stress"
+        does: "keeps the CPU of one pod busy for some seconds"
+    no_test: "The tools that take CPU from a container leave their limit or their load in place when a run is broken off, so Tumult does not suggest them"
+    what_to_do: "Write the test yourself. The page Author shows what fits the service"
+  - id: memory
+    says: "it is short of memory"
+    words[15]: "out of memory","high memory","memory high","memory usage high","memory pressure","memory exhausted","memory leak","memory limit",oom,"oom kill","oom killed","oom killer","out of system memory","out of configured maxmemory","evicted keys"
+    no_test: "The tools that take memory from a container leave their limit or their load in place when a run is broken off, and in a pod only a person can say how much is safe to take"
+    what_to_do: "Write the test yourself. The page Author shows what fits the service"
+  - id: disk
+    says: "its disk is full or slow"
+    words[22]: "disk full","disk space","out of disk space","disk pressure","disk usage","disk may fill","disk will fill","volume full","volume filling up","volume out of disk space","volume usage","filling up","inodes filling up","out of inodes","inodes full","disk io","disk read latency","disk write latency",iowait,"disk latency","storage full","cpu high iowait"
+    no_test: "Tumult fills a disk in the folder of a rehearsal only, never the one of a service"
+    what_to_do: "Practise the runbook with a rehearsal experiment"
+  - id: network
+    says: "its network is cut or loses data"
+    words[13]: "network errors","network receive errors","network transmit errors","network unavailable","network down","packet loss","packets dropped","link down","network partition","network throughput",conntrack,"network degraded","bond degraded"
+    no_test: "The network tools act on the machine that runs Tumult, or leave their rule in place when a run is broken off"
+    what_to_do: "Write the test yourself. The page Author shows what fits the service"
+  - id: dns
+    says: "names are not found, or found slowly"
+    words[7]: dns,"dns error","dns latency",servfail,"name resolution",nxdomain,"dns down"
+    no_test: "The DNS tools act on the machine that runs Tumult, not on one service"
+    what_to_do: "Write the test yourself, on the machine it is about"
+  - id: replication
+    says: "a copy of its data is late, or another server leads"
+    words[17]: "replication lag","replica lag","replication broken","replication slot","replication role changed",replication,replicas,"disconnected slaves","missing master","too many masters","master link down","slave replication lag","slave io thread not running","slave sql thread not running",failover,"split brain","out of sync"
+    no_test: "A failover changes which server leads, so a person plans it"
+    what_to_do: "Plan a recovery test on the page Recovery"
+  - id: queue
+    says: "messages wait in a queue"
+    words[10]: "consumer lag","consumer group lag","group lag","queue length","queue depth","queue size","queue full","queue lag",backlog,"messages waiting"
+    no_test: "The Kafka tools need a consumer group, or act on the machine that runs Tumult"
+    what_to_do: "Write the test yourself, on the machine of the broker"
+  - id: certificate
+    says: "a certificate ends, or has ended"
+    words[7]: certificate,certificates,cert,certs,"ssl certificate","tls certificate","certificate expired"
+    no_test: "A certificate test needs the file of one certificate, which an alert does not name"
+    what_to_do: "Write the test yourself with tumult-timewarp"
+  - id: clock
+    says: "its clock is wrong"
+    words[6]: "clock skew","clock drift","time drift","clock not synchronising","clock not synchronized","ntp"
+    no_test: "The clock tools change the time of one command, not the clock of a service"
+    what_to_do: "Write the test yourself with tumult-timewarp"
+  - id: errors
+    says: "it answers with errors"
+    words[14]: "error rate","high error rate","error rate high","5xx","4xx",errors,"high errors","error budget","error budget burn","burn rate","http failure","success rate","availability low","failed requests"
+    no_test: "Errors have many causes, and the alert does not say which. A test of the wrong one would show nothing"
+    what_to_do: "Look at what the service depends on in the Star Map, and test the part that you suspect"
+  - id: change
+    says: "a change of it did not go well"
+    words[16]: "rollout stuck","not rolled out","rollout failed","deployment failed","deploy failed","release failed","generation mismatch","replicas mismatch","version mismatch","reload failure","configuration changed","config reload","configuration reload","scale down","scaled down","scale inability"
+    no_test: "No tool of Tumult repeats a bad change"
+    what_to_do: "Test the service again after the change. The page Resilience asks for it when the change is recorded"
