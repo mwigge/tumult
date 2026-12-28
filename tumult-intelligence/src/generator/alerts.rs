@@ -336,8 +336,8 @@ impl Alerted {
     fn of(alerts: &[&AlertsOfAName], incidents: &[&IncidentOnService]) -> Self {
         let mut newest = incidents.to_vec();
         newest.sort_by_key(|one| std::cmp::Reverse(one.started_at_ns));
-        let named = newest.iter().take(INCIDENTS_NAMED);
-        let incidents_named = named.map(|one| IncidentNamed {
+        let shown = newest.iter().take(INCIDENTS_NAMED);
+        let incidents_named = shown.map(|one| IncidentNamed {
             owner: one.owner.clone(),
             reference: one.reference.clone(),
         });

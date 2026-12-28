@@ -86,15 +86,16 @@ struct Incident {
     visibility: String,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
-    incident_status: Status,
+    #[serde(rename = "incident_status")]
+    status: Status,
     severity: Option<Named>,
     creator: Option<Actor>,
-    #[serde(default)]
-    incident_role_assignments: Vec<Role>,
+    #[serde(default, rename = "incident_role_assignments")]
+    roles: Vec<Role>,
     #[serde(default)]
     custom_field_entries: Vec<CustomField>,
-    #[serde(default)]
-    incident_timestamp_values: Vec<Timestamp>,
+    #[serde(default, rename = "incident_timestamp_values")]
+    times: Vec<Timestamp>,
     #[serde(default)]
     postmortem_document_ids: Vec<String>,
 }
@@ -129,9 +130,12 @@ struct CustomField {
 
 #[derive(Deserialize)]
 struct FieldValue {
-    value_catalog_entry: Option<Named>,
-    value_option: Option<Choice>,
-    value_text: Option<String>,
+    #[serde(rename = "value_catalog_entry")]
+    entry: Option<Named>,
+    #[serde(rename = "value_option")]
+    choice: Option<Choice>,
+    #[serde(rename = "value_text")]
+    text: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -168,9 +172,9 @@ struct Content {
 
 impl FieldValue {
     fn text(self) -> Option<String> {
-        let entry = self.value_catalog_entry.map(|entry| entry.name);
-        let choice = self.value_option.map(|choice| choice.value);
-        entry.or(choice).or(self.value_text)
+        let entry = self.entry.map(|entry| entry.name);
+        let choice = self.choice.map(|choice| choice.value);
+        entry.or(choice).or(self.text)
     }
 }
 
@@ -181,7 +185,7 @@ impl Incident {
         if self.is_private() {
             return IncidentState::Withdrawn;
         }
-        match self.incident_status.category.as_str() {
+        match self.status.category.as_str() {
             "learning" | "closed" => IncidentState::Over,
             "declined" | "canceled" | "merged" => IncidentState::Withdrawn,
             _ => IncidentState::Open,
@@ -196,7 +200,7 @@ impl Incident {
     /// one whose name says so.
     fn ended_at(&self) -> Option<DateTime<Utc>> {
         let named = |word: &str| {
-            self.incident_timestamp_values
+            self.times
                 .iter()
                 .filter(|one| one.incident_timestamp.name.to_lowercase().contains(word))
                 .find_map(|one| one.value.as_ref()?.value)
@@ -207,7 +211,7 @@ impl Incident {
     /// The people that the list names on it.
     fn people(&self) -> Vec<String> {
         let creator = self.creator.iter().filter_map(|actor| actor.user.as_ref());
-        let roles = self.incident_role_assignments.iter();
+        let roles = self.roles.iter();
         creator
             .chain(roles.filter_map(|role| role.assignee.as_ref()))
             .map(|person| person.name.clone())

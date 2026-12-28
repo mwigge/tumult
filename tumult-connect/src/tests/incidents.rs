@@ -8,8 +8,8 @@ use tumult_test_utils::{Reply, StandIn};
 
 use super::{quick, Names, Operator, KEY};
 use crate::{
-    open_with, Access, Answer, Facts, Feed, IncidentState, PostMortem, Problem, RunMark,
-    SeenIncident, Source, Window,
+    open_with, Access, Answer, Facts, Feed, IncidentState, OutsideText, PostMortem, Problem,
+    RunMark, SeenIncident, Source, Window,
 };
 
 const READS: &str = r#"read = ["incidents"]"#;
@@ -67,7 +67,7 @@ async fn seen(kind: &str, server: &StandIn, names: &[&str]) -> Vec<SeenIncident>
 }
 
 fn services(incident: &SeenIncident) -> Vec<&str> {
-    incident.services.iter().map(|one| one.as_str()).collect()
+    incident.services.iter().map(OutsideText::as_str).collect()
 }
 
 fn text(incident: &SeenIncident) -> &str {
@@ -109,7 +109,7 @@ async fn a_check_says_who_the_key_is_and_that_it_may_read_incidents() {
             .await
             .unwrap();
         assert_eq!(checked.signed_in_as.as_str(), name);
-        let found: Vec<&str> = checked.roles.iter().map(|role| role.as_str()).collect();
+        let found: Vec<&str> = checked.roles.iter().map(OutsideText::as_str).collect();
         assert_eq!(found, roles);
         assert_eq!(checked.feeds, [(Feed::Incidents, Access::Yes)]);
         assert_eq!(checked.write_back, None);
