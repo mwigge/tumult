@@ -178,7 +178,7 @@
       "border-radius": "6px",
       "padding": "16px"
     },
-    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > h2[heading] \"THE MISSING TEST\"": {
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > h2[heading] \"LINKS\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
       "font-weight": "600",
@@ -187,29 +187,97 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > p[paragraph]": {
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable": {
+      "display": "flex"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable > a[link].chip \"service orders-db\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
       "font-size": "12px",
       "display": "block",
-      "margin": "0px 0px 4px"
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "999px",
+      "padding": "2px 12px"
     },
-    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > p[paragraph] > b": {
-      "font-weight": "700",
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable > a[link].chip \"service orders-db\" > span.kind": {
+      "color": "rgb(59, 71, 81)",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > p[paragraph] #2": {
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable > button[button].remove \"Remove the service link orders-db\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-family": "Arial",
       "font-size": "12px",
+      "line-height": "normal",
       "display": "block",
-      "margin": "0px 0px 4px"
+      "padding": "0px 4px"
     },
-    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > p[paragraph] #2 > a[link].btn.primary \"See the test\"": {
-      "color": "rgb(255, 255, 255)",
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link": {
+      "display": "grid",
+      "grid-template-columns": "max-content minmax(0px, 1fr) max-content",
+      "margin": "12px 0px 0px",
+      "gap": "8px 12px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > label[LabelText]": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > label[LabelText] > select[combobox] \"Kind\"": {
+      "color": "rgb(27, 35, 41)",
+      "font-family": "Arial",
       "font-size": "13px",
-      "display": "inline",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "border-bottom": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > label[LabelText] #2": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > label[LabelText] #2 > input[textbox] \"Target\"": {
+      "color": "rgb(27, 35, 41)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "border-bottom": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > div": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > button[button].primary \"Add link\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "opacity": "0.5",
       "background-color": "rgb(74, 123, 164)",
-      "border-top": "1px solid rgb(74, 123, 164)",
-      "border-right": "1px solid rgb(74, 123, 164)",
-      "border-bottom": "1px solid rgb(74, 123, 164)",
-      "border-left": "1px solid rgb(74, 123, 164)",
+      "border-top": "1px solid rgb(31, 111, 178)",
+      "border-right": "1px solid rgb(31, 111, 178)",
+      "border-bottom": "1px solid rgb(31, 111, 178)",
+      "border-left": "1px solid rgb(31, 111, 178)",
       "border-radius": "6px",
       "padding": "8px 16px"
     },
@@ -223,7 +291,7 @@
       "border-radius": "6px",
       "padding": "16px"
     },
-    "div.shell > main[main].main > div.grid > section.panel > h2[heading] \"LINKS\"": {
+    "div.shell > main[main].main > div.grid > section.panel > h2[heading] \"WHAT WENT WRONG, AND THE MISSING TEST\"": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
       "font-weight": "600",
@@ -232,99 +300,113 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
-    "div.shell > main[main].main > div.grid > section.panel > span.links": {
-      "display": "inline-flex",
-      "gap": "4px"
+    "div.shell > main[main].main > div.grid > section.panel > ul[list]": {
+      "font-size": "12px",
+      "display": "grid",
+      "gap": "12px"
     },
-    "div.shell > main[main].main > div.grid > section.panel > span.links > span.removable": {
-      "display": "flex"
+    "div.shell > main[main].main > div.grid > section.panel > ul[list] > li[listitem].dim": {
+      "color": "rgb(97, 109, 121)",
+      "display": "list-item"
     },
-    "div.shell > main[main].main > div.grid > section.panel > span.links > span.removable > a[link].chip \"service orders-db\"": {
-      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+    "div.shell > main[main].main > div.grid > section.panel > h3[heading] \"The missing test, by the title\"": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "block",
+      "margin": "16px 0px 8px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > p[paragraph]": {
       "font-size": "12px",
       "display": "block",
-      "background-color": "rgb(255, 255, 255)",
-      "border-top": "1px solid rgb(197, 206, 214)",
-      "border-right": "1px solid rgb(197, 206, 214)",
-      "border-bottom": "1px solid rgb(197, 206, 214)",
-      "border-left": "1px solid rgb(197, 206, 214)",
-      "border-radius": "999px",
-      "padding": "2px 12px"
+      "margin": "0px 0px 4px"
     },
-    "div.shell > main[main].main > div.grid > section.panel > span.links > span.removable > a[link].chip \"service orders-db\" > span.kind": {
-      "color": "rgb(59, 71, 81)",
+    "div.shell > main[main].main > div.grid > section.panel > p[paragraph] > b": {
+      "font-weight": "700",
       "display": "inline"
     },
-    "div.shell > main[main].main > div.grid > section.panel > span.links > span.removable > button[button].remove \"Remove the service link orders-db\"": {
-      "color": "rgb(59, 71, 81)",
-      "font-family": "Arial",
+    "div.shell > main[main].main > div.grid > section.panel > p[paragraph] #2": {
       "font-size": "12px",
-      "line-height": "normal",
       "display": "block",
-      "padding": "0px 4px"
+      "margin": "0px 0px 4px"
     },
-    "div.shell > main[main].main > div.grid > section.panel > form[form].add-link": {
-      "display": "grid",
-      "grid-template-columns": "max-content minmax(0px, 1fr) max-content",
-      "margin": "12px 0px 0px",
-      "gap": "8px 12px"
-    },
-    "div.shell > main[main].main > div.grid > section.panel > form[form].add-link > label[LabelText]": {
-      "color": "rgb(59, 71, 81)",
-      "font-size": "12px",
-      "display": "flex",
-      "gap": "4px"
-    },
-    "div.shell > main[main].main > div.grid > section.panel > form[form].add-link > label[LabelText] > select[combobox] \"Kind\"": {
-      "color": "rgb(27, 35, 41)",
-      "font-family": "Arial",
+    "div.shell > main[main].main > div.grid > section.panel > p[paragraph] #2 > a[link].btn.primary \"See the test\"": {
+      "color": "rgb(255, 255, 255)",
       "font-size": "13px",
-      "line-height": "normal",
-      "display": "block",
-      "background-color": "rgb(255, 255, 255)",
-      "border-top": "1px solid rgb(141, 149, 157)",
-      "border-right": "1px solid rgb(141, 149, 157)",
-      "border-bottom": "1px solid rgb(141, 149, 157)",
-      "border-left": "1px solid rgb(141, 149, 157)",
+      "display": "inline-block",
+      "background-color": "rgb(74, 123, 164)",
+      "border-top": "1px solid rgb(74, 123, 164)",
+      "border-right": "1px solid rgb(74, 123, 164)",
+      "border-bottom": "1px solid rgb(74, 123, 164)",
+      "border-left": "1px solid rgb(74, 123, 164)",
       "border-radius": "6px",
-      "padding": "8px"
+      "padding": "8px 16px"
     },
-    "div.shell > main[main].main > div.grid > section.panel > form[form].add-link > label[LabelText] #2": {
-      "color": "rgb(59, 71, 81)",
+    "div.shell > main[main].main > div.grid > section.panel > div.read": {
+      "display": "block",
+      "margin": "16px 0px 0px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > div.read > p[paragraph].dim": {
+      "color": "rgb(97, 109, 121)",
       "font-size": "12px",
-      "display": "flex",
-      "gap": "4px"
-    },
-    "div.shell > main[main].main > div.grid > section.panel > form[form].add-link > label[LabelText] #2 > input[textbox] \"Target\"": {
-      "color": "rgb(27, 35, 41)",
-      "font-family": "Arial",
-      "font-size": "13px",
-      "line-height": "normal",
       "display": "block",
-      "background-color": "rgb(255, 255, 255)",
-      "border-top": "1px solid rgb(141, 149, 157)",
-      "border-right": "1px solid rgb(141, 149, 157)",
-      "border-bottom": "1px solid rgb(141, 149, 157)",
-      "border-left": "1px solid rgb(141, 149, 157)",
-      "border-radius": "6px",
-      "padding": "8px"
+      "margin": "4px 0px 0px"
     },
-    "div.shell > main[main].main > div.grid > section.panel > form[form].add-link > div": {
-      "display": "block"
+    "div.shell > main[main].main > div.grid > section.panel > div.read > p[paragraph].dim > a[link] \"How it works\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
     },
-    "div.shell > main[main].main > div.grid > section.panel > form[form].add-link > button[button].primary \"Add link\"": {
+    "div.shell > main[main].main > div.grid > section.panel > div.read > button[button].primary \"Read the post-mortem\"": {
       "color": "rgb(255, 255, 255)",
       "font-family": "Arial",
       "line-height": "normal",
       "display": "inline-block",
-      "opacity": "0.5",
       "background-color": "rgb(74, 123, 164)",
       "border-top": "1px solid rgb(31, 111, 178)",
       "border-right": "1px solid rgb(31, 111, 178)",
       "border-bottom": "1px solid rgb(31, 111, 178)",
       "border-left": "1px solid rgb(31, 111, 178)",
       "border-radius": "6px",
-      "padding": "8px 16px"
+      "padding": "8px 16px",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > form[form].by-hand": {
+      "display": "flex",
+      "margin": "16px 0px 0px",
+      "gap": "8px 12px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > form[form].by-hand > label[LabelText]": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > form[form].by-hand > label[LabelText] > select[combobox] \"Or name it yourself\"": {
+      "color": "rgb(27, 35, 41)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "border-bottom": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > form[form].by-hand > button[button].btn \"Confirm\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "opacity": "0.5",
+      "background-color": "rgb(233, 238, 242)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "6px",
+      "padding": "8px 16px",
+      "margin": "8px 0px 0px"
     },
     "div.shell > main[main].main > div.grid > section.panel #2": {
       "display": "block",

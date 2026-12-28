@@ -46,7 +46,7 @@ import {
     toolIncident,
 } from './incidents-data';
 import { manualApi } from './manual-data';
-import { CAUSES, ODD } from './odd-data';
+import { CAUSES, NO_CAUSES, ODD } from './odd-data';
 import { experiment as evidenceRun, FULL } from './run-evidence-data';
 import { ordersDetail, ordersTests, proposals, sloList } from './slo-data';
 import { demoStar } from './starmap-demo';
@@ -804,6 +804,7 @@ export const PAGES: SnapshotPage[] = [
             '/api/incidents/tool%3Apagerduty-team/PT4KHLK': toolDetail('full', {
                 post_mortem: '## Cause\n\nA lock on orders.',
             }),
+            '/api/incidents/tool%3Apagerduty-team/PT4KHLK/causes': NO_CAUSES,
         },
     },
     {

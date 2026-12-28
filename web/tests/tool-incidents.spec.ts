@@ -98,8 +98,9 @@ test('one click reads the post-mortem, and one confirmation shows the missing te
     await page.goto(PATH);
     const panel = page.getByTestId('causes');
     // One panel says what is missing, by the title until a person says more.
-    await expect(page.getByRole('heading', { name: 'missing test' })).toHaveCount(1);
     await expect(panel.getByTestId('incident-test')).toContainText('Stop orders-db');
+    const panels = page.getByRole('heading', { level: 2, name: 'missing test' });
+    await expect(panels).toHaveCount(1);
     await expect(panel.getByRole('textbox')).toHaveCount(0);
 
     await panel.getByRole('button', { name: 'Read the post-mortem' }).click();
