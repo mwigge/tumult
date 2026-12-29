@@ -3,6 +3,6 @@
   "private": true,
   "description": "The official conformance suite of the MCP standard, pinned for CI",
   "devDependencies": {
-    "@modelcontextprotocol/conformance": "0.2.0-alpha.12"
+    "@modelcontextprotocol/conformance": "0.2.0"
   }
 }
