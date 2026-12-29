@@ -1978,8 +1978,7 @@
    "name": "starmap-data-drawer",
    "group": "mock",
    "by": "mock",
-   "script": "web/docs-shots/star-map-data.spec.ts",
-   "old": "The drawer says who declared a node and which tool saw it"
+   "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "starmap-data-edge",
@@ -1999,22 +1998,19 @@
    "name": "starmap-details-database",
    "group": "mock",
    "by": "mock",
-   "script": "web/docs-shots/star-map-data.spec.ts",
-   "old": "The drawer says who declared a node and which tool saw it"
+   "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "starmap-details-host",
    "group": "mock",
    "by": "mock",
-   "script": "web/docs-shots/star-map-data.spec.ts",
-   "old": "The drawer says who declared a node and which tool saw it"
+   "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "starmap-details-service",
    "group": "mock",
    "by": "mock",
-   "script": "web/docs-shots/star-map-data.spec.ts",
-   "old": "The drawer says who declared a node and which tool saw it"
+   "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "starmap-entities",
@@ -2041,8 +2037,7 @@
    "name": "starmap-possibly-same",
    "group": "mock",
    "by": "mock",
-   "script": "web/docs-shots/star-map-data.spec.ts",
-   "old": "The drawer says who declared a node and which tool saw it"
+   "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "starmap-register",
