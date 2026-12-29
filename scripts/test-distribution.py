@@ -645,7 +645,7 @@ class DistributionTests(unittest.TestCase):
             lines: int(subprocess.check_output(["bash", "-c", script, "_", str(lines)]))
             for lines in (0, 1, 3000, 21820, 200000)
         }
-        self.assertEqual(parts, {0: 2, 1: 2, 3000: 6, 21820: 40, 200000: 60})
+        self.assertEqual(parts, {0: 2, 1: 2, 3000: 14, 21820: 100, 200000: 120})
         self.assertIn(
             "shard: ${{ fromJSON(needs.changes.outputs.shards) }}\n", workflow
         )
