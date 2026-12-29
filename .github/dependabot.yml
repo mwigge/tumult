@@ -200,6 +200,9 @@ updates:
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]
+      # The DR lab teaches PostgreSQL 16: its lessons, client and tests name it.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
     groups:
       python:
         patterns:
