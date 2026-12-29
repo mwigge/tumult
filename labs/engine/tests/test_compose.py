@@ -75,16 +75,24 @@ def test_no_lab_service_mounts_the_docker_socket(compose):
 def test_tumultd_gets_the_proxy_the_key_and_the_policy_and_no_token(added):
     # scripts/test-container-images.py holds what each of them is for.
     assert set(added) == {
+        "command",
         "volumes",
         "networks",
         "depends_on",
         "environment",
         "deploy",
     }
+    # The script writes the connectors file, then becomes tumultd.
+    assert added["command"] == ["sh", "/signoz/with-connectors.sh", "tumultd"]
     assert set(added["environment"]) == {
         "DOCKER_HOST",
         "TUMULT_TOOL_POLICY",
         "TUMULT_FILES_DIR",
+        # What the script asks: which tools run, and the ports of the links.
+        "SIGNOZ",
+        "SIGNOZ_PORT",
+        "COMPOSE_PROFILES",
+        "KRONIKA_HOST_HTTP_PORT",
     }
     # The memory of docker-compose.kronika.yml stays: the budget of the
     # README counts it once.
