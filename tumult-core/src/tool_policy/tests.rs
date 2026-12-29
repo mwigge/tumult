@@ -1235,7 +1235,7 @@ fn the_log_learns_the_rule_and_the_line_and_no_word_of_the_file() {
     );
     assert_eq!(
         unreadable.for_the_log(),
-        "the tool policy file the operator names can not be read: Permission denied (os error \
+        "the tool policy file the operator names cannot be read: Permission denied (os error \
          13)"
     );
 }
@@ -2799,7 +2799,7 @@ fn a_caller_learns_the_rule_a_policy_file_breaks_and_its_line_but_no_path() {
                 path: path.clone(),
                 reason: "denied".into(),
             },
-            format!("{named} can not be read"),
+            format!("{named} cannot be read"),
         ),
         (
             PolicyError::WritableByOthers { path: path.clone() },

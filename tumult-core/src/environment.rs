@@ -183,7 +183,7 @@ fn names_in(list: &std::ffi::OsStr) -> Result<Vec<String>, String> {
 
 fn not_a_list(what: &str) -> String {
     format!(
-        "{PRODUCTION_VARIABLE} can not be read: {what} is not the name of an environment. Write \
+        "{PRODUCTION_VARIABLE} cannot be read: {what} is not the name of an environment. Write \
          the names with commas between them, such as customer-a,customer-b"
     )
 }

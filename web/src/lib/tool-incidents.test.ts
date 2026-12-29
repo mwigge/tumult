@@ -79,7 +79,7 @@ describe('an incident of a tool', () => {
             expect(lasted(unknown)).toBe('open when last read, 3h ago');
             expect(endText(unknown)).toBe('open when last read, 3h ago');
             expect(notReadText(unknown)).toBe(
-                'It was open when Tumult last read it, 2026-12-01 12:00 UTC. The connector pager does not read the incidents of staging any more, so Tumult can not tell if it ended.',
+                'It was open when Tumult last read it, 2026-12-01 12:00 UTC. The connector pager does not read the incidents of staging any more, so Tumult cannot tell if it ended.',
             );
             const never = incident({ ...unknown, last_read_at: null });
             expect(lasted(never)).toBe('open when last read');

@@ -18,7 +18,7 @@ async function openPerformance(page: Page, answer: OddBehaviour | null) {
     await page.route('**/api/**', async (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path === '/api/odd-behaviour' && answer === null) {
-            await route.fulfill({ status: 500, json: { error: 'the lake can not be read' } });
+            await route.fulfill({ status: 500, json: { error: 'the lake cannot be read' } });
             return;
         }
         const bodies: Record<string, unknown> = {

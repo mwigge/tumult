@@ -666,7 +666,7 @@ mod tests {
         assert!(same.is_allowed && same.starts_alone(false).is_some());
         for (now, words) in [
             (known("2"), "the tool acme changed"),
-            (no_tools, "can not be read"),
+            (no_tools, "cannot be read"),
         ] {
             let judged = judged(&fault(), &click, Some("lab"), &now);
             assert_eq!((judged.tier, judged.is_allowed), (Tier::T3, false));

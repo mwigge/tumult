@@ -286,7 +286,7 @@ test('an alert whose connector is gone is not called open, and nobody says that 
     const said = page.getByTestId('not-read');
     await expect(said).toContainText('It was open when Tumult last read it, ');
     await expect(said).toContainText(
-        'The connector dynatrace-stand-in does not read the alerts of staging any more, so Tumult can not tell if it ended.',
+        'The connector dynatrace-stand-in does not read the alerts of staging any more, so Tumult cannot tell if it ended.',
     );
     await expect(page.getByTestId('alert-detail')).toContainText(
         'Look for it in Dynatrace. To let Tumult read it again, put the connector back into the connectors file with alerts in its list read, and start tumultd again.',

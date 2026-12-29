@@ -393,15 +393,15 @@ impl Lake {
             tracing::warn!(
                 name: "intelligence.generator.lake_unreadable",
                 { error.message = %e },
-                "the generator can not read the lake"
+                "the generator cannot read the lake"
             );
-            "the lake can not be read".to_string()
+            "the lake cannot be read".to_string()
         };
         let store = AnalyticsStore::open_read_only(path).map_err(read)?;
         let of_alerts = |e: StoreError| read(AnalyticsError::Internal(e.to_string()));
         let reader = Store::at(path).read_only().map_err(of_alerts)?;
         let table =
-            FitTable::bundled().map_err(|e| format!("the fit table can not be read: {e}"))?;
+            FitTable::bundled().map_err(|e| format!("the fit table cannot be read: {e}"))?;
         let plugins = tumult_plugin::discovery::bundled();
         let mut knowledge = Knowledge::read_in(&store, envs).map_err(read)?;
         knowledge.alerts = reader

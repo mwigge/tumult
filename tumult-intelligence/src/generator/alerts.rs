@@ -563,10 +563,7 @@ pub(super) fn no_test(symptom: &Symptom, refused: &BTreeSet<Refusal>) -> NoTest 
         return NoTest::new(format!("{no_test}."), format!("{what_to_do}."));
     };
     NoTest::new(
-        format!(
-            "Tumult can not aim the test at this service: {}.",
-            first.why
-        ),
+        format!("Tumult cannot aim the test at this service: {}.", first.why),
         format!("{}.", first.what_to_do),
     )
 }

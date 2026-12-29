@@ -434,7 +434,7 @@ fn a_lake_the_generator_can_not_read_is_named_without_its_path() {
         refused = tumult_intelligence::generator::suggest(&missing, 10).unwrap_err();
     });
 
-    assert_eq!(refused, "the lake can not be read");
+    assert_eq!(refused, "the lake cannot be read");
     let event = &logs.named("intelligence.generator.lake_unreadable")[0];
     assert_eq!(event["level"], "WARN");
     assert!(event["error.message"]

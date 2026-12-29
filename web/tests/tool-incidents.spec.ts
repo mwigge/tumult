@@ -168,7 +168,7 @@ test('an incident whose connector is gone is not called open, and nobody says th
         test: {
             can_make: false,
             why_not:
-                'No connector reads this incident any more, so Tumult can not tell if this incident ended.',
+                'No connector reads this incident any more, so Tumult cannot tell if this incident ended.',
             what_to_do: 'Look for it in its tool.',
         },
     });
@@ -183,7 +183,7 @@ test('an incident whose connector is gone is not called open, and nobody says th
     for (const claim of ['still open', 'over', '42m']) await expect(row).not.toContainText(claim);
     await row.getByRole('link', { name: 'PT4KHLK' }).click();
     await expect(page.getByTestId('not-read')).toHaveText(
-        'It was open when Tumult last read it, 2026-12-01 12:05 UTC. The connector pagerduty-team does not read the incidents of staging any more, so Tumult can not tell if it ended.',
+        'It was open when Tumult last read it, 2026-12-01 12:05 UTC. The connector pagerduty-team does not read the incidents of staging any more, so Tumult cannot tell if it ended.',
     );
     await expect(page.getByText('What to do: Look for it in its tool.')).toBeVisible();
     await expect(page.getByText('Tumult asks for it when it is over')).toHaveCount(0);

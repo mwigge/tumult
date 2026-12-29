@@ -114,7 +114,7 @@ async fn why_a_feed_fails_is_for_an_operator_and_a_scope_hides_the_other_environ
     let operator = add_scoped_token(&srv, "olga", "operator", &[]).await;
     let viewer = add_scoped_token(&srv, "vera", "viewer", &["staging"]).await;
     let failed = ConnectorFeed {
-        problem: Some("the key file /etc/tumult/keys/signoz can not be used".into()),
+        problem: Some("the key file /etc/tumult/keys/signoz cannot be used".into()),
         note: Some("a note".into()),
         ..feed("services")
     };
@@ -309,7 +309,7 @@ async fn an_alert_that_no_connector_reads_any_more_is_not_open_and_nobody_says_t
         assert!(alert["confirmed_ns"].is_i64(), "{what}");
         assert_eq!(alert["test"]["can_make"], false, "{what}");
         let why = alert["test"]["why_not"].as_str().unwrap();
-        assert!(why.contains("can not tell if this alert ended"), "{why}");
+        assert!(why.contains("cannot tell if this alert ended"), "{why}");
         let to_do = alert["test"]["what_to_do"].as_str().unwrap();
         assert!(to_do.contains("\"lab\""), "{to_do}");
         assert_eq!(listed(&srv, "?state=open").await, 0, "{what}");

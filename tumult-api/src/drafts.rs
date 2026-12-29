@@ -455,7 +455,7 @@ async fn bound_tier(
 fn next_of(environment: &str, bound: Option<bool>, scoped: bool) -> Vec<String> {
     let read = "A person reads the draft and its reasons.".to_string();
     let decide = match bound {
-        None => "The bindings of the daemon can not be read, so no run of it starts: an admin \
+        None => "The bindings of the daemon cannot be read, so no run of it starts: an admin \
                  repairs them."
             .to_string(),
         Some(true) => format!(

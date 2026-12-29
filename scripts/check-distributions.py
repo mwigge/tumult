@@ -21,7 +21,7 @@ endoflife.date and Docker Hub:
 The release runs it before it builds, and .github/workflows/security.yml
 each week. The release also scans each image and stops on a known flaw that
 has a fix. It sends the names of public images and products, and nothing
-else. Exits 1 with one line for each image to move, and 2 when it can not
+else. Exits 1 with one line for each image to move, and 2 when it cannot
 ask.
 """
 
@@ -262,7 +262,7 @@ def main() -> int:
                 wrong += 1
                 print(f"{ref}: {fault} ({', '.join(sorted(set(named)))})")
     except (urllib.error.URLError, TimeoutError) as error:
-        print(f"can not ask for the newest versions: {error}", file=sys.stderr)
+        print(f"cannot ask for the newest versions: {error}", file=sys.stderr)
         return 2
     if wrong:
         return 1

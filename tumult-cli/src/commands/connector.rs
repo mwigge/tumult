@@ -81,7 +81,7 @@ pub async fn cmd_connector_check(name: &str, file: Option<PathBuf>) -> Result<()
     }
     if !refused.is_empty() {
         bail!(
-            "connector '{name}' can not do all that the file asks for: {}. The lines above say why \
+            "connector '{name}' cannot do all that the file asks for: {}. The lines above say why \
              and what to do",
             refused.join(", ")
         );

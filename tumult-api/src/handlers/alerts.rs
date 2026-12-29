@@ -150,7 +150,7 @@ async fn keep(
     notices: Vec<AlertNotice>,
 ) -> Result<AlertsKept, ApiError> {
     let Some(ingest) = state.ingest_handle() else {
-        return Err(try_again("this Tumult can not store alerts now"));
+        return Err(try_again("this Tumult cannot store alerts now"));
     };
     let Some(_permit) = state.alert_gate.enter(notices.len(), Instant::now()) else {
         daemon_metrics::alert_message(AlertMessage::Busy);

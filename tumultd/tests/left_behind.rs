@@ -373,7 +373,7 @@ fn patch_the_plan(crashed: &Crashed, patch: &str) {
 async fn a_run_of_which_nobody_can_tell_what_is_left_waits_for_a_person_and_then_ends() {
     for (why, patch) in [
         ("a run of 3.1.1", r#"{"traces": null}"#),
-        ("traces that can not be read", r#"{"traces": 5}"#),
+        ("traces that cannot be read", r#"{"traces": 5}"#),
         (
             "pids of the host, seen from elsewhere",
             r#"{"traces": {"pids": {"init_start": 1, "container": false}}}"#,

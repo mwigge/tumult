@@ -229,7 +229,7 @@ impl Reading<'_> {
         prefix: &str,
         above: &mut Vec<PathBuf>,
     ) -> Result<(), Refused> {
-        let unreadable = |at: &Path| Refused::new("a part of it can not be read", at);
+        let unreadable = |at: &Path| Refused::new("a part of it cannot be read", at);
         for entry in std::fs::read_dir(folder).map_err(|_| unreadable(folder))? {
             let at = entry.map_err(|_| unreadable(folder))?.path();
             let name = at.file_name().and_then(std::ffi::OsStr::to_str);
@@ -269,7 +269,7 @@ impl Reading<'_> {
         let left = MAX_BYTES - self.bytes;
         let mut bytes = Vec::new();
         let taken = open_plain(real).and_then(|file| file.take(left + 1).read_to_end(&mut bytes));
-        let size = taken.map_err(|_| Refused::new("a file in it can not be read", real))? as u64;
+        let size = taken.map_err(|_| Refused::new("a file in it cannot be read", real))? as u64;
         if size > left || self.files.len() >= MAX_FILES {
             return Err(Refused::new(
                 format!(

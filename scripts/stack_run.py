@@ -248,7 +248,7 @@ def approve(kronika, run_id):
     admin = kronika.get("/api/me").get("username")
     if not admin or admin == asked_by:
         raise NoRun(
-            f"the one who asked for the run {run_id} ({asked_by}) can not approve it"
+            f"the one who asked for the run {run_id} ({asked_by}) cannot approve it"
         )
     request = approval["request"]
     body = {

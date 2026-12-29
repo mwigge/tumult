@@ -109,7 +109,7 @@ fn says_yes(answer: &mut impl std::io::BufRead) -> Result<bool> {
     let mut line = String::new();
     answer
         .read_line(&mut line)
-        .context("can not read the answer")?;
+        .context("cannot read the answer")?;
     Ok(matches!(line.trim(), "y" | "Y" | "yes" | "Yes"))
 }
 

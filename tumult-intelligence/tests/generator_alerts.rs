@@ -636,7 +636,7 @@ fn a_test_that_can_not_be_aimed_says_what_is_missing_and_what_to_do_about_that()
     assert_eq!(
         pair(by_password, "Postgresql too many connections"),
         [
-            "Tumult can not aim the test at this service: it needs pg_password, a secret that the \
+            "Tumult cannot aim the test at this service: it needs pg_password, a secret that the \
              registered steps give, and a draft never holds one.",
             "Write this test yourself. Give pg_password from a variable, in the block secrets of \
              the file.",
@@ -648,7 +648,7 @@ fn a_test_that_can_not_be_aimed_says_what_is_missing_and_what_to_do_about_that()
     assert_eq!(
         pair(unnamed, "ShopHighLatency"),
         [
-            "Tumult can not aim the test at this service: it needs label_selector, a selector \
+            "Tumult cannot aim the test at this service: it needs label_selector, a selector \
              that Tumult does not know.",
             "Name the selector in a step of its experiment.",
         ]

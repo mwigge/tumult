@@ -90,7 +90,7 @@ export const NOT_READ: Alert = {
     confirmed_ns: NOW_NS - 180 * MINUTE_NS,
     test: {
         can_make: false,
-        why_not: 'Tumult can not tell if this alert ended.',
+        why_not: 'Tumult cannot tell if this alert ended.',
         what_to_do: 'Look for it in its tool.',
     },
 };

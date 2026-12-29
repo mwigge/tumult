@@ -147,7 +147,7 @@ fn in_plain_words(name: &str) -> String {
 /// it has the same.
 pub(crate) fn changed_tools(bound: &Tools, now: Option<&Tools>) -> Vec<String> {
     let Some(now) = now else {
-        return vec!["the tools of the test can not be read".into()];
+        return vec!["the tools of the test cannot be read".into()];
     };
     names_that_changed(bound, now)
         .into_iter()
@@ -258,7 +258,7 @@ impl Reread {
     #[must_use]
     pub fn refusal(changed: &Changes) -> String {
         let why = if changed.files_only {
-            ". A file that keeps changing can not be approved: let the program open it itself, \
+            ". A file that keeps changing cannot be approved: let the program open it itself, \
              or name a file that stands still"
         } else {
             ""
@@ -293,7 +293,7 @@ impl super::RunQueue {
         // A plan that can not start is not approved. What changed is told
         // once the plan may run again.
         let written = tumult_core::engine::parse_experiment(&request.definition_toon)
-            .map_err(|_| "the definition can not be read".to_string())?;
+            .map_err(|_| "the definition cannot be read".to_string())?;
         let (refusals, _) = self.judge_plan(
             &request.definition_toon,
             &request.vars,

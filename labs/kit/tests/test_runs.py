@@ -359,7 +359,7 @@ if sys.argv[1:3] == ["tools", "allow-host"]:
         import time
         time.sleep(30)
     if (here / "allow-exit").exists():
-        print("the policy can not be written", file=sys.stderr)
+        print("the policy cannot be written", file=sys.stderr)
         raise SystemExit(int((here / "allow-exit").read_text()))
     raise SystemExit(0)
 with (here / "ran").open("a") as out:
@@ -454,7 +454,7 @@ async def test_a_policy_tumult_does_not_write_stops_the_run_before_it_starts(
 ):
     lab, bin_folder, home = allowing_lab(tmp_path, shop=Target("http://shop:5000", "t"))
     (bin_folder / "allow-exit").write_text("1")
-    with pytest.raises(OSError, match="shop:5000.*the policy can not be written"):
+    with pytest.raises(OSError, match="shop:5000.*the policy cannot be written"):
         await lab._run_tumult(
             ["run", "x"], cwd=home, env={"HOME": str(home)}, timeout_s=10
         )

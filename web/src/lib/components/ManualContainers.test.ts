@@ -91,7 +91,7 @@ describe('what a new entry needs', () => {
             },
         }).body;
 
-    it('marks the fields that a record can not do without', () => {
+    it('marks the fields that a record cannot do without', () => {
         expect(entry([]).match(/ required=""/g)).toHaveLength(6);
         // A person who may see some environments has to name one of them.
         expect(entry(['lab']).match(/ required=""/g)).toHaveLength(7);

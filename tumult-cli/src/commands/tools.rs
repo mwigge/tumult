@@ -277,7 +277,7 @@ fn files_a_seat_reads(seat: tumult_core::tool_policy::Seat) -> Result<Vec<PathBu
 /// written as it was.
 pub fn cmd_tools_allow_plugin(folder: &Path, options: &AllowPluginOptions<'_>) -> Result<()> {
     let folder = std::fs::canonicalize(folder)
-        .with_context(|| format!("can not find the plugin folder {}", folder.display()))?;
+        .with_context(|| format!("cannot find the plugin folder {}", folder.display()))?;
     let digest = tumult_plugin::tree::folder_digest(&folder)?;
     // Read again with the checks of a run: a folder no other user could
     // change, a manifest that parses, and the same tree. Nothing is pinned
@@ -429,7 +429,7 @@ pub fn cmd_tools_allow_name(list: NameList, name: &str, policy: Option<&Path>) -
 /// the policy file can not be read or written as it was.
 pub fn cmd_tools_allow_secret_folder(folder: &Path, policy: Option<&Path>) -> Result<()> {
     let folder = std::fs::canonicalize(folder)
-        .with_context(|| format!("can not find the folder {}", folder.display()))?;
+        .with_context(|| format!("cannot find the folder {}", folder.display()))?;
     let path = match policy {
         Some(path) => path.to_path_buf(),
         None => policy_to_write()?,
@@ -497,7 +497,7 @@ pub fn cmd_tools_allow_load_folder(
     options: &AllowLoadFolderOptions<'_>,
 ) -> Result<()> {
     let folder = std::fs::canonicalize(folder)
-        .with_context(|| format!("can not find the folder {}", folder.display()))?;
+        .with_context(|| format!("cannot find the folder {}", folder.display()))?;
     if !folder.is_dir() {
         bail!("{} is not a folder", folder.display());
     }
@@ -788,7 +788,7 @@ pub(crate) fn go_on_after_the_check(
     let mut line = String::new();
     answer
         .read_line(&mut line)
-        .context("can not read the answer")?;
+        .context("cannot read the answer")?;
     Ok(matches!(line.trim(), "y" | "Y" | "yes" | "Yes"))
 }
 
@@ -1246,7 +1246,7 @@ fn refuse_a_file_the_cli_does_not_read(path: &Path) -> Result<()> {
         return Ok(());
     }
     let absolute =
-        std::path::absolute(path).with_context(|| format!("can not look at {}", path.display()))?;
+        std::path::absolute(path).with_context(|| format!("cannot look at {}", path.display()))?;
     let candidates = Reader::Cli.candidates()?;
     let Some(at) = candidates
         .iter()
@@ -1334,7 +1334,7 @@ fn update_policy_file(
         guard_place(&target).map_err(anyhow::Error::msg)?;
         if let Some(folder) = target.parent() {
             std::fs::create_dir_all(folder)
-                .with_context(|| format!("can not make {}", folder.display()))?;
+                .with_context(|| format!("cannot make {}", folder.display()))?;
         }
         guard_place(&target).map_err(anyhow::Error::msg)?;
     } else {
@@ -1408,19 +1408,19 @@ fn note_on(target: &Path, system: bool, new: bool) -> Option<String> {
 /// the link and that file.
 fn writable_target(path: &Path) -> Result<PathBuf> {
     let absolute =
-        std::path::absolute(path).with_context(|| format!("can not look at {}", path.display()))?;
+        std::path::absolute(path).with_context(|| format!("cannot look at {}", path.display()))?;
     let link = match std::fs::symlink_metadata(&absolute) {
         Ok(link) if link.file_type().is_symlink() => link,
         Ok(_) => return Ok(absolute),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(absolute),
         Err(error) => {
-            return Err(error).with_context(|| format!("can not look at {}", path.display()))
+            return Err(error).with_context(|| format!("cannot look at {}", path.display()))
         }
     };
     let target = std::fs::canonicalize(&absolute)
         .with_context(|| format!("{} is a link that leads nowhere", path.display()))?;
     let leads_to = std::fs::metadata(&target)
-        .with_context(|| format!("can not look at {}", target.display()))?;
+        .with_context(|| format!("cannot look at {}", target.display()))?;
     if owner_of(&link) != reader_uid() || owner_of(&leads_to) != reader_uid() {
         bail!(
             "{} is a link, and the user that runs this command does not own both the link and \
@@ -1446,9 +1446,9 @@ fn lock_beside(target: &Path) -> Result<std::fs::File> {
     }
     let lock = options
         .open(&at)
-        .with_context(|| format!("can not open the lock {}", at.display()))?;
+        .with_context(|| format!("cannot open the lock {}", at.display()))?;
     lock.lock()
-        .with_context(|| format!("can not take the lock {}", at.display()))?;
+        .with_context(|| format!("cannot take the lock {}", at.display()))?;
     Ok(lock)
 }
 
@@ -1523,7 +1523,7 @@ fn keep_owner(path: &Path, written: &std::fs::File, was: Option<&std::fs::Metada
             std::os::unix::fs::fchown(written, Some(was.uid()), Some(was.gid())).with_context(
                 || {
                     format!(
-                        "can not keep the owner of {}: run the command as its owner",
+                        "cannot keep the owner of {}: run the command as its owner",
                         path.display()
                     )
                 },
@@ -1557,30 +1557,30 @@ pub(crate) fn replace_file(
     let next = temp_beside(target);
     let mut file = create_new(&next).with_context(|| {
         format!(
-            "can not make {}: a file is there, left by an earlier write that stopped. Check that \
+            "cannot make {}: a file is there, left by an earlier write that stopped. Check that \
              no other allow-step runs, then remove {} and run the command again",
             next.display(),
             next.display()
         )
     })?;
     let done = fill(&mut file, text, mode)
-        .with_context(|| format!("can not write {}", next.display()))
+        .with_context(|| format!("cannot write {}", next.display()))
         .and_then(|()| keep_owner(target, &file, was))
         .and_then(|()| {
             // On the disk before it takes the name of the file.
             file.sync_all()
-                .with_context(|| format!("can not write {}", next.display()))
+                .with_context(|| format!("cannot write {}", next.display()))
         })
         .and_then(|()| {
             std::fs::rename(&next, target)
-                .with_context(|| format!("can not write {}", target.display()))
+                .with_context(|| format!("cannot write {}", target.display()))
         });
     let Err(error) = done else {
         return sync_folder_of(target);
     };
     match std::fs::remove_file(&next) {
         Ok(()) => Err(error),
-        Err(left) => Err(error.context(format!("and can not remove {}: {left}", next.display()))),
+        Err(left) => Err(error.context(format!("and cannot remove {}: {left}", next.display()))),
     }
 }
 
@@ -1591,7 +1591,7 @@ pub(super) fn sync_folder_of(target: &Path) -> Result<()> {
     if let Some(folder) = target.parent() {
         std::fs::File::open(folder)
             .and_then(|folder| folder.sync_all())
-            .with_context(|| format!("can not write the folder {}", folder.display()))?;
+            .with_context(|| format!("cannot write the folder {}", folder.display()))?;
     }
     #[cfg(not(unix))]
     let _ = target;

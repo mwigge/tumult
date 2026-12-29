@@ -179,7 +179,7 @@ pub(crate) async fn plan_to_bind(
     }
     let tools = known
         .tools
-        .ok_or_else(|| refused("tool.not_ready", "the tools of the test can not be read"))?;
+        .ok_or_else(|| refused("tool.not_ready", "the tools of the test cannot be read"))?;
     let hash = tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
         .map_err(crate::error::bad_request)?;
     Ok((hash, tools))

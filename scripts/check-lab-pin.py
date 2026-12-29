@@ -9,9 +9,9 @@ release.
 The release of the version of this tree has no checksums until its tag is
 built. So while the newest release is the version of this tree, the release
 before it passes too. Once the version moves on, the pin must move to the
-newest release. A release can not ship a lab that is two releases behind.
+newest release. A release cannot ship a lab that is two releases behind.
 
-This check reads files only. It can not see whether a release is published;
+This check reads files only. It cannot see whether a release is published;
 the heading with a date stands for that.
 
 Usage: python3 scripts/check-lab-pin.py [ROOT]

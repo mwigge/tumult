@@ -57,7 +57,7 @@ async fn unfinished(queue: &RunQueue) -> Vec<String> {
             tracing::error!(
                 name: "daemon.stop.runs_not_read",
                 { error.message = %error },
-                "the runs that still run can not be read, so the stop does not name them"
+                "the runs that still run cannot be read, so the stop does not name them"
             );
             Vec::new()
         }

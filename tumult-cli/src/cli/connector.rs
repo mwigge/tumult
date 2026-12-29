@@ -15,8 +15,8 @@ pub(crate) enum ConnectorAction {
     /// Reach a tool, sign in, and say what the key may read
     ///
     /// It asks a small question for each thing the connector reads, and
-    /// changes nothing in the tool. It ends with an error when the tool can
-    /// not be used as the file says.
+    /// changes nothing in the tool. It ends with an error when the tool
+    /// cannot be used as the file says.
     Check {
         /// The name of the connector in the file
         name: String,

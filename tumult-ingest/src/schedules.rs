@@ -260,7 +260,7 @@ async fn fire_one(db_path: &Path, runs: &RunQueue, schedule: &ScheduleRow) -> Fi
         tracing::warn!(
             name: "schedule.run.refused",
             { schedule.id = %schedule.id, error.message = %reason },
-            "a scheduled run is refused: the daemon can not run its plan"
+            "a scheduled run is refused: the daemon cannot run its plan"
         );
         return match runs
             .record_refused(request, actor, (&experiment, &injected), reason)

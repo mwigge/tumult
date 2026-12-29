@@ -779,11 +779,11 @@ fn note_of(
     if left_out > 0 {
         return Some(match facts {
             OutsideFacts::Alerts { .. } => format!(
-                "{left_out} open alerts are left out: they name another environment, can not be \
+                "{left_out} open alerts are left out: they name another environment, cannot be \
                  read, or are over the {MAX_ALERTS} that Tumult takes"
             ),
             OutsideFacts::Incidents { .. } => format!(
-                "{left_out} incidents are left out: they start at a time that can not be. Look at \
+                "{left_out} incidents are left out: they start at a time that cannot be. Look at \
                  the clock of this machine"
             ),
             _ => {
@@ -837,7 +837,7 @@ fn tell_of_a_change(before: &ConnectorFeed, after: &ConnectorFeed) {
             name: "connectors.feed.failed",
             target: tumult_core::tool_policy::SERVICE_ONLY,
             { connector.name = %after.connector, connector.feed = %after.feed, error.message = %problem },
-            "a connector can not do its work; it tries again"
+            "a connector cannot do its work; it tries again"
         ),
         (Some(_), None) => tracing::info!(
             name: "connectors.feed.works_again",
