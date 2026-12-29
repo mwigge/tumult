@@ -69,6 +69,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The metrics `tumultd_alert_messages_total` and `tumultd_alerts_not_kept_total` say how the receiver does.
 - The list of allowed tests says with which values each one is allowed, on the page Approvals and as `vars` in `GET /api/bindings`.
 - `GET /api/runs` says who asked for each run (`requested_by`).
+- The journal keeps what a guard with `back_within_s` measured, as `planned_outages`: when the target went down, when it was back, and how long it had. `tumult run`, the HTML report, the page of the run, `GET /api/experiments/{id}` and the MCP tools show it. (lake schema v43)
 
 ### Changed
 
@@ -83,6 +84,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - SigNoz is three services now, with read-only roots and no capabilities, and needs 3.5 GB at most in place of 4 GB. Its first start takes a few minutes longer.
 - The Grafana stack runs Grafana 13.4, Tempo 3.1, Mimir 3.2 and Loki 3.7, and every collector is 0.167.0. Each image is pinned by digest.
 - `scripts/check-distributions.py` checks ClickHouse and Grafana for security fixes, and stops a release when a tool of the observability stacks is more than 30 days behind.
+- The panel Impact of a run says first after how many seconds the target was back, of how many its guard gave it. Then it shows what each check read before the fault, the highest since and the last, with the unit.
+- `GET /api/runs/{id}/impact`: `recovery_time_s` and `recovery_status` are what the checks of the run saw, the same time that `tumult analyze` and every other page show. The new status `no_outage` says that no check failed. `recovery_from` says where the answer comes from: a run stored before 3.0.4 is still read from its usual range. New fields: `planned_outages`, and for each probe `values`, `checks`, `comparison` and `comparison_reason`.
+- The change on a key number of the Overview says `better` or `worse`, with an arrow. A higher deviation rate is worse, and no longer green.
+- The ring of the DORA gauge names the level and the target, and has a legend.
+- Metrics marks the start of a run with a solid, dashed or dotted line by how it ended, with a legend under the chart.
+- The charts of the HTML report have a sign before each name and a legend, and its tables have borders.
+- The green and red of these charts are now a green and an orange that people with colour blindness can tell apart.
 
 ### Fixed
 
@@ -98,6 +106,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The panels with p50, p90, p95 and p99 of the SigNoz dashboards show data: they asked for a metric name that SigNoz does not have.
 - The request history that the demo makes up for its SLOs says so, with `tumult.synthetic=true`, and never reaches SigNoz: the collector drops such spans, and `scripts/signoz-bulk-import.sh` leaves them out.
 - `scripts/signoz-bulk-import.sh` works with a new ClickHouse, which refused the events of the spans.
+- A run that passed could read "peak impact 6268x band half-width" and "recovery undetermined". The usual range was made from a single reading, so it had next to no width. A range now takes 8 readings that differ. Without one, no number is compared with it, and the panel says why.
 
 ## [3.1.3] - 2026-12-28
 
