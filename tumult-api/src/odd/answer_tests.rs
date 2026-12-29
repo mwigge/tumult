@@ -288,6 +288,18 @@ fn limit_of_the_demo() -> SloDefinition {
     SloDefinition::try_from(serde_json::from_str::<SloSpec>(file).unwrap()).unwrap()
 }
 
+#[test]
+fn a_demo_gets_six_weeks_of_hours_of_each_service_up_to_the_last_whole_one() {
+    let now_ns = NOW * HOUR_NS + 1;
+    let hours: Vec<i64> = made_up_hours(now_ns)
+        .into_iter()
+        .filter(|hour| hour.service == "made-up-mail")
+        .map(|hour| hour.hour_ns / HOUR_NS)
+        .collect();
+
+    assert_eq!(hours, (NOW - 6 * WEEK..NOW).collect::<Vec<_>>());
+}
+
 /// A demo can start at any hour of the week, and again days later.
 #[test]
 fn the_made_up_hours_tell_the_same_at_each_hour_of_two_weeks() {

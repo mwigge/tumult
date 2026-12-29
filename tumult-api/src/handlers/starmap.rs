@@ -2296,6 +2296,17 @@ mod tests {
     #[test]
     fn any_one_capped_source_marks_the_map_truncated() {
         let (_dir, store) = graph_lake();
+        // Two calls that one tool saw, and one service.
+        let seen = "INSERT INTO outside_calls (source, environment, client, server, \
+             first_seen_ns, last_seen_ns, confirmed_ns) VALUES \
+             ('tool', 'lab', 'a', 'b', 1, 1, 1), ('tool', 'lab', 'b', 'c', 1, 1, 1); \
+             INSERT INTO outside_services (source, environment, service, \
+             first_seen_ns, last_seen_ns, confirmed_ns) VALUES ('tool', 'lab', 'a', 1, 1, 1)";
+        let writer = store.writer().expect("writer");
+        for statement in seen.split(';') {
+            writer.execute(statement, ()).expect("seed");
+        }
+        drop(writer);
         let reader = store.read_only().expect("reader");
         let org = OrgTree::empty();
         let read = |caps: Caps| {
@@ -2346,6 +2357,13 @@ mod tests {
                 "declarations",
                 Caps {
                     declarations: 1,
+                    ..whole
+                },
+            ),
+            (
+                "outside calls",
+                Caps {
+                    outside: 1,
                     ..whole
                 },
             ),

@@ -364,6 +364,16 @@ many connections, and every new request was refused.
 ";
 
     #[test]
+    fn the_rows_are_those_of_the_table_in_its_order() {
+        let table = FitTable::bundled().unwrap().symptoms;
+        let causes = Causes::bundled().unwrap();
+
+        let of = |rows: &[Symptom]| rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+        assert!(!table.is_empty());
+        assert_eq!(of(causes.rows()), of(&table));
+    }
+
+    #[test]
     fn the_part_with_the_root_cause_comes_first_with_its_sentence_and_words() {
         let found = proposed(POST_MORTEM);
 

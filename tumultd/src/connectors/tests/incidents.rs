@@ -181,7 +181,6 @@ async fn a_post_mortem_is_not_asked_for_when_nothing_changed_for_thirty_days() {
     // The stand-in changed its incident at 2026-12-27T12:00:00Z.
     let changed = -(18 * HOUR_NS + 30 * MINUTE_NS);
     lab.turn(0).await;
-    teach(&server, &[], &[]);
     lab.turn(changed + 30 * DAY_NS).await;
     let asked = |lab: &Lab| {
         let row = &lab.rows("incident_versions")[1];
@@ -189,7 +188,9 @@ async fn a_post_mortem_is_not_asked_for_when_nothing_changed_for_thirty_days() {
         row["text_asked_ns"].clone()
     };
     assert_eq!(asked(&lab), NOW + changed + 30 * DAY_NS);
+    let requests = count(&server, REVIEW);
     lab.turn(changed + 30 * DAY_NS + HOUR_NS + 1).await;
+    assert_eq!(count(&server, REVIEW), requests, "the tool gets no request");
     assert_eq!(
         asked(&lab),
         NOW + changed + 30 * DAY_NS,
