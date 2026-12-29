@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use tumult_core::slo::{read_rts, Outage, SloImpact, TestAdvice, TestBand, TIME_TO_ACT_S};
 use tumult_core::types::{
     ActivityResult, ExperimentStatus, Journal, LoadResult, LoadSample, NfrState, NfrVerdict,
-    PostResult, ProbeSample, SamplePhase,
+    PlannedOutage, PostResult, ProbeSample, SamplePhase,
 };
 use tumult_lake::{MetricGaugeRow, MetricSumRow};
 
@@ -199,6 +199,8 @@ fn evidence(journal: &Journal) -> Value {
             "impact_observed": post.and_then(|p| p.impact_observed),
             "outage_started_at_ns": post.and_then(|p| p.outage_started_at_ns),
             "recovered_at_ns": post.and_then(|p| p.recovered_at_ns),
+            "planned_outages": (!journal.planned_outages.is_empty())
+                .then_some(&journal.planned_outages),
         },
         "steps": steps(journal),
         "objectives": objectives(journal),
@@ -422,6 +424,7 @@ async fn the_recovery_of_a_run_is_each_measure_next_to_its_own_target() {
             "impact_observed": null,
             "outage_started_at_ns": null,
             "recovered_at_ns": null,
+            "planned_outages": null,
         })
     );
 }
@@ -468,12 +471,18 @@ fn rto_verdict(observed: Option<f64>, state: NfrState, recovered: Option<bool>) 
 
 #[tokio::test]
 async fn the_evidence_of_a_run_says_whether_it_recovered_and_why() {
-    let back = with_outage(
+    let mut back = with_outage(
         "back",
         Some(10),
         Some(14),
         rto_verdict(Some(4.0), NfrState::Met, Some(true)),
     );
+    back.planned_outages = vec![PlannedOutage {
+        guard: "db-guard".into(),
+        allowed_s: 10.0,
+        down_after_s: 0.4,
+        back_after_s: Some(4.6),
+    }];
     let never = with_outage(
         "never",
         Some(10),
@@ -516,6 +525,13 @@ async fn the_evidence_of_a_run_says_whether_it_recovered_and_why() {
         json!(start + 14 * NS)
     );
     assert_eq!(rto_of(&page)["recovered"], true);
+    // What the guard measured, against the time it gave.
+    assert_eq!(
+        page["evidence"]["recovery"]["planned_outages"],
+        json!([{
+            "guard": "db-guard", "allowed_s": 10.0, "down_after_s": 0.4, "back_after_s": 4.6,
+        }])
+    );
 
     let page = page_of(&srv, "never").await;
     assert_evidence(&page, &never);

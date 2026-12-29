@@ -81,6 +81,7 @@ mod resilience_lab_evidence;
 mod retest;
 mod risks;
 mod roi;
+mod run_impact;
 mod runnable;
 mod runs;
 mod runs_list;

@@ -44,6 +44,17 @@ const provenance = {
 // millisecond ones, which a double holds exactly.
 const probe = {
     probe: 'p95-latency',
+    values: {
+        unit: 'ms',
+        before: 10 as number | null,
+        highest: 52,
+        highest_ts_ms: ts[1] as number | null,
+        lowest: 10,
+        last: 11,
+    },
+    checks: { total: 8, failed: 3 } as { total: number; failed: number } | null,
+    comparison: 'usable',
+    comparison_reason: null as string | null,
     reference: 'post_backcast',
     step_ns: 5_000_000_000,
     degenerate_band: false,
@@ -51,12 +62,12 @@ const probe = {
     series: {
         ts,
         observed: [40, 52, 47, 14, 11, 10, 10, 11],
-        median: [10, 10, 10, 10, 10, 10, 10, 10],
+        median: [10, 10, 10, 10, 10, 10, 10, 10] as (number | null)[],
         bands: [
             {
                 level: 0.8,
-                lower: [8, 8, 8, 9, 9, 9, 9, 9],
-                upper: [12, 12, 12, 11, 11, 11, 11, 11],
+                lower: [8, 8, 8, 9, 9, 9, 9, 9] as (number | null)[],
+                upper: [12, 12, 12, 11, 11, 11, 11, 11] as (number | null)[],
             },
         ],
     },
@@ -65,7 +76,7 @@ const probe = {
         during_mean: 3.9 as number | null,
         during_peak: 4.2 as number | null,
         during_peak_ts_ms: ts[1] as number | null,
-        during_outside_ratio: 1 as number | null,
+        during_outside_ratio: 0.75 as number | null,
         post_mean: 0.4 as number | null,
         samples_during: 3,
         samples_post: 5,
@@ -74,11 +85,12 @@ const probe = {
         recovered_at_ns: 'unused' as string | null,
         recovered_at_ms: ts[5] as number | null,
         recovery_time_s: 10 as number | null,
+        status: 'recovered',
         stable_steps: 3,
         outside_during_fault: 3,
         outside_after_fault: 1,
     },
-    forecast: { context_points: 5, insufficient_history: true, degenerate_band: false },
+    forecast: { context_points: 8, insufficient_history: false, degenerate_band: false },
     provenance,
 };
 
@@ -88,7 +100,9 @@ const impact = {
     as_of_ns: 1,
     as_of_ms: 0,
     stable_steps: 3,
-    recovery_time_s: 10 as number | null,
+    planned_outages: [] as unknown[],
+    recovery_from: 'checks',
+    recovery_time_s: 12.4 as number | null,
     recovery_status: 'recovered',
     unrecovered_probes: 0,
     evaluated_probes: 1,
@@ -97,8 +111,44 @@ const impact = {
     provenance,
     probes: [
         probe,
-        { probe: 'error-rate', error: 'it has no sample from the time of the fault' },
+        {
+            probe: 'error-rate',
+            values: { ...probe.values, unit: 'share', before: null, highest: 0.25, last: 0 },
+            checks: null,
+            error: 'it has no sample from the time of the fault',
+        },
     ] as unknown[],
+};
+
+/** The run that the demo showed as "peak impact 6268x" and "recovery undetermined". */
+const noRange = {
+    ...probe,
+    probe: 'query-scalar-is-healthy',
+    values: { ...probe.values, before: 84, highest: 3214, last: 82 },
+    checks: { total: 12, failed: 1 },
+    comparison: 'too_few_samples',
+    comparison_reason: 'it has 1 steady reading after the fault, and a usual range takes 8',
+    series: {
+        ...probe.series,
+        median: ts.map(() => null),
+        bands: [{ level: 0.8, lower: ts.map(() => null), upper: ts.map(() => null) }],
+    },
+    impact: { ...probe.impact, during_peak: null, during_peak_ts_ms: null },
+    recovery: {
+        ...probe.recovery,
+        recovered_at_ms: null,
+        recovery_time_s: null,
+        status: 'undetermined',
+    },
+};
+const passed = {
+    ...impact,
+    planned_outages: [
+        { guard: 'orders-db-guard', allowed_s: 10, down_after_s: 1, back_after_s: 5.14 },
+    ],
+    recovery_time_s: 4,
+    impact_peak: null,
+    probes: [noRange],
 };
 
 type Answer = { status: number; body: unknown; delayMs?: number };
@@ -182,29 +232,81 @@ test('markup in a probe name is shown as text in the chart tooltip', async ({ pa
     expect(await page.evaluate(() => '__fired' in window)).toBe(false);
 });
 
-test('run page shows the counterfactual impact with band, fault window and provenance', async ({
+test('a run that passed reads as one: the guard first, then the values with their unit', async ({
+    page,
+}) => {
+    await mockApi(page, { status: 200, body: passed });
+    await page.goto('/runs/run-1');
+
+    const panel = page.getByTestId('impact');
+    await expect(page.getByTestId('impact-guard')).toContainText(
+        'back in time after 5.1 s, of 10 s allowed',
+    );
+    await expect(page.getByTestId('impact-guard')).toContainText('orders-db-guard');
+    await expect(page.getByTestId('impact-recovery')).toHaveText(
+        'The checks failed for 4.0 s, and then passed again.',
+    );
+    await expect(panel.getByRole('row').nth(1)).toHaveText(
+        /query-scalar-is-healthy\s*84 ms\s*3,214 ms\s*82 ms\s*1 of 12/,
+    );
+    // Nothing of the run is a multiple, and nothing is left undetermined.
+    await expect(panel).not.toContainText('×');
+    await expect(panel).not.toContainText('band');
+    await expect(panel).not.toContainText('undetermined');
+    await expect(page.getByTestId('impact-no-range')).toHaveText(
+        'No usual range: it has 1 steady reading after the fault, and a usual range takes 8.',
+    );
+    // No range was made, so no model is named and the legend has none.
+    await expect(page.getByTestId('impact-provenance')).toHaveCount(0);
+    await expect(panel.locator('[data-legend="impact-0"]')).toHaveText('what the check read');
+    const chart = await chartOption(page);
+    expect(chart.marks).toEqual([['highest', ts[1]]]);
+});
+
+test('a target that was not back says so in a word and a sign of its own', async ({ page }) => {
+    const down = {
+        ...passed,
+        planned_outages: [{ ...passed.planned_outages[0], back_after_s: null }],
+        recovery_status: 'unrecovered',
+        recovery_time_s: null,
+    };
+    await mockApi(page, { status: 200, body: down });
+    await page.goto('/runs/run-1');
+    const guard = page.getByTestId('impact-guard');
+    await expect(guard).toContainText('not seen back in the 10 s it had');
+    await expect(guard).toContainText('×');
+    await expect(page.getByTestId('impact-recovery')).toHaveText(
+        'The checks did not pass again while the run watched.',
+    );
+});
+
+test('a check with enough readings is drawn with its usual range, the fault and the model', async ({
     page,
 }) => {
     await mockApi(page, { status: 200, body: impact });
     await page.goto('/runs/run-1');
 
     const panel = page.getByTestId('impact');
-    await expect(panel).toContainText('p95-latency');
-    await expect(page.getByTestId('impact-summary')).toContainText('4.2×');
-    await expect(page.getByTestId('impact-summary')).toContainText('10 s');
+    await expect(page.getByTestId('impact-guard')).toHaveCount(0);
+    await expect(page.getByTestId('impact-recovery')).toContainText('failed for 12.4 s');
+    const facts = page.getByTestId('impact-probe-p95-latency');
+    await expect(facts).toContainText('75 % of the readings during the fault were outside');
+    await expect(facts).toContainText('back in the usual range 10.0 s after the fault');
+    await expect(facts).toContainText('made from the readings after the fault');
     await expect(page.getByTestId('impact-provenance')).toContainText('holt-winters');
     await expect(page.getByTestId('impact-provenance')).toContainText('weights none');
     await expect(page.getByTestId('impact-provenance')).not.toContainText('fallback');
-    await expect(panel).toContainText('backcast from the post-fault samples');
-    await expect(panel).toContainText('short history (5 points)');
-    await expect(page.getByTestId('impact-degenerate')).toHaveCount(0);
+    await expect(page.getByTestId('impact-no-range')).toHaveCount(0);
+    await expect(panel.locator('[data-legend="impact-0"]')).toContainText('the usual range');
     await expect(page.getByTestId('impact-error')).toHaveCount(0);
-    // A probe that could not be compared says why instead of drawing a chart.
+    // A check that could not be compared says why instead of drawing a chart,
+    // and what it read is in the table all the same.
     await expect(panel).toContainText('it has no sample from the time of the fault');
+    await expect(panel.getByRole('row').nth(2)).toHaveText(
+        /error-rate\s*not measured\s*25 %\s*0 %\s*–/,
+    );
     // The chart is a canvas: its name is what assistive technology gets.
-    await expect(
-        panel.getByRole('img', { name: /p95-latency.*observed.*counterfactual/ }),
-    ).toBeVisible();
+    await expect(panel.getByRole('img', { name: /p95-latency.*usual range/ })).toBeVisible();
 
     const chart = await chartOption(page);
     expect(chart.observed).toEqual([40, 52, 47, 14, 11, 10, 10, 11]);
@@ -213,8 +315,8 @@ test('run page shows the counterfactual impact with band, fault window and prove
     // Read from the millisecond fields; the nanosecond ones are not numbers here.
     expect(chart.fault).toEqual(['fault', ts[0], ts[3]]);
     expect(chart.marks).toEqual([
-        ['peak', ts[1]],
-        ['recovered', ts[5]],
+        ['highest', ts[1]],
+        ['back in range', ts[5]],
     ]);
 });
 
@@ -249,193 +351,46 @@ test('the panel announces that it is loading', async ({ page }) => {
     const loading = page.getByTestId('impact').getByRole('status');
     await expect(loading).toHaveAttribute('aria-busy', 'true');
     await expect(loading).toHaveAccessibleName(/loading/i);
-    await expect(page.getByTestId('impact-summary')).toContainText('4.2×');
+    await expect(page.getByTestId('impact-recovery')).toContainText('12.4 s');
     await expect(loading).toHaveCount(0);
 });
 
-test('a run that never settled says so and has no recovery mark', async ({ page }) => {
-    const unsettled = {
-        ...impact,
-        recovery_time_s: null,
-        recovery_status: 'unrecovered',
-        unrecovered_probes: 1,
-        probes: [
-            {
-                ...probe,
-                recovery: {
-                    ...probe.recovery,
-                    recovered_at_ns: null,
-                    recovered_at_ms: null,
-                    recovery_time_s: null,
-                },
-            },
-        ],
-    };
-    await mockApi(page, { status: 200, body: unsettled });
-    await page.goto('/runs/run-1');
-    await expect(page.getByTestId('impact-summary')).toContainText('recovery not recovered');
-    await expect(page.getByTestId('impact')).toContainText('recovery not recovered');
-    const chart = await chartOption(page);
-    expect(chart.marks).toEqual([['peak', ts[1]]]);
-});
+// A run stored before 3.0.4 did not keep what its checks saw: its recovery is
+// read from the usual range, and says so.
+for (const { status, time, says } of [
+    { status: 'recovered', time: 10, says: 'back in their usual range 10.0 s after the fault' },
+    { status: 'unrecovered', time: null, says: 'Not all readings were back' },
+    { status: 'undetermined', time: null, says: 'there are too few readings' },
+    { status: 'not_measurable', time: null, says: 'no check could be compared' },
+]) {
+    test(`an older run whose recovery is ${status} says it in a sentence`, async ({ page }) => {
+        const older = {
+            ...impact,
+            recovery_from: 'usual_range',
+            recovery_status: status,
+            recovery_time_s: time,
+        };
+        await mockApi(page, { status: 200, body: older });
+        await page.goto('/runs/run-1');
+        await expect(page.getByTestId('impact-recovery')).toContainText(says);
+    });
+}
 
-test('one probe that never recovered makes the headline not recovered', async ({ page }) => {
-    const stuck = {
-        ...probe,
-        probe: 'error-rate',
-        recovery: {
-            ...probe.recovery,
-            recovered_at_ns: null,
-            recovered_at_ms: null,
-            recovery_time_s: null,
-        },
-    };
-    const body = {
-        ...impact,
-        recovery_time_s: null,
-        recovery_status: 'unrecovered',
-        unrecovered_probes: 1,
-        evaluated_probes: 2,
-        probes: [probe, stuck],
-    };
-    await mockApi(page, { status: 200, body });
-    await page.goto('/runs/run-1');
-    const summary = page.getByTestId('impact-summary');
-    await expect(summary).toContainText('recovery not recovered');
-    // The probe that did settle keeps its own time; the headline does not borrow it.
-    await expect(summary).not.toContainText('10 s');
-    await expect(page.getByTestId('impact-unrecovered')).toContainText('1 of 2 probes');
-    await expect(page.getByTestId('impact')).toContainText('recovery 10 s');
-});
-
-test('a run whose probes all recovered has no unrecovered note', async ({ page }) => {
-    await mockApi(page, { status: 200, body: impact });
-    await page.goto('/runs/run-1');
-    await expect(page.getByTestId('impact-summary')).toContainText('10 s');
-    await expect(page.getByTestId('impact-unrecovered')).toHaveCount(0);
-    await expect(page.getByTestId('impact-undetermined')).toHaveCount(0);
-});
-
-// A probe that was not sampled after the fault: no recovery was seen, and
-// none was ruled out either.
-const unwatched = {
-    ...probe,
-    probe: 'error-rate',
-    recovery: {
+test('a check that never settled says so and has no mark of a return', async ({ page }) => {
+    const recovery = {
         ...probe.recovery,
+        status: 'unrecovered',
         recovered_at_ns: null,
         recovered_at_ms: null,
         recovery_time_s: null,
-        status: 'undetermined',
-        outside_after_fault: 0,
-        observed_after_fault: 0,
-    },
-};
-
-test('a probe not watched after the fault is undetermined, not unrecovered', async ({ page }) => {
-    const body = {
-        ...impact,
-        unrecovered_probes: 0,
-        undetermined_probes: 1,
-        evaluated_probes: 2,
-        probes: [probe, unwatched],
     };
+    const body = { ...impact, probes: [{ ...probe, recovery }] };
     await mockApi(page, { status: 200, body });
     await page.goto('/runs/run-1');
-    const summary = page.getByTestId('impact-summary');
-    // The headline is the time of the probe that was watched.
-    await expect(summary).toContainText('recovery 10 s');
-    await expect(summary).not.toContainText('not recovered');
-    await expect(page.getByTestId('impact-undetermined')).toContainText(
-        '1 of 2 probes was not sampled long enough after the fault',
+    await expect(page.getByTestId('impact-probe-p95-latency')).toContainText(
+        'not back in the usual range while the run watched',
     );
-    await expect(page.getByTestId('impact-unrecovered')).toHaveCount(0);
-    const facts = page.getByTestId('impact-probe-error-rate');
-    await expect(facts).toContainText('recovery undetermined');
-    await expect(facts).not.toContainText('not recovered');
-});
-
-test('a run with no probe watched after the fault has an undetermined recovery', async ({
-    page,
-}) => {
-    const body = {
-        ...impact,
-        recovery_time_s: null,
-        recovery_status: 'undetermined',
-        unrecovered_probes: 0,
-        undetermined_probes: 1,
-        evaluated_probes: 1,
-        probes: [unwatched],
-    };
-    await mockApi(page, { status: 200, body });
-    await page.goto('/runs/run-1');
-    const summary = page.getByTestId('impact-summary');
-    await expect(summary).toContainText('recovery undetermined');
-    await expect(summary).not.toContainText('not recovered');
-    await expect(page.getByTestId('impact-undetermined')).toContainText('1 of 1 probe was');
-});
-
-test('an unrecovered probe outranks an undetermined one in the headline', async ({ page }) => {
-    const stuck = {
-        ...unwatched,
-        probe: 'latency',
-        recovery: { ...unwatched.recovery, status: 'unrecovered', outside_after_fault: 5 },
-    };
-    const body = {
-        ...impact,
-        recovery_time_s: null,
-        recovery_status: 'unrecovered',
-        unrecovered_probes: 1,
-        undetermined_probes: 1,
-        evaluated_probes: 2,
-        probes: [stuck, unwatched],
-    };
-    await mockApi(page, { status: 200, body });
-    await page.goto('/runs/run-1');
-    await expect(page.getByTestId('impact-summary')).toContainText('recovery not recovered');
-    await expect(page.getByTestId('impact-unrecovered')).toContainText('1 of 2 probes');
-    await expect(page.getByTestId('impact-undetermined')).toContainText('1 of 2 probes');
-    await expect(page.getByTestId('impact-probe-latency')).toContainText('recovery not recovered');
-});
-
-// No probe could be evaluated: there is no finding about recovery at all,
-// which is neither "not recovered" nor "undetermined".
-test('a run with no evaluable probe has a recovery that is not measurable', async ({ page }) => {
-    const body = {
-        ...impact,
-        recovery_time_s: null,
-        recovery_status: 'not_measurable',
-        unrecovered_probes: 0,
-        undetermined_probes: 0,
-        evaluated_probes: 0,
-        impact_peak: null,
-        provenance: null,
-        probes: [{ probe: 'error-rate', error: 'it has no sample from the time of the fault' }],
-    };
-    await mockApi(page, { status: 200, body });
-    await page.goto('/runs/run-1');
-    const summary = page.getByTestId('impact-summary');
-    await expect(summary).toContainText('recovery not measurable');
-    await expect(summary).not.toContainText('not recovered');
-    await expect(summary).not.toContainText('undetermined');
-    await expect(page.getByTestId('impact-not-measurable')).toContainText(
-        'the probe could not be compared, so there is no recovery to report',
-    );
-    await expect(page.getByTestId('impact-unrecovered')).toHaveCount(0);
-    await expect(page.getByTestId('impact-undetermined')).toHaveCount(0);
-    await expect(page.getByTestId('impact')).toContainText(
-        'it has no sample from the time of the fault',
-    );
-});
-
-// The headline is what the daemon says it is, not what the counts suggest.
-test('the headline follows the recovery status the daemon reports', async ({ page }) => {
-    const body = { ...impact, recovery_time_s: null, recovery_status: 'undetermined' };
-    await mockApi(page, { status: 200, body });
-    await page.goto('/runs/run-1');
-    const summary = page.getByTestId('impact-summary');
-    await expect(summary).toContainText('recovery undetermined');
-    await expect(summary).not.toContainText('not recovered');
+    expect((await chartOption(page)).marks).toEqual([['highest', ts[1]]]);
 });
 
 test('a fallback names its reason next to the model', async ({ page }) => {
@@ -455,42 +410,22 @@ test('a fallback names its reason next to the model', async ({ page }) => {
     await expect(page.getByTestId('impact-fallback')).toContainText('quota_exhausted');
 });
 
-test('a flat reference is flagged and a missing peak is not shown as a number', async ({
+test('readings that hardly differ have no usual range, and the panel says why', async ({
     page,
 }) => {
-    const flat = {
-        ...impact,
-        impact_peak: null,
-        degenerate_band: true,
-        probes: [
-            {
-                ...probe,
-                degenerate_band: true,
-                impact: { ...probe.impact, during_peak: null, during_peak_ts_ms: null },
-                forecast: {
-                    context_points: 40,
-                    insufficient_history: false,
-                    degenerate_band: true,
-                },
-            },
-        ],
-    };
-    await mockApi(page, { status: 200, body: flat });
+    const why = 'its readings after the fault give a range of next to nothing';
+    const flat = { ...noRange, comparison: 'flat', comparison_reason: why };
+    await mockApi(page, { status: 200, body: { ...impact, impact_peak: null, probes: [flat] } });
     await page.goto('/runs/run-1');
-    const summary = page.getByTestId('impact-summary');
-    await expect(summary).toContainText('peak impact not measurable');
-    await expect(summary).not.toContainText('×');
-    await expect(page.getByTestId('impact-degenerate').first()).toContainText('no width');
-    await expect(page.getByTestId('impact-degenerate')).toHaveCount(2);
-    const chart = await chartOption(page);
-    expect(chart.marks).toEqual([['recovered', ts[5]]]);
+    await expect(page.getByTestId('impact-no-range')).toHaveText(`No usual range: ${why}.`);
+    await expect(page.getByTestId('impact')).not.toContainText('×');
 });
 
-test('a baseline reference is described as a forecast from before the fault', async ({ page }) => {
+test('a range that was made from before the fault says so', async ({ page }) => {
     const body = { ...impact, probes: [{ ...probe, reference: 'baseline' }] };
     await mockApi(page, { status: 200, body });
     await page.goto('/runs/run-1');
-    const panel = page.getByTestId('impact');
-    await expect(panel).toContainText('forecast from the pre-fault samples');
-    await expect(panel).not.toContainText('backcast');
+    await expect(page.getByTestId('impact')).toContainText(
+        'made from the readings before the fault',
+    );
 });

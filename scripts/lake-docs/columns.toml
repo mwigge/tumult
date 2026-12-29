@@ -42,6 +42,7 @@ dora_scenarios = { meaning = "The plan scenarios of RTS 2024/1774 the run tests,
 requested_by = { meaning = "Who asked the daemon for the run. NULL on a run the daemon did not run, and on rows stored before schema v36.", example = "olga" }
 approved_by = { meaning = "Who approved the run. The same name as requested_by when the person who asked approved it, outside production. NULL when it needed no approval, and when an admin started it by break-glass.", example = "root" }
 break_glass_by = { meaning = "The admin who started the run without an approval.", example = "NULL" }
+planned_outages = { meaning = "What each guard with back_within_s measured, as a JSON list: the guard, how long it gave the target, and after how many seconds it was down and back. NULL when no guard waited for an outage, and on rows stored before schema v43.", example = "[{\"guard\":\"db-guard\",\"allowed_s\":10.0,\"down_after_s\":1.0,\"back_after_s\":5.1}]" }
 
 [activity_results]
 page = "runs"

@@ -84,6 +84,8 @@ test('metrics: one bucket still shows the whole range and names runs apart', asy
         });
     await expect.poll(chart, { message: 'the run overlay is drawn' }).not.toBeNull();
     const seen = await chart();
+    // A legend says what the line at the start of a run means.
+    await expect(page.locator('[data-legend="metric"]')).toContainText('completed');
     // Every run keeps its line; two minutes apart, only the first is named.
     expect(seen?.lines).toBe(3);
     expect(seen?.named).toEqual(['first — completed']);

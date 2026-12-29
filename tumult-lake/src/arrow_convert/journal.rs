@@ -48,6 +48,8 @@ pub fn experiments_schema() -> Schema {
         Field::new("requested_by", DataType::Utf8, true),
         Field::new("approved_by", DataType::Utf8, true),
         Field::new("break_glass_by", DataType::Utf8, true),
+        // v43: what the guards measured of a planned outage, a JSON list.
+        Field::new("planned_outages", DataType::Utf8, true),
     ])
 }
 
@@ -138,6 +140,7 @@ pub fn journal_to_experiment_batch(journal: &Journal) -> Result<RecordBatch, Ana
             Arc::new(StringArray::from(vec![people.requested_by])),
             Arc::new(StringArray::from(vec![people.approved_by])),
             Arc::new(StringArray::from(vec![people.break_glass_by])),
+            Arc::new(StringArray::from(vec![planned_outages_json(journal)?])),
         ],
     )?)
 }
@@ -157,6 +160,20 @@ fn scenarios_json(journal: &Journal) -> Result<Option<String>, AnalyticsError> {
         .map(serde_json::to_string)
         .transpose()
         .map_err(|e| AnalyticsError::Internal(format!("plan scenarios: {e}")))
+}
+
+/// What the guards of `journal` measured of a planned outage, as a JSON list:
+/// `None` when they saw none.
+///
+/// # Errors
+///
+/// Returns an error if the list cannot be written as JSON.
+fn planned_outages_json(journal: &Journal) -> Result<Option<String>, AnalyticsError> {
+    Some(&journal.planned_outages)
+        .filter(|outages| !outages.is_empty())
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(|e| AnalyticsError::Internal(format!("planned outages: {e}")))
 }
 
 /// # Errors
@@ -310,6 +327,7 @@ mod tests {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         }
     }
 
@@ -317,7 +335,7 @@ mod tests {
     fn experiment_batch_schema() {
         let batch = journal_to_experiment_batch(&sample_journal()).unwrap();
         assert_eq!(batch.num_rows(), 1);
-        assert_eq!(batch.num_columns(), 28);
+        assert_eq!(batch.num_columns(), 29);
     }
     #[test]
     fn experiment_batch_values() {

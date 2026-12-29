@@ -19,6 +19,7 @@
         componentsOption,
         coverageText,
         durationText,
+        gaugeLegend,
         gaugeOption,
         heatmapHeight,
         heatmapLegend,
@@ -391,6 +392,7 @@
                                 2,
                             )} on the internal 1 to 5 scale, {maturity.headline}"
                         />
+                        <ChartLegend id="dora-gauge" items={gaugeLegend(maturity, theme)} />
                     {/if}
                     <div class="dim center">
                         index on the internal 1–5 scale · {unknownLabel(maturity.unknown_share)}

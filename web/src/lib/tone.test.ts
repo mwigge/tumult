@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { BAND } from './chart-theme';
 import { chartTokens } from './echarts';
 import { outcomeColor } from './overlays';
 import { RUN_TONE, TONES, toneOf } from './tone';
@@ -24,7 +25,11 @@ const VERDICTS: Record<string, Verdict> = JSON.parse(
 /** A run that passed is ok, one that failed is fail, one that proves nothing is neutral. */
 const BADGE: Record<Verdict, string> = { pass: 'ok', fail: 'fail', no_evidence: 'neutral' };
 const T = chartTokens('tumult-dark');
-const BAND: Record<Verdict, string> = { pass: T.ok, fail: T.fail, no_evidence: T.text };
+const DRAWN: Record<Verdict, string> = {
+    pass: BAND.good,
+    fail: BAND.poor,
+    no_evidence: T.text,
+};
 
 describe('the tone of the end of a run', () => {
     it('has a tone for each status the lake has a verdict for, and for no other', () => {
@@ -42,8 +47,8 @@ describe('the tone of the end of a run', () => {
     it.each(Object.entries(VERDICTS))(
         'draws the band of the status %s as its verdict %s',
         (status, verdict) => {
-            expect(outcomeColor(status, T)).toBe(BAND[verdict]);
-            expect(outcomeColor(status.toUpperCase(), T)).toBe(BAND[verdict]);
+            expect(outcomeColor(status, T)).toBe(DRAWN[verdict]);
+            expect(outcomeColor(status.toUpperCase(), T)).toBe(DRAWN[verdict]);
         },
     );
 });

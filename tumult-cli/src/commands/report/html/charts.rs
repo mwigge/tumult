@@ -21,7 +21,11 @@ use super::measures::must_be;
 /// write this: the report escapes every `<` of one.
 pub(super) const OPTION: &str = r#"<script type="application/json" data-chart=""#;
 
-const OK: &str = "token:ok";
+/// What is good and what is bad in a chart: the bands of a score in Krönika,
+/// which people with colour blindness can tell apart, the same in light and in
+/// dark. No bar rests on its colour: a sign stands before its name.
+const GOOD: &str = "#009E73";
+const BAD: &str = "#D55E00";
 const FAIL: &str = "token:fail";
 const MUTED: &str = "token:border-strong";
 const ACCENT: &str = "token:accent";
@@ -37,9 +41,68 @@ fn bars_px(rows: usize) -> usize {
     70 + 26 * rows
 }
 
+/// How a state looks in a chart: its sign, its word and its colour. A colour
+/// is a hex one, or none for a state that is neither good nor bad.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Look {
+    sign: &'static str,
+    word: &'static str,
+    colour: &'static str,
+}
+
+impl Look {
+    const SUCCEEDED: Self = Self::new("✓", "succeeded", GOOD);
+    const FAILED: Self = Self::new("×", "failed", BAD);
+    const SKIPPED: Self = Self::new("–", "skipped", MUTED);
+    const MET: Self = Self::new("✓", "met", GOOD);
+    const BREACHED: Self = Self::new("×", "breached", BAD);
+    const FAILED_READING: Self = Self::new("●", "a reading that failed its check", BAD);
+
+    const fn new(sign: &'static str, word: &'static str, colour: &'static str) -> Self {
+        Self { sign, word, colour }
+    }
+
+    fn of_step(status: &ActivityStatus) -> Self {
+        match status {
+            ActivityStatus::Succeeded => Self::SUCCEEDED,
+            ActivityStatus::Failed => Self::FAILED,
+            ActivityStatus::Skipped => Self::SKIPPED,
+        }
+    }
+
+    /// `name` with the sign of the state before it.
+    fn before(self, name: &str) -> String {
+        format!("{} {name}", self.sign)
+    }
+
+    fn in_legend(self) -> String {
+        let colour = if self.colour.starts_with('#') {
+            format!(" style=\"color: {}\"", self.colour)
+        } else {
+            String::new()
+        };
+        format!("<span><b{colour}>{}</b> {}</span>\n", self.sign, self.word)
+    }
+}
+
+/// What the signs of a chart mean: those of `looks` that it `shows`. Nothing
+/// for a chart without a sign.
+fn legend(looks: &[Look], shows: impl Fn(Look) -> bool) -> String {
+    let items: String = looks
+        .iter()
+        .filter(|look| shows(**look))
+        .map(|look| look.in_legend())
+        .collect();
+    if items.is_empty() {
+        return items;
+    }
+    format!("<p class=\"legend\">\n{items}</p>\n")
+}
+
 /// The element the chart `id` is drawn in, and its option next to it.
-/// `label` says what the chart shows to who cannot see it.
-fn figure(id: &str, label: &str, height_px: usize, option: &Value) -> String {
+/// `label` says what the chart shows to who cannot see it, and `legend` what
+/// its signs mean.
+fn figure(id: &str, label: &str, height_px: usize, option: &Value, legend: &str) -> String {
     // A `<` in a text of the journal must not end the element.
     let option = option.to_string().replace('<', "\\u003c");
     format!(
@@ -47,7 +110,7 @@ fn figure(id: &str, label: &str, height_px: usize, option: &Value) -> String {
          <div class=\"chart\" id=\"{id}\" data-height=\"{height_px}\" role=\"img\" \
          aria-label=\"{label}\"></div>\n\
          {OPTION}{id}\">{option}</script>\n\
-         </figure>\n"
+         {legend}</figure>\n"
     )
 }
 
@@ -134,6 +197,8 @@ struct Bar {
     starts: f64,
     lasts: f64,
     colour: &'static str,
+    /// How its step ended. `None` for the load, which is no step.
+    look: Option<Look>,
 }
 
 /// When each step of the run began and how long it took, with the checks
@@ -171,6 +236,9 @@ pub(super) fn timeline(journal: &Journal) -> String {
         "Timeline of the run: when each step began and how long it took",
         bars_px(bars.len()) + FAULT_NAME_PX,
         &option,
+        &legend(&[Look::SUCCEEDED, Look::FAILED, Look::SKIPPED], |look| {
+            bars.iter().any(|bar| bar.look == Some(look))
+        }),
     )
 }
 
@@ -212,11 +280,7 @@ fn probes_of(check: Option<&HypothesisResult>) -> &[ActivityResult] {
 
 fn step_bar(step: &ActivityResult, phase: &str, axis: &TimeAxis) -> Bar {
     let label = format!("{}{phase}", step.name);
-    let colour = match step.status {
-        ActivityStatus::Succeeded => OK,
-        ActivityStatus::Failed => FAIL,
-        ActivityStatus::Skipped => MUTED,
-    };
+    let look = Look::of_step(&step.status);
     Bar {
         said: format!(
             "{label}: {}, began at {}, took {}",
@@ -226,8 +290,9 @@ fn step_bar(step: &ActivityResult, phase: &str, axis: &TimeAxis) -> Bar {
         ),
         starts: axis.at(step.started_at_ns),
         lasts: axis.length(Duration::from_millis(step.duration_ms)),
-        colour,
-        label,
+        colour: look.colour,
+        label: look.before(&label),
+        look: Some(look),
     }
 }
 
@@ -244,6 +309,7 @@ fn load_bar(load: &LoadResult, axis: &TimeAxis) -> Bar {
         lasts: axis.length(lasted),
         colour: ACCENT,
         label,
+        look: None,
     }
 }
 
@@ -317,12 +383,14 @@ pub(super) fn load(journal: &Journal, load: &LoadResult) -> String {
                 &latency,
                 &axis,
             ),
+            "",
         ),
         figure(
             "chart-load-throughput",
             "Throughput and error rate of the load over time",
             LINE_CHART_PX,
             &lines(&rates, &throughput, &axis),
+            "",
         ),
     ]
     .concat()
@@ -363,6 +431,9 @@ pub(super) fn probes(journal: &Journal) -> String {
             &series,
             &axis,
         ),
+        &legend(&[Look::FAILED_READING], |_| {
+            samples.iter().any(|sample| !sample.ok)
+        }),
     )
 }
 
@@ -373,21 +444,18 @@ fn point(sample: &ProbeSample, axis: &TimeAxis) -> Value {
     if sample.ok {
         return at;
     }
-    json!({"value": at, "symbol": "circle", "symbolSize": 9, "itemStyle": {"color": FAIL}})
+    json!({"value": at, "symbol": "circle", "symbolSize": 9, "itemStyle": {"color": BAD}})
 }
 
 /// The margin of each objective to its threshold, in percent of the
 /// threshold. Nothing when no objective has one.
 pub(super) fn headroom(verdicts: &[NfrVerdict]) -> String {
-    let bars: Vec<(&str, Value)> = verdicts
-        .iter()
-        .filter_map(|verdict| Some((verdict.nfr_id.as_str(), headroom_bar(verdict)?)))
-        .collect();
+    let bars: Vec<(String, Look, Value)> = verdicts.iter().filter_map(headroom_bar).collect();
     if bars.is_empty() {
         return String::new();
     }
-    let labels: Vec<&str> = bars.iter().map(|(id, _)| *id).collect();
-    let shown: Vec<&Value> = bars.iter().map(|(_, bar)| bar).collect();
+    let labels: Vec<&str> = bars.iter().map(|(name, _, _)| name.as_str()).collect();
+    let shown: Vec<&Value> = bars.iter().map(|(_, _, bar)| bar).collect();
     let option = json!({
         "animation": false,
         "grid": {"left": 12, "right": 32, "top": 12, "bottom": 12},
@@ -406,21 +474,24 @@ pub(super) fn headroom(verdicts: &[NfrVerdict]) -> String {
         "Headroom of each objective, in percent of its threshold",
         bars_px(bars.len()),
         &option,
+        &legend(&[Look::MET, Look::BREACHED], |look| {
+            bars.iter().any(|(_, state, _)| *state == look)
+        }),
     )
 }
 
-/// The bar of a verdict. None for a verdict that is not sure, has no
+/// The name of a verdict, how it looks and its bar. None for a verdict that is not sure, has no
 /// margin, or has a threshold of zero to measure the margin against.
-fn headroom_bar(verdict: &NfrVerdict) -> Option<Value> {
+fn headroom_bar(verdict: &NfrVerdict) -> Option<(String, Look, Value)> {
     if verdict.state == NfrState::Inconclusive {
         return None;
     }
     let share = verdict.margin? * 100.0 / verdict.threshold.abs();
     let percent = Some(rounded(share)).filter(|percent| percent.is_finite())?;
-    let colour = if verdict.state == NfrState::Met {
-        OK
+    let look = if verdict.state == NfrState::Met {
+        Look::MET
     } else {
-        FAIL
+        Look::BREACHED
     };
     let said = format!(
         "{}: {}, {} against {} {}",
@@ -430,5 +501,6 @@ fn headroom_bar(verdict: &NfrVerdict) -> Option<Value> {
         must_be(verdict.operator),
         number(verdict.threshold)
     );
-    Some(json!({"value": percent, "name": said, "itemStyle": {"color": colour}}))
+    let bar = json!({"value": percent, "name": said, "itemStyle": {"color": look.colour}});
+    Some((look.before(&verdict.nfr_id), look, bar))
 }

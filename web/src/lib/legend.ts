@@ -1,8 +1,8 @@
 // The words of a chart legend: each colour or sign a chart draws, and
 // what it stands for. `ChartLegend` shows them as one line under the chart.
 
-/** How the swatch of an item is drawn: a box, a line, a dashed line, hatched, or a box with `STRIPES`. */
-export type LegendMark = 'box' | 'line' | 'dashed' | 'hatch' | 'stripes';
+/** How the swatch of an item is drawn: a box, a line, a dashed or dotted line, hatched, or a box with `STRIPES`. */
+export type LegendMark = 'box' | 'line' | 'dashed' | 'dotted' | 'hatch' | 'stripes';
 
 /** One item of a legend. With no colour, no hatch and no glyph it is plain text. */
 export interface LegendItem {

@@ -97,6 +97,7 @@ fn seed_broken_store(dir: &std::path::Path) -> std::path::PathBuf {
         slo_impacts: vec![],
         tool_policy: None,
         people: None,
+        planned_outages: vec![],
     };
     store
         .ingest_journal_with_experiment(&journal, Some(&exp))

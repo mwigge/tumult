@@ -156,7 +156,7 @@ checksum is in the ledger of every lake that ran it.
 flowchart TD
   accTitle: How to add a schema step
   accDescr: Write the SQL file of the step, add the step to STEPS and raise the version, pin its checksum, place a new table in the export, write the catalog and the corpus again, then run the shape tests of every shipped lake.
-  file["1. migrations/V42__name.sql"] --> steps["2. Add to STEPS,<br/>raise the version"]
+  file["1. migrations/V43__name.sql"] --> steps["2. Add to STEPS,<br/>raise the version"]
   steps --> pin["3. Pin the checksum"]
   pin --> export["4. A new table:<br/>export or leave out"]
   export --> bless["5. TUMULT_BLESS=1:<br/>catalog and corpus"]

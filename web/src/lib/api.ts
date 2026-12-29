@@ -938,7 +938,10 @@ export function fmtKpi(value: number | null, unit: string): string {
     return `${Math.round(value)}`;
 }
 
-export function fmtDelta(delta: number | null, unit: string): { text: string; cls: string } {
+export function fmtDelta(
+    delta: number | null,
+    unit: string,
+): { text: string; cls: 'up' | 'down' | 'flat' } {
     if (delta === null || delta === undefined || Number.isNaN(delta)) {
         return { text: '', cls: 'flat' };
     }

@@ -51,6 +51,7 @@ One row per run of an experiment, from its journal.
 | `requested_by` | `VARCHAR` | yes | Who asked the daemon for the run. NULL on a run the daemon did not run, and on rows stored before schema v36. | `olga` |
 | `approved_by` | `VARCHAR` | yes | Who approved the run. The same name as requested_by when the person who asked approved it, outside production. NULL when it needed no approval, and when an admin started it by break-glass. | `root` |
 | `break_glass_by` | `VARCHAR` | yes | The admin who started the run without an approval. | `NULL` |
+| `planned_outages` | `VARCHAR` | yes | What each guard with back_within_s measured, as a JSON list: the guard, how long it gave the target, and after how many seconds it was down and back. NULL when no guard waited for an outage, and on rows stored before schema v43. | `[{"guard":"db-guard","allowed_s":10.0,"down_after_s":1.0,"back_after_s":5.1}]` |
 
 ## `activity_results`
 

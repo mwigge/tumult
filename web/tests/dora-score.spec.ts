@@ -820,6 +820,7 @@ test('maturity shows weighted components, gates and a greyed index when capped',
         return opt?.series?.[0]?.data?.[0];
     });
     expect(gauge).toMatchObject({ value: 3.6, capped: true });
+    await expect(page.locator('[data-legend="dora-gauge"]')).toContainText('reached: level 2');
 });
 
 test('the roll-up names the capping node down the chain', async ({ page }) => {

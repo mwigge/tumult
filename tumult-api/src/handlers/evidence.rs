@@ -20,8 +20,9 @@ const LOAD_SERIES_PREFIX: &str = "load.";
 
 /// The run itself. One row, or none for a run that left no journal. Its
 /// recovery says whether the probes saw an outage, when it started and when
-/// the target was back: empty for a run stored before 3.0.4. The measured
-/// RTO is read by the rule of the lake for a recovery time.
+/// the target was back: empty for a run stored before 3.0.4. The planned
+/// outages are what its guards measured, `null` for a run without one. The
+/// measured RTO is read by the rule of the lake for a recovery time.
 fn summary_sql() -> String {
     format!(
         "\
@@ -40,7 +41,8 @@ SELECT
         'rpo_measured_s': rpo_measured_s,
         'impact_observed': impact_observed,
         'outage_started_at_ns': outage_started_at_ns,
-        'recovered_at_ns': recovered_at_ns
+        'recovered_at_ns': recovered_at_ns,
+        'planned_outages': CAST(planned_outages AS JSON)
     }} AS recovery
 FROM experiments
 WHERE experiment_id = $1",

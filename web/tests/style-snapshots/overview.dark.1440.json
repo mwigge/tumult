@@ -434,7 +434,7 @@
     },
     "div.shell > main[main].main > div.grid.cols-2 > div.panel > div.legend > span.item #2 > i.swatch.box": {
       "display": "inline-block",
-      "background-color": "rgb(52, 211, 153)",
+      "background-color": "rgb(0, 158, 115)",
       "border-top": "1px solid rgb(51, 64, 76)",
       "border-right": "1px solid rgb(51, 64, 76)",
       "border-bottom": "1px solid rgb(51, 64, 76)",
@@ -447,7 +447,7 @@
     },
     "div.shell > main[main].main > div.grid.cols-2 > div.panel > div.legend > span.item #3 > i.swatch.stripes": {
       "display": "inline-block",
-      "background-image": "repeating-linear-gradient(135deg, rgb(251, 80, 78) 0px, rgb(251, 80, 78) 3px, rgb(11, 14, 17) 3px, rgb(11, 14, 17) 4px)",
+      "background-image": "repeating-linear-gradient(135deg, rgb(213, 94, 0) 0px, rgb(213, 94, 0) 3px, rgb(11, 14, 17) 3px, rgb(11, 14, 17) 4px)",
       "border-top": "1px solid rgb(51, 64, 76)",
       "border-right": "1px solid rgb(51, 64, 76)",
       "border-bottom": "1px solid rgb(51, 64, 76)",

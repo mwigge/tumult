@@ -312,7 +312,9 @@ p=d["probes"][0]; assert p["probe"]=="health", p["probe"]; assert p["reference"]
 i=p["impact"]; assert i["samples_during"]>=8 and i["samples_post"]>=15, i
 assert i["during_peak"]>1 and i["during_outside_ratio"]>=0.8, i
 r=p["recovery"]; assert r["recovery_time_s"] is not None and 0<=r["recovery_time_s"]<=30, r
-assert d["recovery_time_s"]==r["recovery_time_s"] and abs(d["impact_peak"]-abs(i["during_peak"]))<1e-9, (d["recovery_time_s"], d["impact_peak"])
+assert p["comparison"]=="usable" and abs(d["impact_peak"]-abs(i["during_peak"]))<1e-9, (p["comparison"], d["impact_peak"])
+assert d["recovery_from"]=="checks" and d["recovery_status"]=="recovered" and d["recovery_time_s"]>0, (d["recovery_from"], d["recovery_status"], d["recovery_time_s"])
+assert p["values"]["unit"]=="ms" and p["values"]["highest"]>p["values"]["before"], p["values"]
 assert p["provenance"]["model"]=="holt-winters" and p["provenance"].get("fallback_reason") is None, p["provenance"]
 assert p["degenerate_band"] in (True, False) and d["degenerate_band"]==p["degenerate_band"], "the band flag is missing"
 assert p["fault"]["start_ms"]==p["fault"]["start_ns"]//10**6 and p["recovery"]["recovered_at_ms"] is not None, p["fault"]

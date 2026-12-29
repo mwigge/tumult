@@ -83,7 +83,7 @@ Route `/metrics`. How did one metric move during the runs?
 |---|---|---|
 | Metric picker | Every metric the lake holds | `GET /api/metrics/catalog`; [`metric_sums`, `metric_gauges`, `metric_histograms`](../operate/lake-tables.md#telemetry) |
 | Chart | One metric as a line, area or bar chart, grouped by an attribute if you like, in buckets of `5m`, `1h` or `1d` | `GET /api/metrics/query` |
-| Run windows | The windows of the runs on top of the chart | `GET /api/experiments/windows`; [`experiment_runs`](../operate/lake-tables.md#the-views) |
+| Run windows | The windows of the runs on top of the chart. The line at the start of a run is solid for a pass, dashed for a fail and dotted for no evidence | `GET /api/experiments/windows`; [`experiment_runs`](../operate/lake-tables.md#the-views) |
 
 - **API:** `GET /api/metrics/catalog`, `GET /api/metrics/query`,
   `GET /api/experiments/windows`.

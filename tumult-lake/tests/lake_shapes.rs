@@ -370,7 +370,8 @@ fn assert_upgrades_to_a_fresh_lake(name: &str) {
             "39 topology by source",
             "40 outside facts",
             "41 incident causes",
-            "42 tool incidents"
+            "42 tool incidents",
+            "43 planned outages",
         ],
         "the steps the open of the shape {name} ran"
     );

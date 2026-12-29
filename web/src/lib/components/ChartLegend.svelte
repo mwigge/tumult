@@ -54,12 +54,16 @@
         background: repeating-linear-gradient(135deg, var(--swatch) 0 3px, var(--ink) 3px 4px);
     }
     .swatch.line,
-    .swatch.dashed {
+    .swatch.dashed,
+    .swatch.dotted {
         height: 0;
         border-top: var(--border-width-md) solid var(--swatch);
     }
     .swatch.dashed {
         border-top-style: dashed;
+    }
+    .swatch.dotted {
+        border-top-style: dotted;
     }
     .swatch.hatch {
         border: var(--border-width-sm) solid var(--border-strong);

@@ -215,6 +215,10 @@
 //! (`crate::tool_incidents`). Their titles and post-mortems are in
 //! `incident_texts`. The view `incident_latest` reads the reports only.
 //!
+//! v43 keeps what the guards of a run measured of a planned outage, step 43
+//! of `crate::migrate`: `experiments.planned_outages`, a JSON list, NULL for
+//! a run without one and on the rows stored before v43.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -245,7 +249,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 42;
+pub const CURRENT_SCHEMA_VERSION: i64 = 43;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and

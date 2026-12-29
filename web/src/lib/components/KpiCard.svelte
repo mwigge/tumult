@@ -1,17 +1,12 @@
 <script lang="ts">
     import type { Kpi } from '#lib/types.js';
     import { fmtDelta, fmtKpi } from '#lib/api.js';
+    import { changeLook } from '#lib/kpi.js';
     import Sparkline from './Sparkline.svelte';
 
     let { kpi }: { kpi: Kpi } = $props();
     const delta = $derived(fmtDelta(kpi.delta, kpi.unit));
-    const sparkColor = $derived(
-        kpi.name === 'pass_rate'
-            ? 'var(--ok)'
-            : kpi.name === 'deviation_rate'
-              ? 'var(--warn)'
-              : 'var(--accent)',
-    );
+    const look = $derived(changeLook(kpi.name, delta.cls));
 </script>
 
 <div class="kpi panel">
@@ -20,15 +15,16 @@
         <div>
             <span class="value mono">{fmtKpi(kpi.value, kpi.unit)}</span>
             {#if delta.text}
-                <span
-                    class="delta {delta.cls}"
-                    title="vs previous {kpi.unit === 'ratio' ? 'window' : 'window'}"
-                >
+                <span class="delta" title="compared with the time before, of the same length">
+                    {#if look.sign}
+                        <span aria-hidden="true" style:color={look.color}>{look.sign}</span>
+                    {/if}
                     {delta.text}
+                    {look.word}
                 </span>
             {/if}
         </div>
-        <Sparkline points={kpi.spark} color={sparkColor} />
+        <Sparkline points={kpi.spark} color="var(--accent)" />
     </div>
 </div>
 
@@ -56,5 +52,7 @@
     .delta {
         font-size: var(--font-size-xs);
         margin-left: var(--space-2);
+        color: var(--text-dim);
+        white-space: nowrap;
     }
 </style>

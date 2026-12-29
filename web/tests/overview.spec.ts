@@ -170,7 +170,9 @@ test('overview: the calendar of a week names the two ends of its colour scale', 
     ).toBeVisible();
 });
 
-test('overview: a change in seconds keeps a tenth and its unit', async ({ page }) => {
+test('overview: a change in seconds keeps a tenth and its unit, and says if it is better', async ({
+    page,
+}) => {
     const recovery = {
         name: 'mttr_s',
         label: 'Mean time to recover',
@@ -179,11 +181,22 @@ test('overview: a change in seconds keeps a tenth and its unit', async ({ page }
         delta: 0.183,
         spark: [],
     };
-    await mockApi(page, { '/api/me': me, '/api/overview': { ...overview, kpis: [recovery] } });
+    const deviated = { ...recovery, name: 'deviation_rate', unit: 'ratio', delta: -0.05 };
+    const kpis = [
+        recovery,
+        deviated,
+        { ...recovery, name: 'experiments', unit: 'count', delta: 6 },
+    ];
+    await mockApi(page, { '/api/me': me, '/api/overview': { ...overview, kpis } });
     await page.goto('/');
 
-    await expect(page.locator('.kpi .value')).toHaveText('0.2s');
-    await expect(page.locator('.kpi .delta')).toHaveText('+0.2s');
+    await expect(page.locator('.kpi .value').first()).toHaveText('0.2s');
+    // More is not always better: a word says which, beside the arrow.
+    await expect(page.locator('.kpi .delta')).toHaveText([
+        '▲ +0.2s worse',
+        '▼ -5.0pp better',
+        '▲ +6',
+    ]);
 });
 
 test('overview: an empty list of targets says which runs fill it', async ({ page }) => {

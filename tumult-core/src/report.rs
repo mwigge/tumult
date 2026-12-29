@@ -315,6 +315,7 @@ mod tests {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         };
         let xml = junit_report(&journal);
         assert!(xml.contains(r#"<testsuite name="Report &amp; test" tests="2" failures="1""#));
