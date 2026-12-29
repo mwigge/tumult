@@ -244,6 +244,8 @@ export interface RunEvidence {
         /** When the probes saw the outage start, and when they saw the target back. */
         outage_started_at_ns: number | null;
         recovered_at_ns: number | null;
+        /** What each guard measured; `null` when no guard waited for an outage. */
+        planned_outages?: PlannedOutage[] | null;
     };
     steps: EvidenceStep[];
     objectives: EvidenceObjective[];
@@ -2950,15 +2952,44 @@ export interface ForecastSeries {
     bands: { level: number; lower: (number | null)[]; upper: (number | null)[] }[];
 }
 
+/** What a guard with `back_within_s` measured of the outage it waited for, in
+    seconds from the start of the method. */
+export interface PlannedOutage {
+    guard: string;
+    allowed_s: number;
+    down_after_s: number;
+    /** Absent: the target was not seen back. */
+    back_after_s?: number | null;
+}
+
+/** What a check read, in `unit`: `ms`, `s`, `requests/s`, `requests` or `share` (0 to 1). */
+export interface ProbeValues {
+    unit: string;
+    /** `null`: it was not read before the fault. */
+    before: number | null;
+    /** The highest and the lowest since the fault began. */
+    highest: number | null;
+    highest_ts_ms: number | null;
+    lowest: number | null;
+    last: number | null;
+}
+
 /** One probe's counterfactual in `GET /api/runs/{id}/impact`. A probe that
     could not be compared carries only `probe` and `error`. */
 export interface ProbeImpact {
     probe: string;
     error?: string;
+    values: ProbeValues;
+    /** How many of its reads failed; `null` for a number of the load. */
+    checks: { total: number; failed: number } | null;
+    /** Whether there is a usual range to compare with. */
+    comparison?: 'usable' | 'flat' | 'too_few_samples';
+    /** Why there is none. */
+    comparison_reason?: string | null;
     reference?: 'baseline' | 'post_backcast';
     step_ns?: number;
     /** The reference band had no width (a flat or exactly periodic series)
-        and was floored: the multiples below are lower bounds on a guess. */
+        and was floored: no multiple of it is given. */
     degenerate_band?: boolean;
     /** Epoch ms. The API also sends `*_ns`, which a double cannot hold. */
     fault?: { start_ms: number; end_ms: number };
@@ -3000,17 +3031,22 @@ export interface RunImpact {
     experiment_id: string;
     as_of_ms: number;
     stable_steps: number;
+    /** What each guard measured of the outage it waited for. */
+    planned_outages: PlannedOutage[];
     /**
-     * The slowest probe's recovery; null when any evaluated probe never
-     * recovered, or when none was watched long enough to be seen recovering.
+     * Where the recovery comes from: the `checks` of the run, or for a run
+     * stored before 3.0.4 the `usual_range` of its readings.
      */
+    recovery_from: 'checks' | 'usual_range';
+    /** From the first failed check to the first good one, as on every page. */
     recovery_time_s: number | null;
     /**
-     * What `recovery_time_s` means: `recovered` (a time), `unrecovered` (a
-     * probe never settled), `undetermined` (no probe was watched long enough
-     * to say) or `not_measurable` (no probe could be evaluated at all).
+     * What `recovery_time_s` means: `recovered` (a time), `no_outage` (no
+     * check failed), `unrecovered` (the target was not seen back),
+     * `undetermined` (the run can not say) or `not_measurable` (no probe
+     * could be evaluated at all).
      */
-    recovery_status: 'recovered' | 'unrecovered' | 'undetermined' | 'not_measurable';
+    recovery_status: 'recovered' | 'no_outage' | 'unrecovered' | 'undetermined' | 'not_measurable';
     /** Evaluated probes that never settled back inside their band. */
     unrecovered_probes?: number;
     /** Evaluated probes not sampled long enough after the fault to say. */
