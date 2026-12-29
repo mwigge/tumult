@@ -13,13 +13,13 @@
 #     publishes 18888 only, tumultd 14317 and 14318, SigNoz 3301;
 #   - Krönika answers on 127.0.0.1:14318, and so does its web UI;
 #   - with an empty TUMULT_MCP_DAEMON_TOKEN no token of admin stands in:
-#     tumultd refuses the journal of a run of the CLI in tumult-mcp;
+#     tumultd refuses a run of the CLI in tumult-mcp, and it does not start;
 #   - a span sent to the collector inside the network reaches tumultd, and
 #     SigNoz: the SigNoz UI answers, the collector runs with tumultd.yaml and
 #     signoz-1.yaml and never restarted, its exporters to SigNoz sent spans
 #     with no failure, and the ClickHouse of SigNoz holds the trace;
-#   - with a wrong TUMULT_MCP_DAEMON_TOKEN, tumultd refuses the journal of a
-#     run; with the token of a new operator user, the run lands;
+#   - with a wrong TUMULT_MCP_DAEMON_TOKEN, tumultd refuses a run and it
+#     does not start; with the token of a new operator user, the run lands;
 #   - SIGNOZ=0: the stack starts again from nothing without the services of SigNoz,
 #     as `SIGNOZ=0 make demo` starts it; no SigNoz container, the collector
 #     runs with signoz-0.yaml, a trace still reaches tumultd and a run lands.

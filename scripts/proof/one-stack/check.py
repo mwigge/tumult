@@ -270,10 +270,16 @@ def restart_mcp(stack, token, wait=180):
     return False
 
 
-def refused_run(stack, name, how):
-    status, output, _ = run_in_mcp(stack, name)
-    refused = status != 0 and "daemon rejected journal import: HTTP 401" in output
-    stack.line(refused, f"tumultd refuses the journal of a run {how}")
+def refused_run(stack, name, says, how):
+    """The CLI asks tumultd before the fault, so a refused run never starts."""
+    status, output, run_id = run_in_mcp(stack, name)
+    refused = (
+        status != 0
+        and run_id is None
+        and "the run did not start, because the Tumult daemon" in output
+        and says in output
+    )
+    stack.line(refused, f"a run {how} does not start, as tumultd refuses it")
     if not refused:
         print(f"exit {status}", output[-2000:], sep="\n")
 
@@ -284,15 +290,20 @@ def check_no_token_is_no_admin(stack):
         "exec", "-T", "tumult-mcp", "sh", "-c", 'echo "token=[$TUMULT_DAEMON_TOKEN]"'
     ).stdout.strip()
     stack.line(shown == "token=[]", "tumult-mcp holds no token of the daemon")
-    refused_run(stack, "no-token", "with no token")
+    refused_run(
+        stack, "no-token", "TUMULT_DAEMON_TOKEN is not set", "with no token"
+    )
 
 
 def check_a_wrong_token_is_refused(stack):
     started = restart_mcp(stack, f"kro_proof_wrong_{secrets.token_hex(16)}")
     stack.line(started, "tumult-mcp starts again with a wrong daemon token")
-    refused_run(stack, "wrong-token", "with a wrong token")
-    # The run's spans still reach Krönika through the collector, so the run
-    # may show from telemetry; the check is that its journal was refused.
+    refused_run(
+        stack,
+        "wrong-token",
+        "does not take the token in TUMULT_DAEMON_TOKEN",
+        "with a wrong token",
+    )
 
 
 def operator_token(stack):
