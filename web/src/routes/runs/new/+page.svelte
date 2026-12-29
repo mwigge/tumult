@@ -238,8 +238,7 @@
             <tbody>
                 {#each entries as e (e.id)}
                     <tr
-                        class="clickable"
-                        class:selected={selectedId === e.id}
+                        class={['clickable', { selected: selectedId === e.id }]}
                         onclick={onRow(() => select(e.id))}
                     >
                         <td style="color: var(--accent)">{selectedId === e.id ? '●' : '○'}</td>

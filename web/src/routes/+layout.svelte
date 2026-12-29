@@ -175,8 +175,7 @@
             </button>
         </header>
         <aside
-            class="side"
-            class:open={menuOpen}
+            class={['side', { open: menuOpen }]}
             id="side"
             bind:this={sideBar}
             {@attach closesOnLink}
@@ -190,8 +189,8 @@
                     {#if (!item.admin || isAdmin) && (!item.operator || isOperator)}
                         {const current = $derived(active(page.url, item.href))}
                         <a
+                            class={{ active: current }}
                             href={item.href}
-                            class:active={current}
                             aria-current={current ? 'page' : undefined}
                         >
                             <span>{item.icon}</span>{item.label}

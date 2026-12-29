@@ -134,7 +134,11 @@
         />
         {#if canRun}
             {#if activeCount > 0}
-                <button class:danger={haltArmed} class="btn halt" onclick={halt} disabled={halting}>
+                <button
+                    class={['btn halt', { danger: haltArmed }]}
+                    onclick={halt}
+                    disabled={halting}
+                >
                     {halting
                         ? 'Halting…'
                         : haltArmed

@@ -139,7 +139,7 @@ describe('the DR test register', () => {
         expect(catalog).toContain('75 s target 60 s, missed');
         const payments = rowOf(html, 'data-target="payments-db/prod"');
         expect(textOf(payments)).toContain('at least 30.1 s, not recovered target 10 s');
-        expect(payments).toMatch(/class="measured[^"]*\balarm"/);
+        expect(payments).toMatch(/class="measured[^"]*\balarm\b/);
         expect(rowOf(html, 'data-target="orders/prod"')).not.toMatch(/\balarm"/);
         expect(textOf(rowOf(html, 'data-target="archive/-"'))).toContain('not measured no target');
     });

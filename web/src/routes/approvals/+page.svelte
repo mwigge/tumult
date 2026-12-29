@@ -240,8 +240,7 @@
                             {row.requested_by} · {fmtAgo(row.requested_at_ns)}
                         </td>
                         <td
-                            class="mono"
-                            class:warn-text={ttl.soon}
+                            class={['mono', { 'warn-text': ttl.soon }]}
                             title={fmtTs(row.expires_at_ns)}
                         >
                             {ttl.text}

@@ -23,8 +23,8 @@
 <div class="panel num" data-testid="score-number">
     <div class="label">{label}</div>
     <div class="row">
-        <span class="value mono" class:muted>{value}</span>
-        <span class="unknown" class:some={unknown > 0} data-testid="unknown-share">
+        <span class={['value mono', { muted }]}>{value}</span>
+        <span class={['unknown', { some: unknown > 0 }]} data-testid="unknown-share">
             {unknownLabel(unknown)}
         </span>
     </div>

@@ -36,7 +36,7 @@
 <div class="verify">
     <button class="btn" disabled={busy} onclick={verify}>Verify audit trail</button>
     {#if verdict}
-        <div class="verdict" class:bad={!verdict.ok} role="status" data-testid="audit-verdict">
+        <div class={['verdict', { bad: !verdict.ok }]} role="status" data-testid="audit-verdict">
             <p>
                 {verdict.ok
                     ? 'Audit trail ok: no problem found.'

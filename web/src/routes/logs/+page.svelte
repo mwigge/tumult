@@ -226,8 +226,7 @@
             <tbody>
                 {#each rows as row, i (keys[i])}
                     <tr
-                        class="clickable"
-                        class:expanded={expanded === i}
+                        class={['clickable', { expanded: expanded === i }]}
                         onclick={onRow(() => toggle(i))}
                     >
                         <td class="mono" title={fmtTs(row.ts_ns)}>

@@ -133,7 +133,9 @@
                         Target system <input type="text" bind:value={form.target_system} />
                     </label>
                     <label>
-                        <span class:must={allowedEnvironments.length > 0}>Target environment</span>
+                        <span class={{ must: allowedEnvironments.length > 0 }}>
+                            Target environment
+                        </span>
                         <input
                             type="text"
                             required={allowedEnvironments.length > 0}

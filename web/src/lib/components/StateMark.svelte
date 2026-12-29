@@ -8,7 +8,7 @@
 </script>
 
 <span class="state-mark" style:--state={look.color} style:--ink={INK_ON_FILL}>
-    <span class="sign" class:filled={look.filled} aria-hidden="true">{look.sign}</span>
+    <span class={['sign', { filled: look.filled }]} aria-hidden="true">{look.sign}</span>
     {look.word}
 </span>
 

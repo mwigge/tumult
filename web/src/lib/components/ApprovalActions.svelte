@@ -148,7 +148,7 @@
             </div>
             <div>
                 <span class="label-caps">Expires</span>
-                <b class="mono" class:warn-text={ttl.soon} title={fmtTs(req.expires_at_ns)}>
+                <b class={['mono', { 'warn-text': ttl.soon }]} title={fmtTs(req.expires_at_ns)}>
                     {ttl.text}
                 </b>
             </div>

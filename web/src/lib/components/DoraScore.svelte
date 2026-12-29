@@ -160,7 +160,7 @@
                     <Badge tone="neutral" label={flag} />
                 {/each}
             </div>
-            <div class="headline" class:capped={maturity.capped}>{maturity.headline}</div>
+            <div class={['headline', { capped: maturity.capped }]}>{maturity.headline}</div>
             {#if maturity.cap.reason}
                 <div class="cap" data-testid="cap-reason">{maturity.cap.reason}</div>
             {/if}

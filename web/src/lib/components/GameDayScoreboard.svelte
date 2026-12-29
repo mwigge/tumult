@@ -137,7 +137,7 @@
 >
     <ul class="achievements">
         {#each board.achievements as a (a.id)}
-            <li class:earned={a.earned} data-testid="achievement">
+            <li class={{ earned: a.earned }} data-testid="achievement">
                 <span class="icon" aria-hidden="true">{a.earned ? '🏆' : '🔒'}</span>
                 <div>
                     <div class="title">
