@@ -606,8 +606,9 @@ async fn the_list_says_of_each_finding_what_the_press_answers() {
         if status == 201 {
             assert_eq!(*test, json!({"can_make": true}));
         } else {
-            assert_eq!(test["why_not"], body["error"], "{finding}");
             let what_to_do = test["what_to_do"].as_str().unwrap();
+            let both = format!("{}. {what_to_do}", test["why_not"].as_str().unwrap());
+            assert_eq!(both, body["error"].as_str().unwrap(), "{finding}");
             assert!(what_to_do.len() < 120, "one short line: {what_to_do}");
         }
         said.insert(status);

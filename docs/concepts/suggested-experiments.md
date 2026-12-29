@@ -120,7 +120,7 @@ say that the target stays healthy. It says that the target is back in time:
 
 - **The same undo is in the rollbacks too.** A run that stops early undoes the
   fault there. When the method did it already, it does nothing.
-- **The time in the title is the limit.** The guard has it as
+- **The text of the draft names the limit.** The guard has it as
   [`back_within_s`](../guides/experiment-format.md#guards-and-controls). At the
   limit the guard looks once more. A target that is not healthy then halts the
   run, however long one look takes.
@@ -157,7 +157,7 @@ A draft says that the target is healthy only when something looks at that:
 |---|---|
 | A database or a cache | A probe of its plugin that logs in or asks for an answer |
 | An application, and the steady state of its definition has a `tumult-http::check` of the application itself | That check, with its own rules for a good answer. In the guard it waits for 2 s at most |
-| An application without one | Only whether the container runs. The title and the text say so, and that the health of the application was not looked at |
+| An application without one | Only whether the container runs. The text says so, and that the health of the application was not looked at |
 
 "Itself" is by the name of the host, as in the table below. A check in the
 method is not used: it can wait for a failure. On the daemon, the tool policy
@@ -262,7 +262,8 @@ so. The tool is `oha`, and the file passes the checks of any load profile.
 | Guard | The same probe; two misses in a row stop the run. For an [outage by design](#a-fault-that-takes-the-target-down) it waits until the target has to be back |
 | Rollback | The undo of a fault that lasts until it runs, once more after the one in the method, run only once the method started |
 | Target | The system, technology and environment of the node |
-| Blast radius | One sentence on what the fault touches and how it ends |
+| Title | What the test does, in the words of the suggestion |
+| Blast radius | What the test acts on, what it does, and how that ends |
 | Timeouts | 120 seconds for a script fault, 10 for a script probe; a native step uses the timeout of its tool |
 
 A draft is offered only when all of these hold:
@@ -292,6 +293,17 @@ On the daemon, a person reads a suggested test on its page, and nothing is kept.
 **Start this test** makes the draft and asks for its run. An agent makes the draft
 first, so that a person can read it. The page of a draft shows the same, and
 further down who asked for it.
+
+The title of a draft is what the test does, such as "Freeze orders-db for 4
+seconds". Its description and its blast radius are in plain words too. Only the
+steps have the names of their functions.
+
+| Question | Answer |
+|---|---|
+| Two drafts have one title | They stay two. A draft has its own id, and a run belongs to a draft by its text and its environment. The page of a draft names its environment |
+| What still goes by the title | The scores and the finding of a failed run, the ChaosGraph, `tumult recommend` and the link of an incident to a test. Runs with one title count there as runs of one test, and a score is also for one target and one environment |
+| Another value, such as 20 seconds | Another title, so another test in these places |
+| A draft that an older version made | It keeps its text, its title and its runs. Ask for the test again, and the next version has the plain title |
 
 A caller may set how hard or how long a fault acts, and nothing else:
 
@@ -391,7 +403,7 @@ The probe checks that the server accepts connections, from inside its
 container. The draft it holds, in short (a test keeps the whole draft):
 
 ```yaml
-title: "pause-container on orders-db: back within 10 s"
+title: Freeze orders-db for 4 seconds
 tags[2]: container,generated
 target:
   system: "orders-db"
@@ -400,7 +412,7 @@ target:
 guards[1]:
   - name: "orders-db-guard"
     min_breaches: 10
-blast_radius: "One container, orders-db (the container orders-db-1), in staging: tumult-containers::pause-container takes it down for 4 s, and unpause-container brings it back. The run stops when it is not back within 10 s, and a run that stops undoes the fault."
+blast_radius: "One container, orders-db (the container orders-db-1), in staging. Freeze orders-db for 4 seconds. The run stops when it is not back within 10 seconds, and a run that stops undoes the change."
 method[2]:
   - name: "pause-container"
     provider:

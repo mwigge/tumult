@@ -116,9 +116,8 @@ yet. What does this test do, why, and how do I start it?
 | Why this test | The reasons, in words | The same |
 | What it does, step by step | What a run does, from the first check to the undo | The same |
 | Planned blast radius | What the plan hits. A viewer reads the words of the draft | `POST /api/runs/dry-run` (Operator) |
-| For a reviewer | "Drafted by an agent for olga", and the name the agent gave itself, which nothing checks. What a run that passes shows, and the rules that suggest the test | `GET /api/drafts/{id}` |
-| What it sets | Each argument, its value and where it came from | The same |
-| The experiment, Versions | The text, a link that opens New run with the draft picked, and the hash of each version. An approval of one is none of the next | The same |
+| For a reviewer | Closed at first. A click, or Enter, opens it. "Drafted by an agent for olga", and the name the agent gave itself, which nothing checks. What a run that passes shows, and the rules that suggest the test. What it sets: each argument, its value and where it came from. The whole file, and a link that opens New run with the draft picked | `GET /api/drafts/{id}` |
+| Versions | The hash of each version. An approval of one is none of the next | The same |
 
 Only those who see the environment of a draft open its page. The page approves
 nothing: a run that it asks for waits for its approval, as one of New run does.
@@ -278,7 +277,7 @@ Route `/approvals`. Which runs wait for an approval?
 
 | Part | What it shows | Data from |
 |---|---|---|
-| Pending requests | Each request, pinned to the hash of its plan and its tools, with each tool and its digest in short form. **Approver** says who gives it: one approver, or one admin for tier T3 | `GET /api/approvals`; [`approval_requests`, `approval_decisions`, `runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
+| Pending requests | Each request, pinned to the hash of its plan and its tools, with each tool and its digest in short form. An open row starts with what the test does. **Approver** says who gives it: one approver, or one admin for tier T3 | `GET /api/approvals`; [`approval_requests`, `approval_decisions`, `runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Approve, Reject | One approval starts the run (Approver). The person who asked for it may give it [outside production](../architecture/runs-and-approvals.md#who-may-approve-a-run). In production the page says why they can not, with no button. The line at the top says where the daemon runs | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject` |
 | A request that changed | That it changed, and a link to what changed. When it changed while the page was open, **Approve** waits for **I read the change** | `GET /api/approvals` |
 | No approval can release it | Why and what to do, with no **Approve** button. **Reject** stays. The run page says the same | `GET /api/approvals` |

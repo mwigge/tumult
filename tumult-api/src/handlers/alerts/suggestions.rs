@@ -72,7 +72,7 @@ pub(crate) async fn refused_of(
             let why = answer["error"].as_str().unwrap_or_default();
             let no_test = NoTest {
                 why_not: format!("The daemon would not run the test: {why}"),
-                what_to_do: "An admin changes what the reason names.".to_string(),
+                what_to_do: "Ask an admin to change the rule that stops it.".to_string(),
             };
             refused.insert(candidate.id.clone(), no_test);
         }

@@ -8,7 +8,7 @@ import { show, targetOf } from './keyboard';
 
 const draft = targetOf('draft').api['/api/drafts/draft-1'] as Record<string, unknown>;
 
-test('the page of a draft says what it does first, then why, and who it is for further down', async ({
+test('the page of a draft says what it does first, then why, and is for a reviewer further down', async ({
     page,
 }) => {
     await show(page, targetOf('draft'));
@@ -29,8 +29,10 @@ test('the page of a draft says what it does first, then why, and who it is for f
     expect(tops, 'one under the other').toEqual([...tops].sort((a, b) => a - b));
     // What a reviewer needs is still there.
     const reviewer = page.getByTestId('for-a-reviewer');
+    await reviewer.locator('summary').click();
+    await expect(page.getByTestId('draft-text')).toBeVisible();
     await expect(reviewer).toContainText('never-tested');
-    await expect(reviewer).toContainText('cache stays healthy while the fault acts on it.');
+    await expect(reviewer).toContainText('cache is healthy again within 30 seconds');
     await expect(reviewer).toContainText('draft-1');
     const by = page.getByTestId('drafted-by');
     await expect(by).toContainText('Drafted by an agent for olga');
@@ -49,6 +51,20 @@ test('the page of a draft says what it does first, then why, and who it is for f
     await expect(page.locator('main').getByRole('button')).toHaveCount(0);
     // The address starts with /dr, the page of Disaster recovery.
     await expect(page.locator('nav [aria-current=page]')).toHaveCount(0);
+});
+
+test('the file of a test is closed at first, and opens by keyboard', async ({ page }) => {
+    await show(page, look());
+
+    const parts = ['draft-text', 'draft-values'].map((id) => page.getByTestId(id));
+    for (const part of parts) await expect(part).toBeHidden();
+    await expect(page.getByTestId('draft-next')).toBeVisible();
+    await expect(page.getByTestId('draft-steps')).toBeVisible();
+
+    await page.getByTestId('for-a-reviewer').locator('summary').focus();
+    await page.keyboard.press('Enter');
+
+    for (const part of parts) await expect(part).toBeVisible();
 });
 
 test('a name from outside shows as text and a draft of a person names no agent', async ({
@@ -247,7 +263,7 @@ test('a draft from an alert leads back to the alerts', async ({ page }) => {
 test('New run opens with the draft, its environment and its target', async ({ page }) => {
     const entry = {
         id: 'reg-draft-2',
-        name: 'simulate-hang on cache',
+        name: 'Freeze cache for 20 seconds',
         content_hash: 'b'.repeat(64),
         registered_at_ns: 1,
         registered_by: 'olga',
@@ -257,12 +273,13 @@ test('New run opens with the draft, its environment and its target', async ({ pa
         api: {
             '/api/registry': { count: 1, definitions: [entry] },
             '/api/registry/reg-draft-2': {
-                definition: { ...entry, definition_toon: 'title: simulate-hang on cache' },
+                definition: { ...entry, definition_toon: 'title: Freeze cache for 20 seconds' },
             },
         },
     });
     await show(page, target);
 
+    await page.getByTestId('for-a-reviewer').locator('summary').click();
     await page.getByRole('link', { name: 'open it in New run →' }).click();
 
     await expect(page.getByLabel('Environment')).toHaveValue('staging');

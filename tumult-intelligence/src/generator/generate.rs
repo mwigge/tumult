@@ -18,6 +18,7 @@ use super::draft::{draft, Draft, SetArgument, Step};
 use super::fit::{FitEntry, FitTable, MaySet, Property, TargetClass};
 use super::knowledge::{Knowledge, Peak};
 use super::load;
+use super::refusal::Refusal;
 use super::rules::{
     alerted_without_test, busiest_minute, fire, last_load_on, peak_without_load_test, Facts, Fired,
 };
@@ -97,7 +98,7 @@ pub struct NotOffered {
     pub target: String,
     /// `plugin::function`, or empty when no fault fits the target at all.
     pub function: String,
-    pub reason: String,
+    pub reason: Refusal,
 }
 
 /// How many candidates the generator builds when no limit is asked.
@@ -176,7 +177,7 @@ pub enum NotDrafted {
     /// for it any more.
     NoSuchCandidate,
     /// The candidate gives no draft with these values. The reason.
-    Refused(String),
+    Refused(Refusal),
 }
 
 /// The candidates for `targets` from the faults of `table`, by what
@@ -232,7 +233,7 @@ pub fn generate(
             Ok(candidate) => generated.candidates.push(candidate),
             Err(reason) => generated
                 .not_offered
-                .push(not_offered(fault.target, id, &reason)),
+                .push(not_offered(fault.target, id, reason)),
         }
     }
     generated.not_offered.sort();
@@ -345,10 +346,10 @@ fn came_of_it(
 fn first_test(
     symptom: &Symptom,
     ranked: &[Ranked<'_>],
-    mut refused: BTreeSet<String>,
+    mut refused: BTreeSet<Refusal>,
     table: &FitTable,
     plugins: &DiscoveryReport,
-) -> Result<Candidate, BTreeSet<String>> {
+) -> Result<Candidate, BTreeSet<Refusal>> {
     for test in &symptom.tests {
         for one in ranked {
             if one.acts.function() != test.function {
@@ -465,9 +466,9 @@ fn reasons_for(
     target: &Target,
     knowledge: &Knowledge,
     left_out: Generated,
-) -> BTreeSet<String> {
+) -> BTreeSet<Refusal> {
     let of_no_fault = left_out.not_offered.into_iter();
-    let mut reasons: BTreeSet<String> = of_no_fault
+    let mut reasons: BTreeSet<Refusal> = of_no_fault
         .filter(|not| not.function.is_empty())
         .map(|not| not.reason)
         .collect();
@@ -495,11 +496,14 @@ fn ran_before(symptom: &Symptom, target: &Target, knowledge: &Knowledge) -> bool
 }
 
 /// Why no load is offered on `target`.
-fn no_traffic(target: &Target) -> String {
-    format!(
-        "the telemetry shows no minute of {} with 60 requests or more, so there is no traffic to \
-         repeat",
-        target.label
+fn no_traffic(target: &Target) -> Refusal {
+    Refusal::yourself(
+        format!(
+            "the telemetry shows no minute of {} with 60 requests or more, so there is no traffic \
+             to repeat",
+            target.label
+        ),
+        "Send the traces of the service to Tumult, or write a load test yourself",
     )
 }
 
@@ -512,11 +516,11 @@ fn in_order(targets: &[Target]) -> Vec<Target> {
 }
 
 /// A fault of `target` that is not offered, for `reason`.
-fn not_offered(target: &Target, function: String, reason: &str) -> NotOffered {
+fn not_offered(target: &Target, function: String, reason: Refusal) -> NotOffered {
     NotOffered {
         target: target.id.clone(),
         function,
-        reason: reason.to_string(),
+        reason,
     }
 }
 
@@ -531,7 +535,7 @@ fn ranked_of<'a>(
     if let Some(reason) = target.uncarried() {
         generated
             .not_offered
-            .push(not_offered(target, String::new(), &reason));
+            .push(not_offered(target, String::new(), reason));
         return;
     }
     let mut classes = target.classes();
@@ -541,14 +545,16 @@ fn ranked_of<'a>(
         classes.insert(TargetClass::Container);
     }
     if classes.is_empty() {
-        let reason = format!(
-            "Tumult does not know what kind of system {} is. Add technology under target in its \
-             experiment, such as postgresql",
-            target.label
+        let reason = Refusal::new(
+            format!(
+                "Tumult does not know what kind of system {} is",
+                target.label
+            ),
+            "Add technology under target in its experiment, such as postgresql",
         );
         generated
             .not_offered
-            .push(not_offered(target, String::new(), &reason));
+            .push(not_offered(target, String::new(), reason));
         return;
     }
     let environment = target.environment.as_deref();
@@ -581,7 +587,7 @@ fn ranked_of<'a>(
             let load = load::LOAD.to_string();
             generated
                 .not_offered
-                .push(not_offered(target, load, &no_traffic(target)));
+                .push(not_offered(target, load, no_traffic(target)));
         }
         return;
     };
@@ -601,7 +607,7 @@ fn candidate(
     plugins: &DiscoveryReport,
     why: Vec<Fired>,
     values: &BTreeMap<String, String>,
-) -> Result<Candidate, String> {
+) -> Result<Candidate, Refusal> {
     let Draft {
         experiment,
         fault,

@@ -296,6 +296,89 @@ async fn a_changed_draft_is_a_new_version_and_an_approval_does_not_carry_over() 
     assert_eq!(waits["approval"]["decisions"], json!([]), "{waits}");
 }
 
+/// Tumult reads a draft by its id and a run by its text, so an equal title
+/// joins nothing.
+#[tokio::test]
+async fn two_drafts_with_one_title_stay_two_and_a_run_of_one_is_none_of_the_other() {
+    let p = lab().await;
+    let base = &p.srv.base;
+    let mut made = Vec::new();
+    for environment in ["staging", "prod"] {
+        let candidate = hang(&p, &p.olga, environment).await;
+        made.push(draft(&p, &p.olga, &candidate, json!({})).await.1);
+    }
+    let [staging, prod] = made.as_slice() else {
+        panic!("{made:?}");
+    };
+
+    assert_eq!(staging["name"], "Freeze cache for 5 seconds");
+    assert_eq!(staging["name"], prod["name"]);
+    assert_ne!(staging["id"], prod["id"]);
+    assert_ne!(staging["registry_id"], prod["registry_id"]);
+    let ask = json!({"registry_id": staging["registry_id"], "env": "staging", "target": "cache"});
+    let (status, run) = post_auth(base, "/api/runs", &p.olga, ask).await;
+    assert_eq!(status, 202, "{run}");
+    let runs_of = |draft: &Value| format!("/api/drafts/{}", draft["id"].as_str().unwrap());
+    let (_, of_staging) = get_auth(base, &runs_of(staging), &p.olga).await;
+    let (_, of_prod) = get_auth(base, &runs_of(prod), &p.olga).await;
+    assert_eq!(of_staging["came_of_it"]["runs"][0]["run_id"], run["run_id"]);
+    assert_eq!(of_prod["came_of_it"]["runs"], json!([]));
+}
+
+/// A draft that an older Tumult made is not written again: its runs and its
+/// approvals are of that text.
+#[tokio::test]
+async fn an_older_draft_keeps_its_title_and_the_next_version_has_the_plain_one() {
+    const OLD: &str = "simulate-hang on cache: back within 15 s";
+    let p = lab().await;
+    let base = &p.srv.base;
+    let candidate = hang(&p, &p.olga, "staging").await;
+    let (_, first) = draft(&p, &p.olga, &candidate, json!({"duration": "6"})).await;
+    let toon = first["definition_toon"].as_str().unwrap();
+    let title = format!("title: {}", first["name"].as_str().unwrap());
+    assert!(
+        toon.starts_with("version: v1\n") && toon.contains(&title),
+        "{toon}"
+    );
+    let old = toon.replace(&title, &format!("title: \"{OLD}\""));
+    let id = first["id"].as_str().unwrap().to_string();
+    let hash = tumult_lake::definition_hash(&old);
+    let definition = RegisteredDefinition {
+        id: tumult_lake::draft_definition_id(&hash),
+        name: OLD.into(),
+        definition_toon: old,
+        content_hash: hash,
+        registered_at_ns: now_ns(),
+        registered_by: Some("olga".into()),
+    };
+    let mut reasons = first["reasons"].clone();
+    reasons.as_object_mut().unwrap().remove("summary");
+    let kept = tumult_lake::NewDraft {
+        id: id.clone(),
+        kind: "experiment".into(),
+        environment: "staging".into(),
+        candidate: candidate.clone(),
+        drafted_by: "olga".into(),
+        drafted_by_id: "olga".into(),
+        client: None,
+        reasons_json: reasons.to_string(),
+    };
+    exec_write(&p.srv, move |writer| {
+        let kept = writer.keep_draft(&kept, &definition);
+        kept.map(|_| ()).map_err(|e| e.to_string())
+    })
+    .await;
+
+    let (status, now) = draft(&p, &p.olga, &candidate, json!({})).await;
+
+    assert_eq!((status, &now["version"]), (201, &json!(3)), "{now}");
+    assert_eq!(now["id"], json!(id));
+    assert_eq!(now["name"], "Freeze cache for 5 seconds");
+    let path = format!("/api/drafts/{id}?version=2");
+    let (_, before) = get_auth(base, &path, &p.olga).await;
+    assert_eq!(before["name"], OLD, "{before}");
+}
+
 #[tokio::test]
 async fn a_draft_is_seen_only_by_those_who_see_its_environment() {
     let p = lab().await;

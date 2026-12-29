@@ -458,8 +458,8 @@ field.
 | Field of `test` | What it says |
 |---|---|
 | `can_make` | Whether `POST /api/risks/{id}/recommend` can make the test |
-| `why_not` | Only when it can not: the whole reason, as `recommend` gives it |
-| `what_to_do` | Only when it can not: one short line for the reader |
+| `why_not` | Only when it can not: what is missing |
+| `what_to_do` | Only when it can not: what a person does about that, in one short line. The error of `recommend` has both |
 
 The list drafts and keeps nothing. So `recommend` can still refuse a test for a
 reason that only a draft shows, such as a program that is missing.

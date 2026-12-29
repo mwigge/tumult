@@ -521,8 +521,8 @@ fn drafts_make_a_gameday_for_a_person_to_plan() {
     assert_eq!(
         paths,
         [
-            "1-simulate-hang-on-cache-now-approve-every-run-bac.toon",
-            "2-block-clients-on-cache-now-approve-every-run-bac.toon",
+            "1-freeze-cache-now-approve-every-run-for-5-seconds.toon",
+            "2-make-everyone-who-uses-cache-now-approve-every-r.toon",
         ]
     );
     let plan = day.plan.expect("a plan");

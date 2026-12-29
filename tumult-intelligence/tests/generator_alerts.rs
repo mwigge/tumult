@@ -615,6 +615,46 @@ fn a_workload_with_no_labels_gets_no_fault_and_the_reason_names_what_is_missing(
     );
 }
 
+/// What is missing and what to do about it are one pair.
+#[test]
+fn a_test_that_can_not_be_aimed_says_what_is_missing_and_what_to_do_about_that() {
+    let pair = |experiment: Experiment, name: &str| {
+        let made = Made::new(&[experiment]);
+        made.alerted(&[alert(name, 0)], 0);
+        match made.suggestion().came_of_it {
+            FromAlerts::NoTest(no) => [no.why_not, no.what_to_do],
+            other => panic!("not without a test: {other:?}"),
+        }
+    };
+    let mut by_password = shop(TargetClass::Postgres, "staging");
+    let login = [
+        ("pg_host", "shop.lab"),
+        ("pg_database", "orders"),
+        ("pg_password", "hunter2"),
+    ];
+    by_password.method = vec![step("tumult-db-postgres::kill-connections", false, &login)];
+    assert_eq!(
+        pair(by_password, "Postgresql too many connections"),
+        [
+            "Tumult can not aim the test at this service: it needs pg_password, a secret that the \
+             registered steps give, and a draft never holds one.",
+            "Write this test yourself. Give pg_password from a variable, in the block secrets of \
+             the file.",
+        ]
+    );
+    let mut unnamed = shop(TargetClass::K8sWorkload, "staging");
+    let look = [("namespace", "web"), ("name", "shop")];
+    unnamed.method = vec![step("tumult-kubernetes::deployment_is_ready", true, &look)];
+    assert_eq!(
+        pair(unnamed, "ShopHighLatency"),
+        [
+            "Tumult can not aim the test at this service: it needs label_selector, a selector \
+             that Tumult does not know.",
+            "Name the selector in a step of its experiment.",
+        ]
+    );
+}
+
 #[test]
 fn a_locked_table_is_the_one_a_step_names_in_the_same_database() {
     let locks = |experiment: Experiment| {

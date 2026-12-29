@@ -136,8 +136,7 @@ fn recommend_adds_the_candidates_and_keeps_every_field_it_had() {
         .collect();
     assert_eq!(
         reasons,
-        ["tumult-db-redis::block-clients cannot be aimed at redis: Tumult knows no host of it. Name \
-          one in a step of its experiment"]
+        ["Tumult knows no host of redis. Name one in a step of its experiment"]
     );
     assert!(
         functions.contains(&"tumult-containers::pause-container"),

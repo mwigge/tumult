@@ -114,9 +114,10 @@ The answers below are real, and shortened.
            "Dry-run it and ask for the run, both by the id of the draft: it runs in staging only. It waits until an admin approves it: the dry run says whether that may be you."] }
 ```
 
-The draft is named `simulate-hang on cache: back within 30 s`: 20 s of hang, 5 s
-to come back and 5 s of margin. Its page in Krönika starts with "Freeze cache for
-20 seconds", shows the reasons, and says "Drafted by an agent for olga". A user who does not see staging does not see the draft.
+The draft is named "Freeze cache for 20 seconds". The cache must be back within
+30 s: 20 s of hang, 5 s to come back and 5 s of margin. Its page in Krönika has the
+same title, shows the reasons, and says "Drafted by an agent for olga" under
+**For a reviewer**. A user who does not see staging does not see the draft.
 
 **3. The run.** `tumult_dry_run` with `{"draft": "draft-a2114e9b9243041e"}` says
 `allowed: true` and gives the `execution_hash`. Olga says yes, and
@@ -136,7 +137,7 @@ to come back and 5 s of margin. Its page in Krönika starts with "Freeze cache f
 ```
 
 The looks saw the cache hang, and it was healthy again within the 30 s of the
-title. The next test needs a probe on the service that reads the cache.
+draft. The next test needs a probe on the service that reads the cache.
 
 A server that refuses the command gives another answer. Redis 7 refuses
 `DEBUG` until its configuration allows it, and nothing hangs. The run then ends

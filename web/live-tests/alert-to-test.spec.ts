@@ -129,13 +129,19 @@ test('an alert becomes a running test in three clicks', async ({ page }, info) =
     await page.screenshot({ path: info.outputPath('draft.png'), fullPage: true });
     await page.getByRole('button', { name: 'Start this test' }).click(); // 2
 
+    // The run has the words of the suggestion, from the request to the end.
+    const words = 'Make everyone who uses shop wait for 5 seconds';
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(words);
+    await expect(page.getByTestId('run-scope')).toContainText(`in dev. ${words}.`);
     await expect(page.getByText('You may approve it on this page.')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('waits.png'), fullPage: true });
     expect(existsSync(calls), 'nothing runs before the approval').toBe(false);
     await page.getByRole('button', { name: 'Approve', exact: true }).click(); // 3
     await expect(page.getByRole('main').locator('.badge').first()).toHaveText('passed', {
         timeout: 90_000,
     });
     expect(readFileSync(calls, 'utf8')).toContain('CLIENT PAUSE');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(words);
     await page.screenshot({ path: info.outputPath('run.png'), fullPage: true });
 
     // The run passed, so the alert is answered until it fires again.

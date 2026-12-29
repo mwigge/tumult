@@ -1,7 +1,7 @@
 <script lang="ts">
     // A test for a person to read before a run: what it does, the button that
-    // starts it, why, its steps and what it would hit, then its text and who
-    // asked for it. It is a draft that somebody made, or a suggested test that
+    // starts it, why, its steps and what it would hit. Who asked for it and its
+    // text are for a reviewer, and open with a click. It is a draft that somebody made, or a suggested test that
     // nothing is kept of yet: the draft is made when its run is asked for.
     // Names in it come from outside and show as text.
     import { goto } from '$app/navigation';
@@ -274,49 +274,53 @@
         </Panel>
     </MetaRow>
 
-    <Panel
-        title="For a reviewer"
-        style="margin-bottom: var(--space-4)"
-        data-testid="for-a-reviewer"
-    >
-        {#if draft}
-            <div class="by" data-testid="drafted-by">
-                <b>{draftedBy(draft)}</b>
-                {#if draft.client}
-                    <span class="hint">
-                        The agent calls itself “{draft.client}”. Nothing checks that name.
-                    </span>
-                {/if}
+    <Panel style="margin-bottom: var(--space-4)">
+        <details data-testid="for-a-reviewer">
+            <summary>
+                <h2>For a reviewer</h2>
+                <span class="hint">
+                    {draft ? 'who asked for it, what' : 'what'} it sets, and the whole file
+                </span>
+            </summary>
+            {#if draft}
+                <div class="by" data-testid="drafted-by">
+                    <b>{draftedBy(draft)}</b>
+                    {#if draft.client}
+                        <span class="hint">
+                            The agent calls itself “{draft.client}”. Nothing checks that name.
+                        </span>
+                    {/if}
+                </div>
+                <p>
+                    <span class="mono">{draft.id}</span>
+                    {#if draft.came_of_it.runs.length === 0}<br />{draft.came_of_it.says}{/if}
+                </p>
+            {/if}
+            <p>What a run that passes shows: {test.reasons.proves.hypothesis}</p>
+            <p class="hint">Rules that suggest it: <span class="mono">{rules}</span></p>
+
+            <h3>What it sets</h3>
+            <div class="wide">
+                <table class="data" data-testid="draft-values">
+                    <thead>
+                        <tr><th>Argument</th><th>Value</th><th>Where it came from</th></tr>
+                    </thead>
+                    <tbody>
+                        {#each test.reasons.fault.arguments as argument (argument.name)}
+                            <tr>
+                                <td class="mono">{argument.name}</td>
+                                <td class="mono">{argument.value}</td>
+                                <td>{argument.source}</td>
+                            </tr>
+                        {/each}
+                    </tbody>
+                </table>
             </div>
-            <p>
-                <span class="mono">{draft.id}</span>
-                {#if draft.came_of_it.runs.length === 0}<br />{draft.came_of_it.says}{/if}
-            </p>
-        {/if}
-        <p>What a run that passes shows: {test.reasons.proves.hypothesis}</p>
-        <p class="hint">Rules that suggest it: <span class="mono">{rules}</span></p>
-    </Panel>
 
-    <Panel title="What it sets" style="margin-bottom: var(--space-4)" scroll>
-        <table class="data" data-testid="draft-values">
-            <thead>
-                <tr><th>Argument</th><th>Value</th><th>Where it came from</th></tr>
-            </thead>
-            <tbody>
-                {#each test.reasons.fault.arguments as argument (argument.name)}
-                    <tr>
-                        <td class="mono">{argument.name}</td>
-                        <td class="mono">{argument.value}</td>
-                        <td>{argument.source}</td>
-                    </tr>
-                {/each}
-            </tbody>
-        </table>
-    </Panel>
-
-    <Panel title="The experiment" style="margin-bottom: var(--space-4)" scroll>
-        <pre class="mono" data-testid="draft-text">{test.definition_toon}</pre>
-        {#if draft}<a href={newRunHref(draft)}>open it in New run →</a>{/if}
+            <h3>The experiment</h3>
+            <pre class="mono wide" data-testid="draft-text">{test.definition_toon}</pre>
+            {#if draft}<a href={newRunHref(draft)}>open it in New run →</a>{/if}
+        </details>
     </Panel>
 
     {#if draft}
@@ -371,6 +375,23 @@
     .hint {
         color: var(--text-dim);
         font-size: var(--font-size-xs);
+    }
+    summary {
+        cursor: pointer;
+    }
+    summary h2 {
+        display: inline;
+        margin-right: var(--space-2);
+    }
+    details[open] > summary {
+        margin-bottom: var(--space-3);
+    }
+    details h3 {
+        margin: var(--space-4) 0 var(--space-2);
+    }
+    /* A long line scrolls in its own box, and the page does not. */
+    .wide {
+        overflow-x: auto;
     }
     pre {
         margin: 0;
