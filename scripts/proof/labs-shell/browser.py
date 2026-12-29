@@ -53,7 +53,7 @@ def main() -> None:
             page.get_by_label("I understand this changes only", exact=False).check()
             page.get_by_role("button", name="Run experiment", exact=True).click()
             expect(page.locator("#run-description")).to_contain_text(
-                "during", timeout=20000
+                "running", timeout=20000
             )
             page.screenshot(path=str(out / "labs-chaos-run.png"))
             expect(page.locator("#run-status")).to_have_text("completed", timeout=90000)
@@ -83,7 +83,7 @@ def main() -> None:
             page.get_by_label("I understand this changes only", exact=False).check()
             page.get_by_role("button", name="Run experiment", exact=True).click()
             expect(page.locator("#run-description")).to_contain_text(
-                "during", timeout=20000
+                "running", timeout=20000
             )
             page.get_by_role("button", name="Stop experiment", exact=True).click()
             expect(page.locator("#run-status")).to_have_text("stopped", timeout=30000)

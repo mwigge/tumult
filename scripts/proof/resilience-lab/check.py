@@ -87,7 +87,7 @@ SLO_RESULTS = {
     "the-gameday": (None,),
     "budget-to-evidence": ("met",),
 }
-WRITES_TO = "step.orders-app-writes-to-the-standby"
+WRITES_TO = "step.orders-app-writes-to-the-standby.body.server"
 # The hooks of the lesson, in order: the pair reset and the shop calling
 # the orders app before the run; the shop alone and the pair reset after it.
 PAIR = (

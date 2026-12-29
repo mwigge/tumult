@@ -208,7 +208,7 @@ fn value_of(
     in_container: bool,
 ) -> Result<Option<SetArgument>, Refusal> {
     let needs = |what: &str| format!("it needs {}, {what}", argument.name);
-    let a_secret = |what: &str| {
+    let not_drafted = |what: &str| {
         Refusal::yourself(
             needs(what),
             format!(
@@ -220,10 +220,10 @@ fn value_of(
     };
     if argument.secret {
         if argument.required {
-            return Err(a_secret("a secret, and a draft never holds one"));
+            return Err(not_drafted("a secret, and a draft never holds one"));
         }
         if target.asks_for(&argument.name, in_container) {
-            return Err(a_secret(
+            return Err(not_drafted(
                 "a secret that the registered steps give, and a draft never holds one",
             ));
         }
