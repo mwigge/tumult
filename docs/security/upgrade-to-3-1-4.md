@@ -19,7 +19,7 @@ below is one change that asks something of you. From 3.1.1 or older, read
    copies the lake to `lake.duckdb.v37-to-v43.bak` beside it, so keep as much
    disk free as the lake takes.
 4. Replace the services or their images, and start them.
-5. Check `GET /readyz` of the daemon: `"schema": 42`.
+5. Check `GET /readyz` of the daemon: `"schema": 43`.
 
 ## Tumult on macOS
 

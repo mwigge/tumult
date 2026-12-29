@@ -156,7 +156,7 @@ checksum is in the ledger of every lake that ran it.
 flowchart TD
   accTitle: How to add a schema step
   accDescr: Write the SQL file of the step, add the step to STEPS and raise the version, pin its checksum, place a new table in the export, write the catalog and the corpus again, then run the shape tests of every shipped lake.
-  file["1. migrations/V43__name.sql"] --> steps["2. Add to STEPS,<br/>raise the version"]
+  file["1. migrations/V44__name.sql"] --> steps["2. Add to STEPS,<br/>raise the version"]
   steps --> pin["3. Pin the checksum"]
   pin --> export["4. A new table:<br/>export or leave out"]
   export --> bless["5. TUMULT_BLESS=1:<br/>catalog and corpus"]
@@ -173,7 +173,7 @@ A real step, step 34, has three parts:
 
 | # | Do | Where | A test fails when |
 |---|---|---|---|
-| 1 | Write the SQL, the name with `_` for each space. A step that rewrites data is `Action::Rust`, with each SQL text listed for the checksum | `tumult-lake/migrations/V42__<name>.sql`, the next free number | |
+| 1 | Write the SQL, the name with `_` for each space. A step that rewrites data is `Action::Rust`, with each SQL text listed for the checksum | `tumult-lake/migrations/V44__<name>.sql`, the next free number | |
 | 2 | Add the step, raise `CURRENT_SCHEMA_VERSION` | `STEPS` in `tumult-lake/src/migrate/mod.rs`, `tumult-lake/src/schema/mod.rs` | The two differ, or a file is not the SQL of its step |
 | 3 | Pin its checksum | `the_checksum_of_each_step_is_pinned` in `tumult-lake/src/migrate/tests.rs` | The checksum changes |
 | 4 | Place a new table | `TABLES` (export) or `EXCLUDED` in `tumult-lake/src/lake.rs` | A table is in neither |
