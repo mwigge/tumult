@@ -647,6 +647,21 @@ mod tests {
         );
     }
 
+    /// The lake keeps what a person put away under this id, so a new release
+    /// must give the same id to the same symptom.
+    #[test]
+    fn the_id_of_a_suggestion_stays_the_same_and_belongs_to_one_symptom() {
+        let id = suggestion_id("shop", "staging", "down");
+        assert_eq!(id, "sug-ee4041c5f69cbb1a");
+        for other in [
+            suggestion_id("till", "staging", "down"),
+            suggestion_id("shop", "lab", "down"),
+            suggestion_id("shop", "staging", "slow"),
+        ] {
+            assert_ne!(other, id);
+        }
+    }
+
     #[test]
     fn a_row_with_a_fault_that_the_generator_does_not_offer_there_is_an_error() {
         let row = |class: &str, function: &str| {

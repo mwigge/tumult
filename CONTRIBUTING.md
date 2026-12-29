@@ -180,7 +180,7 @@ make mutants ARGS="-p tumult-core"    # one crate
 ```
 
 - The `Mutation tests` workflow does the same on each pull request, in
-  parts: two for a small change, up to sixty for a large one. Its check must pass before a merge. A pull request that
+  parts: two for a small change, up to 120 for a large one. Its check must pass before a merge. A pull request that
   changes no Rust skips the parts.
 - `MISSED` means no test failed: add a test that fails for that change, or
   remove the code if nothing needs it.

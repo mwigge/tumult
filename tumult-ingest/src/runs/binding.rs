@@ -446,6 +446,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_refused_release_says_what_changed_and_what_to_do() {
+        let refusal = |files_only| {
+            Reread::refusal(&Changes {
+                words: vec!["the tool b".into()],
+                files_only,
+            })
+        };
+
+        let tool = refusal(false);
+        assert!(
+            tool.starts_with("the tool b changed since this run was asked for"),
+            "{tool}"
+        );
+        assert!(tool.ends_with("then approve it"), "{tool}");
+        let file = refusal(true);
+        assert!(file.starts_with(&tool), "{file}");
+        assert!(file.ends_with("name a file that stands still"), "{file}");
+    }
+
     /// Less to install, or the same package for other tools, is what was
     /// approved. Another package or another package manager is not.
     #[test]

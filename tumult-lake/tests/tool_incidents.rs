@@ -766,3 +766,15 @@ fn a_lake_of_a_release_before_has_no_incident_of_a_tool() {
     let found = store.read_only().unwrap().incidents_by_service(&[], None);
     assert!(found.unwrap().is_empty());
 }
+
+#[test]
+fn the_first_release_with_incidents_of_a_tool_reads_them() {
+    let lake = lake();
+    lake.read(T0 + 10, &[open("P1", T0)]);
+    assert_eq!(lake.leading(), ["P1"]);
+
+    let first = "UPDATE schema_meta SET value = 42 WHERE key = 'version'";
+    lake.writer().execute(first, ()).unwrap();
+
+    assert_eq!(lake.leading(), ["P1"]);
+}

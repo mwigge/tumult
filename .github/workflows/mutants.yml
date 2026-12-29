@@ -55,13 +55,14 @@ jobs:
             .cargo/mutants.toml scripts/mutants.sh .github/workflows/mutants.yml)
           echo "$changed"
           if [ -n "$changed" ]; then rust=true; else rust=false; fi
-          # About 7 new lines make one mutant, and a part of 80 mutants ends
-          # well inside the time limit of its job, also in tumult-api.
+          # About 7 new lines make one mutant. In tumult-api one mutant takes
+          # up to 10 minutes, so a part of 80 ran past the time limit of its
+          # job. A part of about 30 ends inside it.
           lines=$(git diff --numstat "$base" HEAD -- "*.rs" ":!**/tests/**" \
             ":!**/tests.rs" ":!**/*_tests.rs" | awk '{n += $1} END {print n + 0}')
-          parts=$(((lines + 549) / 550))
+          parts=$(((lines + 219) / 220))
           if [ "$parts" -lt 2 ]; then parts=2; fi
-          if [ "$parts" -gt 60 ]; then parts=60; fi
+          if [ "$parts" -gt 120 ]; then parts=120; fi
           echo "$lines new lines in $parts parts"
           {
             echo "rust=$rust"

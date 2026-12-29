@@ -2294,6 +2294,30 @@ mod tests {
     }
 
     #[test]
+    fn an_outside_call_says_if_its_server_is_a_service() {
+        let (_dir, store) = graph_lake();
+        let writer = store.writer().expect("writer");
+        let seen = "INSERT INTO outside_calls (source, environment, client, server, server_kind, \
+             first_seen_ns, last_seen_ns, confirmed_ns) VALUES \
+             ('tool', 'lab', 'a', 'b', 'service', 1, 1, 1), \
+             ('tool', 'lab', 'a', 'c', 'peer', 1, 1, 1), \
+             ('tool', 'lab', 'a', 'd', NULL, 1, 1, 1)";
+        writer.execute(seen, ()).expect("seed");
+        drop(writer);
+
+        let reader = store.read_only().expect("reader");
+        let (rows, cut) = outside_calls(&reader, &any_time(), GRAPH_ROW_LIMIT).expect("read");
+
+        assert!(!cut);
+        let mut kinds: Vec<(&str, Option<bool>)> = rows
+            .iter()
+            .map(|row| (row.server.as_str(), row.server_is_service))
+            .collect();
+        kinds.sort_unstable();
+        assert_eq!(kinds, [("b", Some(true)), ("c", Some(false)), ("d", None)]);
+    }
+
+    #[test]
     fn any_one_capped_source_marks_the_map_truncated() {
         let (_dir, store) = graph_lake();
         // Two calls that one tool saw, and one service.
