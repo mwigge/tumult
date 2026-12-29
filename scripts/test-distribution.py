@@ -634,6 +634,28 @@ class DistributionTests(unittest.TestCase):
             'test "$MUTANTS" = success || test "$MUTANTS" = skipped', check[1]
         )
 
+    def test_a_large_change_is_mutated_in_more_parts_than_a_small_one(self):
+        # With a fixed number of parts, a part of a large pull request runs
+        # past the time limit of its job.
+        workflow = (ROOT / ".github/workflows/mutants.yml").read_text()
+        rule = re.findall(r"^ +(parts=\$\(\(.*|if \[ \"\$parts\" .*)$", workflow, re.M)
+        self.assertEqual(len(rule), 3, "no rule for the number of parts")
+        script = "\n".join(["lines=$1", *rule, "echo $parts"])
+        parts = {
+            lines: int(
+                subprocess.check_output(["bash", "-c", script, "_", str(lines)])
+            )
+            for lines in (0, 1, 3000, 21820, 200000)
+        }
+        self.assertEqual(parts, {0: 2, 1: 2, 3000: 6, 21820: 40, 200000: 60})
+        self.assertIn(
+            "shard: ${{ fromJSON(needs.changes.outputs.shards) }}\n", workflow
+        )
+        self.assertIn(
+            '--shard "${{ matrix.shard }}/${{ needs.changes.outputs.parts }}"',
+            workflow,
+        )
+
     def test_every_tool_a_workflow_installs_with_cargo_is_pinned(self):
         # Without a version, cargo installs the newest release of a tool.
         # That release may need a newer Rust than the workspace toolchain,

@@ -37,6 +37,8 @@ jobs:
     timeout-minutes: 10
     outputs:
       rust: ${{ steps.diff.outputs.rust }}
+      parts: ${{ steps.diff.outputs.parts }}
+      shards: ${{ steps.diff.outputs.shards }}
     env:
       BASE_REF: ${{ github.base_ref }}
     steps:
@@ -53,10 +55,22 @@ jobs:
             .cargo/mutants.toml scripts/mutants.sh .github/workflows/mutants.yml)
           echo "$changed"
           if [ -n "$changed" ]; then rust=true; else rust=false; fi
-          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          # About 7 new lines make one mutant, and a part of 80 mutants ends
+          # well inside the time limit of its job, also in tumult-api.
+          lines=$(git diff --numstat "$base" HEAD -- "*.rs" ":!**/tests/**" \
+            ":!**/tests.rs" ":!**/*_tests.rs" | awk '{n += $1} END {print n + 0}')
+          parts=$(((lines + 549) / 550))
+          if [ "$parts" -lt 2 ]; then parts=2; fi
+          if [ "$parts" -gt 60 ]; then parts=60; fi
+          echo "$lines new lines in $parts parts"
+          {
+            echo "rust=$rust"
+            echo "parts=$parts"
+            echo "shards=[$(seq -s, 0 $((parts - 1)))]"
+          } >> "$GITHUB_OUTPUT"
 
   mutants:
-    name: Mutants (part ${{ matrix.shard }} of 16)
+    name: Mutants (part ${{ matrix.shard }} of ${{ needs.changes.outputs.parts }})
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
@@ -66,9 +80,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Sixteen parts: with eight, a part of the 3.0.2 diff (about 220
-        # mutants) ran past the time limit of its job.
-        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        # As many parts as the change is large: see the job "changes".
+        shard: ${{ fromJSON(needs.changes.outputs.shards) }}
     env:
       BASE_REF: ${{ github.base_ref }}
     steps:
@@ -116,7 +129,7 @@ jobs:
       - name: Mutate the changed lines
         run: |
           bash scripts/mutants.sh "origin/${BASE_REF:-main}" \
-            --in-place --shard "${{ matrix.shard }}/16" --no-shuffle
+            --in-place --shard "${{ matrix.shard }}/${{ needs.changes.outputs.parts }}" --no-shuffle
 
       - name: Upload the result
         if: always()
