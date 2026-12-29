@@ -32,6 +32,71 @@ flowchart LR
     checks -->|fail| kept[Not offered, with the reason]
 ```
 
+![The page of a suggested test: when it passes, the button Start this test, why, and what it does step by step](../images/3.1.4/screenshots/suggested-test.png)
+
+## A worked example
+
+A definition registers a PostgreSQL server in a container:
+
+| Value | Where it came from |
+|---|---|
+| system `orders-db` | the definition target |
+| technology `postgresql` | the definition target |
+| environment `staging` | the definition target |
+| container `orders-db-1` | a step of the definition |
+
+No run has paused it, so `never-tested` fires for
+`tumult-containers::pause-container`. The suggestion says:
+
+```json
+{
+  "summary": { "does": "Freeze orders-db for 4 seconds",
+               "passes": "It must be back within 10 seconds." },
+  "function": "tumult-containers::pause-container",
+  "why": [{ "rule": "never-tested", "inputs": { "runs": "0" },
+            "says": "No test of this kind ran on orders-db yet." }],
+  "probe": { "function": "tumult-db-postgres::ready" },
+  "rollback": { "function": "tumult-containers::unpause-container" },
+  "tier": { "now": "T3", "bound": "T2" }
+}
+```
+
+The probe checks that the server accepts connections, from inside its
+container. The draft it holds, in short (a test keeps the whole draft):
+
+```yaml
+title: Freeze orders-db for 4 seconds
+tags[2]: container,generated
+target:
+  system: "orders-db"
+  technology: postgresql
+  environment: staging
+guards[1]:
+  - name: "orders-db-guard"
+    min_breaches: 10
+blast_radius: "One container, orders-db (the container orders-db-1), in staging. Freeze orders-db for 4 seconds. The run stops when it is not back within 10 seconds, and a run that stops undoes the change."
+method[2]:
+  - name: "pause-container"
+    provider:
+      function: "pause-container"
+      arguments:
+        container_id: "orders-db-1"
+    pause_after_s: 4
+  - name: "unpause-container"
+    provider:
+      function: "unpause-container"
+      arguments:
+        container_id: "orders-db-1"
+        if_not: "not-paused"
+    pause_after_s: 11
+rollbacks[1]:
+  - name: "ensure-unpause-container"
+rollbacks_only_after_method: true
+```
+
+The same node gets no `inject-latency`. It needs a database name, and the
+node records none, so the reason says so.
+
 ## Where the targets come from
 
 The generator reads the newest version of each registered definition, in
@@ -118,25 +183,15 @@ say that the target stays healthy. It says that the target is back in time:
 | `kill-container` | 2 s, then the method runs `start-container` | 10 s |
 | `simulate-hang`, `block-clients` | As long as `duration` says | `duration` and 10 s |
 
-- **The same undo is in the rollbacks too.** A run that stops early undoes the
-  fault there. When the method did it already, it does nothing.
-- **The text of the draft names the limit.** The guard has it as
-  [`back_within_s`](../guides/experiment-format.md#guards-and-controls). At the
-  limit the guard looks once more. A target that is not healthy then halts the
-  run, however long one look takes.
-- **The outage is over with the first healthy look.** After that, two failed
-  looks in a row halt the run, and one does not.
-- **A hang is long enough to be seen.** A look waits 2 s for an answer, so the
-  shortest hang that a caller may set is 4 s.
-- **An outage that no look saw is no pass.** The run ends `failed`, and its
-  first step says that the outage was not seen. The step did nothing, or the
-  target was back before the next look. The run shows nothing, and the fault
-  is offered again.
-- **A target that needs longer to start halts the run.** That is a finding: the
-  target was not back in time, and the rollback starts it. For a larger
-  database, a person writes the test with the time it needs.
-- **It is no DR test.** The limit is of the guard, not a recovery target, so
-  the run does not count for the DR tests that are due.
+| Question | Answer |
+|---|---|
+| Who ends the fault when a run stops early? | The same undo is in the rollbacks. When the method did it already, it does nothing |
+| What happens at the limit? | The guard, which has it as [`back_within_s`](../guides/experiment-format.md#guards-and-controls), looks once more. A target that is not healthy then halts the run |
+| When is the outage over? | With the first healthy look. After that, two failed looks in a row halt the run, and one does not |
+| How long is the shortest hang? | 4 s. A look waits 2 s for an answer, so a shorter one could not be seen |
+| What if no look saw the outage? | The run ends `failed`, and its first step says so. The step did nothing, or the target was back before the next look. The fault is offered again |
+| What if my database needs longer to start? | The run halts, and the rollback starts it. That is a finding: it was not back in time. For a larger database, a person writes the test with the time it needs |
+| Is it a DR test? | No. The limit is of the guard, not a recovery target, so the run does not count for the DR tests that are due |
 
 Two faults go on after their step: `pod_network_latency` and `pod_stress` hold
 one pod of a Kubernetes workload for 30 s. Their draft waits for 35 s before it
@@ -170,49 +225,6 @@ digits in a row. A short password in the text that a check waits for looks like
 any other word, so no rule finds it: the draft then holds it. Do not put one
 there.
 
-## How a draft reaches the target
-
-A draft reaches the target as the registered steps do: by the same container or
-host, port and database, as the same user, with the same container runtime. The
-manifests of the plugins say which arguments these are: every function that
-aims by the same argument takes them, a probe among them.
-
-| The registered steps | What you get |
-|---|---|
-| One definition names no user, another of the same server does | The user of the other one, and the draft names its source |
-| Two definitions name another user each | Each draft has the user of its own definition, and says who names another |
-| A definition names none, and the others disagree | No draft of a fault that needs it, with the reason |
-| They get in with a password | No draft of a fault that needs it: a person writes the file |
-| They take the value from the configuration or a secret | The same |
-
-### Whose a server is
-
-A definition can act on another system than its own. The one of an application
-can pause its database, and the drill of a database can look at a client. So a
-draft takes a container or a host only when it is known to be the target:
-
-| What the registered definitions say | What you get |
-|---|---|
-| It has the name of the system, also with the number of a replica: `app`, `app-1` or `app_1` for `app`. The name of a host ends at its first dot: `app.lab` | A draft |
-| A Docker Compose project is in front of that name, and a number behind: `shop-app-1` for `app` | A draft, when nothing else can be meant |
-| Two projects have that name: `shop-app-1` and `pay-app-1` | No draft: it is not clear which one is `app` |
-| Two replicas of one service: `shop-app-1` and `shop-app-2` | A draft for the first one that the experiment names |
-| Another name is in front and no number behind: `payments-app` | It can be another service. No draft for `app` |
-| The name has anything else behind it: `app-db-1` or `app-replica` | It is another service. No draft for `app` |
-| A tool made for the technology of the system works in it, as a query does in a database | A draft, unless the experiment also names a server with the name of the system: then that one |
-| Another system of the same environment has its name or works in it | No draft here. The reason names the other system |
-| Two systems work in it | No draft for either: it is not clear whose it is |
-| A step only acts on it or looks at it, and the name says nothing | No draft. Register an experiment whose target it is |
-
-A container and a host are one server only when they have the same name. Two
-ports of one host are two servers, and a step that names no port reaches the
-default one.
-
-What it takes to connect comes from one step: the server, the port, the
-database and the user. When another step gives the same values and more, the
-draft takes all of that step, also from another definition. It never puts the
-values of two steps together.
-
 ## Why a fault is worth a run
 
 Seven rules read the lake and the graph. A suggestion lists each rule that
@@ -231,27 +243,6 @@ fired, with its inputs. The most urgent rule comes first.
 No rule reads a clock. "Long ago" counts from the newest run in the lake. A run
 that ended before its fault, or was broken off, tested nothing. It answers no
 rule: the fault is offered as before.
-
-## A load from the busiest minute
-
-An HTTP service gets a load, not a fault. The generator reads the server
-spans of the 30 days before its newest request and takes the busiest minute.
-A minute in which a run of Tumult put a load on something does not count.
-
-| Part of the load | Where it comes from |
-|---|---|
-| Address | The URL a registered definition puts a load on, else the one of the service that a step checks. No draft when it holds a user, a query, a fragment or a part that looks like a key: these can be a secret |
-| Rate | The requests a second of that minute, rounded up: `max_rps`. The load tool never sends more |
-| Users | The requests a second times the time one took on average, rounded up. 1 to 200 |
-| Length | 120 s, or what the caller sets with `duration_s`: 60 to 600 s |
-| Rise | 30 s, from one user |
-| Objectives | At most 1 % errors, and a 95th percentile of at most twice that of the minute |
-
-An example: 1200 requests in a minute are 20 a second. Each took 0.3 s, so six
-users give about the same traffic, and never more than 20 requests a second.
-One address gets all of it. In the minute itself the requests went to every
-address of the service, so the load is no copy of it, and the blast radius says
-so. The tool is `oha`, and the file passes the checks of any load profile.
 
 ## What a draft holds
 
@@ -317,23 +308,6 @@ A caller may set how hard or how long a fault acts, and nothing else:
 | `tumult-db-redis::simulate-hang` | `duration` | 4 to 20 s |
 | `kill-connections` of PostgreSQL and MySQL | `only_idle` | `true` or `false` |
 
-## What a user with environments gets
-
-A user who sees only some environments gets an answer that nothing else
-changes:
-
-| What the generator reads | What counts for this user |
-|---|---|
-| Runs, SLOs, busy minutes and loads | Those that name one of these environments |
-| Definitions | The newest version for each of these environments |
-| Declared dependencies | None. The declared topology names no environment, and the Star Map hides it from this user too |
-
-Everyone who sees the environment of a draft may read it. So a draft is the one
-that a user with this environment alone would get, with one exception. "Long ago"
-compares the last run of the fault with the newest run in all the environments
-its maker sees. The draft does not say when or where that newest run was. See
-[From a question to a lesson](../guides/ai-agents.md#from-a-question-to-a-lesson).
-
 ## How many suggestions you get
 
 `tumult recommend` shows the 10 most urgent suggestions. The generator
@@ -346,98 +320,16 @@ ranks every fault first, then writes drafts until the limit is full.
 | `candidates_total` | The JSON output | The count of faults a rule fired for |
 | `not_offered` | The JSON output | The faults met before the limit filled, at most 50, each with its reason |
 
-## Text from the lake is data
-
-A name in a definition or a run title, such as a system or a container,
-is data. Where Tumult reads it, it removes escape sequences and every
-hidden character: controls, format marks such as bidi and zero width,
-line and paragraph separators, private and unassigned code points, and
-variation selectors. It cuts each
-name to 128 characters. A draft never carries a name that needed this, or
-one with `${`, which a run would fill in.
-The agent prompt puts the suggestions in a block marked as data. Each
-value there is a quoted JSON string, one per line with its field name, so
-no name can end the block.
-
-## Who sees the suggestions
-
-Suggestions read every registered definition in the lake. On the command
-line, the person at the lake sees them all. Over MCP, `tumult_recommend`
-needs the operator role, and an operator sees the suggestions for every
-environment in the lake. `tumult_suggest_experiments` keeps them to the
-environments of its user: a definition, a run or an SLO of another one
-changes nothing in the answer. The declared topology names no environment,
-so its dependencies count only for a user who sees every environment.
-
-A run or an SLO that names another environment than the target is no reason
-for a fault there.
-
-## A worked example
-
-A definition registers a PostgreSQL server in a container:
-
-| Value | Where it came from |
-|---|---|
-| system `orders-db` | the definition target |
-| technology `postgresql` | the definition target |
-| environment `staging` | the definition target |
-| container `orders-db-1` | a step of the definition |
-
-No run has paused it, so `never-tested` fires for
-`tumult-containers::pause-container`. The suggestion says:
-
-```json
-{
-  "summary": { "does": "Freeze orders-db for 4 seconds",
-               "passes": "It must be back within 10 seconds." },
-  "function": "tumult-containers::pause-container",
-  "why": [{ "rule": "never-tested", "inputs": { "runs": "0" },
-            "says": "No test of this kind ran on orders-db yet." }],
-  "probe": { "function": "tumult-db-postgres::ready" },
-  "rollback": { "function": "tumult-containers::unpause-container" },
-  "tier": { "now": "T3", "bound": "T2" }
-}
-```
-
-The probe checks that the server accepts connections, from inside its
-container. The draft it holds, in short (a test keeps the whole draft):
-
-```yaml
-title: Freeze orders-db for 4 seconds
-tags[2]: container,generated
-target:
-  system: "orders-db"
-  technology: postgresql
-  environment: staging
-guards[1]:
-  - name: "orders-db-guard"
-    min_breaches: 10
-blast_radius: "One container, orders-db (the container orders-db-1), in staging. Freeze orders-db for 4 seconds. The run stops when it is not back within 10 seconds, and a run that stops undoes the change."
-method[2]:
-  - name: "pause-container"
-    provider:
-      function: "pause-container"
-      arguments:
-        container_id: "orders-db-1"
-    pause_after_s: 4
-  - name: "unpause-container"
-    provider:
-      function: "unpause-container"
-      arguments:
-        container_id: "orders-db-1"
-        if_not: "not-paused"
-    pause_after_s: 11
-rollbacks[1]:
-  - name: "ensure-unpause-container"
-rollbacks_only_after_method: true
-```
-
-The same node gets no `inject-latency`. It needs a database name, and the
-node records none, so the reason says so.
-
 ## How good the suggestions are
 
 A test builds a node for each shipped example with one fault, asks the
 generator, and checks that one suggestion has the same function, aims at
 the same target and probes with the same plugin. Today 6 of 36 match.
 Each miss has a kept reason, and the score can not drop below its floor.
+
+## Next
+
+- [Suggested experiments in depth](suggested-experiments-in-depth.md): how a draft
+  finds its target, the size of a load, and who sees what
+- [From an alert to a passed test](../guides/alert-to-passed-test.md): one of them
+  in six pictures

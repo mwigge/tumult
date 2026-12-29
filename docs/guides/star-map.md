@@ -76,6 +76,8 @@ An edge has `id`, `from`, `to`, `rel` and `source`, and on a call also
 The page also draws a thin grey `part_of` arrow from a node to its
 `parent`. It is not an edge of the API.
 
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/starmap-seen-by.png, the drawer of a service on the Star Map: which tool saw it, when, and what it measured. -->
+
 ### A worked example: two services call a database
 
 The API tests send these client spans, with `peer.service` set to

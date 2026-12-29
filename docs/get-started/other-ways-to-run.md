@@ -53,6 +53,9 @@ try first. Sign in as `admin` with the password `admin`; `DEMO_PASSWORD` in
 `.env` [sets another one](see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
 `make ui` is another name for it.
 
+New in 3.1.4: `COMPOSE_PROFILES=incident-stand-ins make demo` adds made-up incidents.
+Follow [From an alert to a passed test](../guides/alert-to-passed-test.md).
+
 `404 page not found` at <http://localhost:14318/>? That is the collector of
 `make up`, which holds the same port. `make demo` then takes port 24318 and
 prints that address.

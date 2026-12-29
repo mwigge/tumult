@@ -25,7 +25,6 @@ the file, so keep it on an encrypted disk.
 
 ## What is in the file
 
-
 ![The tables of a run and how they link by experiment_id](../images/3.0/diagrams/erd-lake-runs.svg)
 
 Every table, what one row is, and a run traced through them:
@@ -45,7 +44,7 @@ Every table, what one row is, and a run traced through them:
 | In: register of information | `tumult roi import <path>`, `POST /api/roi/imports` | `roi_imports` and the four `roi_*` tables | [Import the register of information](../guides/dora-register.md#import-the-register-of-information) |
 | In: manual records | `tumult manual create`, `POST /api/manual/import` | `manual_experiments` and its child tables | [DR exercise by hand](../guides/dr-exercise-by-hand.md) |
 | In: alerts | [Alertmanager or Grafana](../guides/receive-alerts.md) | `alert_events` | [Receive alerts](../guides/receive-alerts.md) |
-| In: connectors | [SigNoz, Grafana, Dynatrace, PagerDuty and incident.io](connect-your-tools.md), read by `tumultd` | `outside_services`, `outside_calls`, `outside_series_hourly`, `alert_events`, and the four `incident_*` tables | [What Tumult reads](connect-your-tools.md#what-tumult-reads) |
+| In: connectors | [SigNoz, Grafana, Dynatrace, PagerDuty and incident.io](connect-your-tools.md), read by `tumultd` | `outside_services`, `outside_calls`, `outside_series_hourly`, `alert_events`, and the four `incident_*` tables | [What Tumult reads](what-connectors-read.md#what-tumult-reads) |
 | In: changes | `tumult change record` | `service_changes` | [Record each deploy](../guides/retest-after-change.md#2-record-each-deploy) |
 | Out: query | `tumult analyze --query "<SELECT>"`, read-only | Any table or view | [SQL analytics](../guides/analytics-guide.md) |
 | Out: full backup | `tumult store backup --output <dir>`, then `tumult store restore` | The whole lake, with credentials and attachment files | [Full backup and restore](../guides/data-portability.md#full-backup-and-restore) |
@@ -111,10 +110,12 @@ each step the ledger does not list, in order.
 | 35 | token kind | Keeps whether a token is for the API or for MCP. A token stored before is a token for the API. |
 | 36 | approval binding | Keeps the tools of the plan that an approval binds, each with its digest, and how many times a change bound the request again. A run of the daemon keeps who asked for it, who approved it and who broke the glass. A row stored before has none. |
 | 37 | experiment drafts | Keeps each version of a draft of an experiment: who asked for it, through which client, for which environment and why. No row is changed or deleted. |
+| 38 | alert events | Adds `alert_events`: one row for each [alert](../guides/receive-alerts.md) of another tool, from its start to its end. A token can be for the alerts of one environment. |
 | 39 | topology by source | Keeps what each source of the declared topology declares: its services, their owners and tiers, their dependencies and when it was imported. What an older lake declared goes to the source `file`, with no time. The Star Map stays as it was. |
 | 40 | outside facts | Adds the tables of what a [connector](connect-your-tools.md) reads from a tool of yours: `outside_services`, `outside_calls`, `outside_series_hourly`, `connector_feeds` and `connector_runs`. `alert_events` gets the columns `connector` and `confirmed_ns`, NULL on the alerts of before. |
 | 41 | incident causes | Adds `incident_causes`: the causes of an incident that a person confirmed from a [post-mortem](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem). The text itself is not kept. |
-| 42 | tool incidents | Keeps the incidents of a [connected incident tool](connect-your-tools.md#from-an-incident-to-a-test) in `incident_versions` too, with the columns `environment`, `tool_json` and `text_asked_ns`, NULL on a report to an authority. Their titles and post-mortems are in `incident_texts`. The view `incident_latest` reads the reports only. |
+| 42 | tool incidents | Keeps the incidents of a [connected incident tool](incidents-of-your-tools.md#from-an-incident-to-a-test) in `incident_versions` too, with the columns `environment`, `tool_json` and `text_asked_ns`, NULL on a report to an authority. Their titles and post-mortems are in `incident_texts`. The view `incident_latest` reads the reports only. |
+| 43 | planned outages | Keeps what each guard with [`back_within_s`](../guides/experiment-format.md#guards-and-controls) measured, in `experiments.planned_outages`: when the target went down and when it was back. NULL on a run stored before. |
 
 A new lake runs the same steps from 26 on, so it cannot differ from an
 upgraded one.

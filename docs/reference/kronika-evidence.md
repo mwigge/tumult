@@ -63,6 +63,8 @@ and how resilient is each target?
 
 ![Resilience: objectives, telemetry contract and resilience score](../images/3.0/screenshots/posture-score.png)
 
+![The suggested test at the top of Resilience: stop demo-postgres without warning, and start it again after 2 seconds](../images/3.1.4/screenshots/suggested-tests.png)
+
 | Part | What it shows | Data from |
 |---|---|---|
 | Suggested tests from alerts and incidents | One for each [kind of alert](../guides/alert-to-test.md) on each service: what the test does, when it passes, and how many alerts and incidents came. **See the test** opens [its page](kronika-runs.md#draft), and **Put away** hides it with a reason until it happens again (Operator) | `GET /api/alerts/suggestions`, `POST /api/alerts/suggestions/{id}/put-away`; [`alert_events`](../operate/lake-tables.md#telemetry), writes [`risk_suppressions`](../operate/lake-tables.md#analysis) |
@@ -145,6 +147,8 @@ Route `/performance`. Did a new version of a target get slower? Read
 verdict is made.
 
 ![Performance: the stored verdicts of one target](../images/3.0/screenshots/performance-verdicts.png)
+
+![The panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up](../images/3.1.4/screenshots/odd-behaviour.png)
 
 | Part | What it shows | Data from |
 |---|---|---|

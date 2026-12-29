@@ -3,7 +3,7 @@ title: Forecasting and run impact
 parent: Read the evidence
 grand_parent: Guides
 nav_order: 4
-summary: "Expected ranges and how far a run pushed them"
+summary: "Where a metric is heading, and what a run did to your system: how long it was down and what each check read"
 ---
 
 # Forecasting and run impact
@@ -12,7 +12,7 @@ Tumult forecasts two things from the telemetry in the lake:
 
 - **Where a metric is heading.** `GET /api/forecast` returns the recent
   series of a metric with a band for the next steps.
-- **What a run did to the system.** `GET /api/runs/{id}/impact` compares
+- **What a run did to the system.** `GET /api/runs/{id}/impact`
   says how long the target was down and what each check read, and compares
   that with the usual range where it can. The run page shows this as the
   **Impact** panel.
@@ -37,6 +37,8 @@ should cause. The band grows wider the further ahead it looks.
 
 The panel begins with what the run measured, and compares after that.
 
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/story-impact.png, the panel Impact: the database was back in time, and what each check read before the fault, at its highest and at the end. -->
+
 1. **The guard.** For a test that takes its target down by design: after how
    many seconds the target was back, of how many it had. Both count from the
    start of the fault.
@@ -45,7 +47,8 @@ The panel begins with what the run measured, and compares after that.
    show.
 3. **The values.** What each check read before the fault, the highest since,
    and the last, with the unit. A check has the time it took to answer, in
-   `ms`. For requests the lowest value is shown, for a fault makes them fall.
+   `ms`. For
+   requests it is the lowest value, since a fault makes them fall.
 
 | Check | Before the fault | Highest since | Last | Reads that failed |
 |---|---|---|---|---|
@@ -113,52 +116,9 @@ again within one step costs nothing.
 
 ## Add the sidecar
 
-The sidecar `tumult-forecastd` runs Mistral's Timestral model. Point the
-daemon at it:
-
-```sh
-TUMULTD_FORECAST_URL=http://forecastd:8700 \
-  docker compose -f docker/docker-compose.kronika.yml --profile forecast up
-```
-
-In the demo, write `TUMULTD_FORECAST_URL=http://forecastd:8700` into `.env` and
-run `COMPOSE_PROFILES=forecast make demo`. `.env` keeps the profile too, so a
-plain `make demo` starts the sidecar again. To switch it off, take the address
-out of `.env` and run `COMPOSE_PROFILES= make demo`. The container goes, and the
-weights stay in their volume.
-
-On Kubernetes, apply `deploy/k8s/tumult-forecastd.yaml` and set
-`TUMULTD_FORECAST_URL=http://tumult-forecastd:8700` on `tumultd`.
-
-When the sidecar is unset, down or busy, the daemon answers with the
-built-in Holt-Winters model and says why in
-`provenance.fallback_reason` (`unreachable`, `timeout`, `bad_response`,
-`rejected`, `busy` or `circuit_open`). After a failure the daemon skips
-the sidecar for `TUMULTD_FORECAST_COOLDOWN_S` seconds (default `30`).
-
-Start with the built-in model. Try the sidecar when your series have
-patterns Holt-Winters cannot follow, and compare both on your own data:
-the `provenance` of each answer makes that easy.
-
-Install, weights, offline hosts and logs are in the
-[sidecar README](https://github.com/mwigge/tumult/blob/main/forecastd/README.md).
-
-### Size the sidecar
-
-Measured with `Timestral-5M` on a CPU with four threads
-(`FORECASTD_THREADS`), one forecast inside the sidecar:
-
-| Context steps | Horizon | Median time |
-|---|---|---|
-| 512 | 24 | 25 ms |
-| 4,096 | 96 | 105 ms |
-| 32,768 | 24 | 508 ms |
-
-The model loads in about two seconds and holds about 300 MB, so a 1 GB
-memory limit is enough. At start the sidecar copies the weights to its
-temporary directory to check them. Size the `emptyDir` of the Kubernetes
-manifest to the model: 512Mi for `5M` and `28M`, 1Gi for `123M`, 2Gi for
-`209M`. Only the 5M model was measured.
+`tumult-forecastd` runs a larger model beside the daemon. Start with the built-in
+one. Try the sidecar when your series have patterns it can not follow:
+[The forecast sidecar](forecast-sidecar.md).
 
 ## Limits
 

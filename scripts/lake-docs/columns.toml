@@ -928,7 +928,7 @@ incident_count = { meaning = "How many incidents the file held.", example = "1" 
 
 [incident_versions]
 page = "dora"
-row = "One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident. An incident that a [connector](../../operate/connect-your-tools.md#from-an-incident-to-a-test) read from an incident tool is one row too, which changes when the tool changes it. Its title and post-mortem are in `incident_texts`."
+row = "One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident. An incident that a [connector](../../operate/incidents-of-your-tools.md#from-an-incident-to-a-test) read from an incident tool is one row too, which changes when the tool changes it. Its title and post-mortem are in `incident_texts`."
 
 [incident_versions.columns]
 lei = { meaning = "The legal entity of the incident. `tool:` and the name of the connector for one of a tool.", example = "529900T8BM49AURSDO55" }

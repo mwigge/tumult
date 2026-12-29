@@ -65,6 +65,8 @@ function node(id: string, kind: string, label: string, parent: string | null, ov
         flags: [],
         rollup: null,
         declared: false,
+        declared_by: [],
+        seen_by: [],
         liveness: null as string | null,
         details: [] as { key: string; values: string[]; more: boolean }[],
         children: 0,

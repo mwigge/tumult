@@ -215,7 +215,7 @@ One row per import of an incident file, and one per read of an incident tool tha
 
 ## `incident_versions`
 
-One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident. An incident that a [connector](../../operate/connect-your-tools.md#from-an-incident-to-a-test) read from an incident tool is one row too, which changes when the tool changes it. Its title and post-mortem are in `incident_texts`.
+One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident. An incident that a [connector](../../operate/incidents-of-your-tools.md#from-an-incident-to-a-test) read from an incident tool is one row too, which changes when the tool changes it. Its title and post-mortem are in `incident_texts`.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|

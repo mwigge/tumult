@@ -40,9 +40,9 @@ SigNoz. `SIGNOZ=0` leaves SigNoz out, and with it 3.5 GB. `make demo`
 warns when Docker has less memory than the limits.
 Two more small servers, our own, start only when you ask for them:
 `COMPOSE_PROFILES=dynatrace-stand-in` stands in for Dynatrace (see
-[Try it with no account](../docs/operate/connect-your-tools.md#try-it-with-no-account)),
+[Try it with no account](../docs/operate/connect-dynatrace.md#try-it-with-no-account)),
 and `COMPOSE_PROFILES=incident-stand-ins` for PagerDuty and incident.io (see
-[Try them with no account](../docs/operate/connect-your-tools.md#try-them-with-no-account)).
+[Try them with no account](../docs/operate/incidents-of-your-tools.md#see-it-in-the-demo)).
 The
 [README](../README.md#what-the-install-starts) lists every service with its
 limit.

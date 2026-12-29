@@ -35,6 +35,8 @@ flowchart TD
 Start [the demo](../get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
 and open **Performance**. You see three made-up services at once:
 
+![The panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up](../images/3.1.4/screenshots/odd-behaviour.png)
+
 | Service | What the page says |
 |---|---|
 | `made-up-shop` | It answered slower than usual yesterday, from 14:00 to 17:00 UTC |
@@ -126,33 +128,36 @@ Each value has a range that is made to hold 8 of 10 days.
 
 ## Read the cause from a post-mortem
 
+Your post-mortem says what happened. Tumult proposes symptoms from its words, you
+say which are true, and it names the test that is missing.
+
+![The page of an incident after a read of its post-mortem: a proposed symptom with its sentence and the button Yes, that happened](../images/3.1.4/screenshots/incident-post-mortem.png)
+
 1. Open **Incidents** and choose the incident. Link the **service** it was
    about, if it has no such link.
-2. Go to **What went wrong, and the missing test**. For an incident of
-   [PagerDuty or incident.io](../operate/connect-your-tools.md#from-an-incident-to-a-test)
-   press **Read the post-mortem**: Tumult has it already. For any other one paste
-   the text and press **Read the text**.
+2. Go to **What went wrong, and the missing test**, and give it the text:
+
+   | The incident is from | Do this |
+   |---|---|
+   | [PagerDuty or incident.io](../operate/incidents-of-your-tools.md#from-an-incident-to-a-test) | Press **Read the post-mortem**. Tumult has it already |
+   | Anywhere else | Paste the text and press **Read the text** |
+   | No text at all | Name a symptom yourself |
+
 3. Tumult proposes up to five symptoms, each with its sentence. Press **Yes,
    that happened** where it is true. Nothing counts before that.
-4. For each confirmed symptom the page says whether a run tested it since the
-   incident, which test is missing, or why there is none.
-5. Press **See the test**. Its page has the steps, the reason and the button
-   to start it, as for a test from an [alert](alert-to-test.md). Nothing starts
-   by itself.
+4. For each one the page says whether a run tested it since the incident, which
+   test is missing, or why there is none.
+5. Press **See the test**. It works as for a test from an
+   [alert](alert-to-test.md), and nothing starts by itself.
 
-A test needs a registered experiment that has the service as its target: it
-tells Tumult how to reach the service. When a test of the symptom ran before the
-incident was over, the page links to its experiment, so you run it again.
-
-You can also name a symptom without a text.
-
-- A fixed table of words makes the proposals. No language model reads the text.
-- The part under a title such as **Root cause** or **Trigger** comes first.
-- "The disk was full" and "disk full" are the same to it. "Did not go down" is no
-  proposal.
-- A text that you paste is not stored, and no text is logged. Tumult keeps the
-  symptom, the words of its own table, who confirmed it and when. For a report to
-  an authority it also keeps the SHA-256 of the text.
+| Question | Answer |
+|---|---|
+| Who reads the text? | A fixed table of words. No language model |
+| What counts first? | The part under a title such as **Root cause** or **Trigger** |
+| Does it know other words for the same? | "The disk was full" and "disk full" are the same. "Did not go down" is no proposal |
+| Is my text kept? | No, and it is not logged. Tumult keeps the symptom, the words of its own table, who confirmed it and when. For a report to an authority it also keeps the SHA-256 of the text |
+| Why is there no test? | It needs a registered experiment that has the service as its target, which tells Tumult how to reach it |
+| A test ran before the incident was over? | The page links to its experiment, so you run it again |
 
 Words can mislead: a proposal is a question, and you answer it.
 

@@ -1,0 +1,169 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "How your tools and Tumult work together",
+    "output": "flow-connect-tools.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "legend": {
+      "entries": {
+        "external": {
+          "label": "Your tool"
+        },
+        "backend": {
+          "label": "Tumult step"
+        },
+        "database": {
+          "label": "Stored data"
+        },
+        "frontend": {
+          "label": "Page you open"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "tools",
+      "label": "Your tools"
+    },
+    {
+      "id": "daemon",
+      "label": "Tumult"
+    },
+    {
+      "id": "pages",
+      "label": "Pages"
+    }
+  ],
+  "mainPath": [
+    "signal",
+    "connector",
+    "lake",
+    "alerts",
+    "resilience"
+  ],
+  "nodes": [
+    {
+      "id": "signal",
+      "lane": "tools",
+      "col": 0,
+      "type": "external",
+      "label": "Alerts, services",
+      "sublabel": "SigNoz, Grafana ..."
+    },
+    {
+      "id": "incident",
+      "lane": "tools",
+      "col": 1,
+      "type": "external",
+      "label": "Incidents",
+      "sublabel": "PagerDuty, incident.io"
+    },
+    {
+      "id": "back",
+      "lane": "tools",
+      "col": 3,
+      "type": "external",
+      "label": "Your dashboard",
+      "sublabel": "the run is there"
+    },
+    {
+      "id": "connector",
+      "lane": "daemon",
+      "col": 0,
+      "type": "backend",
+      "label": "Connector",
+      "sublabel": "reads with a key"
+    },
+    {
+      "id": "lake",
+      "lane": "daemon",
+      "col": 1,
+      "type": "database",
+      "label": "Lake",
+      "sublabel": "one DuckDB file"
+    },
+    {
+      "id": "run",
+      "lane": "daemon",
+      "col": 3,
+      "type": "backend",
+      "label": "Approved run",
+      "sublabel": "ends, and goes back"
+    },
+    {
+      "id": "alerts",
+      "lane": "pages",
+      "col": 1,
+      "type": "frontend",
+      "label": "Alerts, Incidents",
+      "sublabel": "what went wrong"
+    },
+    {
+      "id": "resilience",
+      "lane": "pages",
+      "col": 2,
+      "type": "frontend",
+      "label": "Resilience",
+      "sublabel": "suggested test"
+    },
+    {
+      "id": "performance",
+      "lane": "pages",
+      "col": 0,
+      "type": "frontend",
+      "label": "Performance",
+      "sublabel": "odd behaviour"
+    }
+  ],
+  "edges": [
+    {
+      "id": "signal-connector",
+      "from": "signal",
+      "to": "connector",
+      "variant": "emphasis"
+    },
+    {
+      "id": "incident-connector",
+      "from": "incident",
+      "to": "connector"
+    },
+    {
+      "id": "connector-lake",
+      "from": "connector",
+      "to": "lake",
+      "variant": "emphasis"
+    },
+    {
+      "id": "lake-alerts",
+      "from": "lake",
+      "to": "alerts",
+      "variant": "emphasis"
+    },
+    {
+      "id": "alerts-resilience",
+      "from": "alerts",
+      "to": "resilience",
+      "variant": "emphasis"
+    },
+    {
+      "id": "lake-performance",
+      "from": "lake",
+      "to": "performance"
+    },
+    {
+      "id": "resilience-run",
+      "from": "resilience",
+      "to": "run",
+      "label": "you start it"
+    },
+    {
+      "id": "run-back",
+      "from": "run",
+      "to": "back",
+      "label": "with write back"
+    }
+  ]
+}
