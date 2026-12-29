@@ -301,7 +301,7 @@ steps have the names of their functions.
 | Question | Answer |
 |---|---|
 | Two drafts have one title | They stay two. A draft has its own id, and a run belongs to a draft by its text and its environment. The page of a draft names its environment |
-| What still goes by the title | The scores, the ChaosGraph, `tumult recommend` and the link of an incident to a test. Runs with one title count there as runs of one test, and a score is also for one target and one environment |
+| What still goes by the title | The scores and the finding of a failed run, the ChaosGraph, `tumult recommend` and the link of an incident to a test. Runs with one title count there as runs of one test, and a score is also for one target and one environment |
 | Another value, such as 20 seconds | Another title, so another test in these places |
 | A draft that an older version made | It keeps its text, its title and its runs. Ask for the test again, and the next version has the plain title |
 
