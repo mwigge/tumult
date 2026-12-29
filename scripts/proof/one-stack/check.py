@@ -272,8 +272,10 @@ def restart_mcp(stack, token, wait=180):
 
 def refused_run(stack, name, how):
     status, output, _ = run_in_mcp(stack, name)
-    refused = "daemon rejected journal import: HTTP 401" in output
-    stack.line(status != 0 and refused, f"tumultd refuses the journal of a run {how}")
+    refused = status != 0 and "daemon rejected journal import: HTTP 401" in output
+    stack.line(refused, f"tumultd refuses the journal of a run {how}")
+    if not refused:
+        print(f"exit {status}", output[-2000:], sep="\n")
 
 
 def check_no_token_is_no_admin(stack):
