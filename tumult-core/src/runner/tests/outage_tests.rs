@@ -364,7 +364,11 @@ fn the_journal_of_a_target_that_was_not_back_says_so() {
     let journal = ends_with(&ExperimentStatus::Halted, |by| {
         run_slower(by, target(Some((0, 5_000)), 1), 2_000, 1)
     });
-    let backs: Vec<_> = journal.planned_outages.iter().map(|o| o.back_after_s).collect();
+    let backs: Vec<_> = journal
+        .planned_outages
+        .iter()
+        .map(|o| o.back_after_s)
+        .collect();
     assert_eq!(backs, [None]);
     let mut exp = guarded(60, 1);
     exp.guards[0].back_within_s = None;
