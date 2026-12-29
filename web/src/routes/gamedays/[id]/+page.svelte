@@ -191,7 +191,7 @@
             <tbody>
                 <!-- A step is its place in the campaign: one experiment can run twice. -->
                 {#each day.experiments as step, i (i)}
-                    {@const child = children[i]}
+                    {const child = $derived(children[i])}
                     <tr>
                         <td class="mono" style="color: var(--text-faint)">{i + 1}</td>
                         <td>{step.name ?? step.path}</td>

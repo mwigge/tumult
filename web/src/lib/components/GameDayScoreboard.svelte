@@ -170,7 +170,7 @@
             </thead>
             <tbody>
                 {#each board.campaigns as c (c.run_id)}
-                    {@const change = scoreDelta(c.delta)}
+                    {const change = $derived(scoreDelta(c.delta))}
                     <tr data-testid="campaign-row">
                         <td><a class="mono" href="/runs/{c.run_id}">{c.run_id.slice(0, 8)}</a></td>
                         <td>

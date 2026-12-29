@@ -20,7 +20,7 @@
 </script>
 
 {#snippet chip(link: IncidentLink)}
-    {@const href = linkHref(link, lei)}
+    {const href = $derived(linkHref(link, lei))}
     {#if href}
         <a class="chip" {href}><span class="kind">{link.kind}</span> {link.target}</a>
     {:else}

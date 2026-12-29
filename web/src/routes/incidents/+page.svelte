@@ -85,7 +85,7 @@
             {emptyText(list.feed)}
         </State>
     {:else}
-        {@const entity = list.lei ?? ''}
+        {const entity = $derived(list.lei ?? '')}
         <Panel title="Reported by the legal entity" tag="section" scroll>
             <table class="data">
                 <thead>
@@ -101,7 +101,7 @@
                 </thead>
                 <tbody>
                     {#each list.incidents as incident (incident.reference)}
-                        {@const at = occurred(incident)}
+                        {const at = $derived(occurred(incident))}
                         <tr>
                             <td>
                                 <a class="mono" href={incidentHref(entity, incident.reference)}>

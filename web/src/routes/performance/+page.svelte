@@ -360,7 +360,7 @@
 {:else if !answer}
     <State kind="loading">Loading evidence…</State>
 {:else}
-    {@const cmp = answer.comparison}
+    {const cmp = $derived(answer.comparison)}
     <div class="grid cols-2" aria-busy={loading}>
         <Panel tag="section" data-testid="verdict" aria-labelledby="perf-verdict-h">
             <h2 id="perf-verdict-h">Verdict</h2>

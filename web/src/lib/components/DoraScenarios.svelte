@@ -50,7 +50,7 @@
                             <div class="mono">{s.id} · {s.cite}</div>
                         </th>
                         {#each scenarios.functions as f (f.entity_id)}
-                            {@const cell = cellOf(f, s.id)}
+                            {const cell = $derived(cellOf(f, s.id))}
                             <td>
                                 {#if cell}
                                     <Badge kind="scenario" value={cell.state} />

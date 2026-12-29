@@ -188,7 +188,7 @@
             <nav class="nav" aria-label="Main">
                 {#each NAV as item (item.href)}
                     {#if (!item.admin || isAdmin) && (!item.operator || isOperator)}
-                        {@const current = active(page.url, item.href)}
+                        {const current = $derived(active(page.url, item.href))}
                         <a
                             href={item.href}
                             class:active={current}

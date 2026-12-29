@@ -193,15 +193,16 @@
             </thead>
             <tbody>
                 {#each rows as row (row.run_id)}
-                    {@const ttl = remaining(row.expires_at_ns)}
-                    {@const ownBlocked = canDecide ? ownRunBlocked(row) : null}
-                    {@const mayApprove =
+                    {const ttl = $derived(remaining(row.expires_at_ns))}
+                    {const ownBlocked = $derived(canDecide ? ownRunBlocked(row) : null)}
+                    {const mayApprove = $derived(
                         !ownBlocked &&
-                        offersApprove(
-                            { canDecide, isAdmin },
-                            row.approver_role,
-                            row.cannot_approve,
-                        )}
+                            offersApprove(
+                                { canDecide, isAdmin },
+                                row.approver_role,
+                                row.cannot_approve,
+                            ),
+                    )}
                     <tr class="clickable" onclick={onRow(() => toggle(row))}>
                         <td style="color: var(--text-faint)">
                             {openId === row.run_id ? '▾' : '▸'}
@@ -282,8 +283,9 @@
                             </td>
                         {/if}
                     </tr>
-                    {@const adminOnly =
-                        canDecide && needsAdmin({ canDecide, isAdmin }, row.approver_role)}
+                    {const adminOnly = $derived(
+                        canDecide && needsAdmin({ canDecide, isAdmin }, row.approver_role),
+                    )}
                     {#if rowErrors[row.run_id] || row.cannot_approve || ownBlocked || adminOnly || row.binding > 1}
                         <tr class="msg-row">
                             <td colspan={canDecide ? 10 : 8}>

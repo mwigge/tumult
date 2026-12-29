@@ -200,7 +200,7 @@
             <State kind="error">
                 This test cannot start now.
                 {#each stops as stop, i (i)}
-                    {@const words = refusalWords(stop)}
+                    {const words = $derived(refusalWords(stop))}
                     {words.what}
                     {words.todo}
                     {words.detail ?? ''}

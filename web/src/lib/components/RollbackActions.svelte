@@ -113,7 +113,7 @@
                 {/each}
             </div>
             {#if asks}
-                {@const act = asks}
+                {const act = $derived(asks)}
                 <div class="ask">
                     <p class="copy warn" id="rollback-copy">{ACTS[act].copy}</p>
                     <div class="actions">

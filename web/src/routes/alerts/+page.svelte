@@ -209,8 +209,8 @@
                 </thead>
                 <tbody>
                     {#each list.alerts as alert (alert.id)}
-                        {@const open = openId === alert.id}
-                        {@const notRead = notReadText(alert)}
+                        {const open = $derived(openId === alert.id)}
+                        {const notRead = $derived(notReadText(alert))}
                         <tr class="clickable" onclick={onRow(() => toggle(alert))}>
                             <td class="mark">{open ? '▾' : '▸'}</td>
                             <td class="what wide">

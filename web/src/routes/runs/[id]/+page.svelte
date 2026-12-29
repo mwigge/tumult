@@ -207,7 +207,7 @@
     <State kind="loading" height={120} style="margin-bottom: var(--space-4)" />
     <State kind="loading" height={320} />
 {:else}
-    {@const run = detail.run}
+    {const run = $derived(detail.run)}
     <RunHeader
         {run}
         runId={id}

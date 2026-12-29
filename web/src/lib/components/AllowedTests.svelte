@@ -86,10 +86,10 @@
                 </thead>
                 <tbody>
                     {#each list.bindings as test, i (i)}
-                        {@const values = withValues(test)}
-                        {@const which = [test.name, 'in', test.env, values]
-                            .filter(Boolean)
-                            .join(' ')}
+                        {const values = $derived(withValues(test))}
+                        {const which = $derived(
+                            [test.name, 'in', test.env, values].filter(Boolean).join(' '),
+                        )}
                         <tr>
                             <td>
                                 {#if test.name && test.registry_id}

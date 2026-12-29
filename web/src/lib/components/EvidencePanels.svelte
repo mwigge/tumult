@@ -41,10 +41,10 @@
         samples to show.
     </State>
 {:else}
-    {@const before = evidence.hypothesis.before_met}
-    {@const after = evidence.hypothesis.after_met}
-    {@const recovery = recoveryRows(evidence.recovery, evidence.objectives)}
-    {@const note = samplesNote(evidence)}
+    {const before = $derived(evidence.hypothesis.before_met)}
+    {const after = $derived(evidence.hypothesis.after_met)}
+    {const recovery = $derived(recoveryRows(evidence.recovery, evidence.objectives))}
+    {const note = $derived(samplesNote(evidence))}
     <div class="grid cols-2 block">
         <Panel title="Steady state" data-testid="evidence-steady" scroll>
             <dl class="facts">
@@ -55,8 +55,8 @@
                     </dd>
                 </div>
                 {#if before !== null || after !== null}
-                    {@const first = steadyState(before)}
-                    {@const last = steadyState(after)}
+                    {const first = $derived(steadyState(before))}
+                    {const last = $derived(steadyState(after))}
                     <div>
                         <dt>Before the method</dt>
                         <dd>
@@ -127,9 +127,9 @@
         </Panel>
     </div>
 
-    {@const slos = sloRows(evidence)}
+    {const slos = $derived(sloRows(evidence))}
     {#if slos.length > 0}
-        {@const band = showsBand(slos)}
+        {const band = $derived(showsBand(slos))}
         <div class="panel block" data-testid="evidence-slos" data-scroll>
             <h2>SLO budget ({slos.length})</h2>
             <p class="note lead">
@@ -220,7 +220,7 @@
                 </thead>
                 <tbody>
                     {#each evidence.steps as step, i (i)}
-                        {@const result = step.error ?? step.output ?? ''}
+                        {const result = $derived(step.error ?? step.output ?? '')}
                         <tr>
                             <td>{phaseLabel(step.phase)}</td>
                             <td class="mono">{step.name}</td>
@@ -241,8 +241,8 @@
         {#if evidence.load === null}
             <State kind="empty">This run had no load.</State>
         {:else}
-            {@const latency = loadLatencyOption(evidence, tokens)}
-            {@const throughput = loadThroughputOption(evidence, tokens)}
+            {const latency = $derived(loadLatencyOption(evidence, tokens))}
+            {const throughput = $derived(loadThroughputOption(evidence, tokens))}
             <dl class="facts">
                 {#each loadFacts(evidence.load) as [name, value] (name)}
                     <div>

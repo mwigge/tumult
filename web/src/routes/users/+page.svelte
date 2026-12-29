@@ -491,7 +491,7 @@
                     </thead>
                     <tbody>
                         {#each tokens as t (t.id)}
-                            {@const st = tokenStatus(t)}
+                            {const st = $derived(tokenStatus(t))}
                             <tr>
                                 <td>{t.name}</td>
                                 <td>{t.username ?? '—'}</td>

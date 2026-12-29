@@ -178,7 +178,7 @@
                 {#if p.error || !p.series || !p.fault}
                     <State kind="empty">{p.error ?? 'no comparable samples'}</State>
                 {:else}
-                    {@const shade = shadeOf(impact, p.fault)}
+                    {const shade = $derived(shadeOf(impact, p.fault))}
                     <FanChart
                         id="impact-{i}"
                         series={p.series}

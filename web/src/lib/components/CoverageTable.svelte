@@ -48,7 +48,7 @@
             <tr data-testid="coverage-share">
                 <th scope="row">Targets covered</th>
                 {#each coverage.kinds as kind (kind)}
-                    {@const share = coverage.portfolio.find((k) => k.kind === kind)}
+                    {const share = $derived(coverage.portfolio.find((k) => k.kind === kind))}
                     <td>{share?.covered ?? 0} of {rows.length}</td>
                 {/each}
             </tr>
@@ -58,7 +58,7 @@
                 <tr>
                     <th scope="row" class="mono">{row.label}</th>
                     {#each coverage.kinds as kind (kind)}
-                        {@const cell = row.cells.find((c) => c.kind === kind)}
+                        {const cell = $derived(row.cells.find((c) => c.kind === kind))}
                         <td>
                             <StateMark look={COVERAGE_STATES[cell?.status ?? 'missing']} />
                             {#if cell?.last_run_ns}

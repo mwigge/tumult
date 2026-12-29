@@ -38,7 +38,7 @@
         </thead>
         <tbody>
             {#each types.catalogue as t (t.id)}
-                {@const c = countOf(t.id)}
+                {const c = $derived(countOf(t.id))}
                 <tr data-test-type={t.id}>
                     <th scope="row">
                         {t.title}

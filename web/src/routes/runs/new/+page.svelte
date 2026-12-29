@@ -324,7 +324,7 @@
             {/if}
             <PlanRefusals refusals={dry.refusals ?? []} />
         {:else if dry && dry.valid}
-            {@const plan = dry.plan}
+            {const plan = $derived(dry.plan)}
             {#if dry.execution_context}
                 <p>
                     Environment: <b>{dry.execution_context.env}</b> · Target: {dry.execution_context
