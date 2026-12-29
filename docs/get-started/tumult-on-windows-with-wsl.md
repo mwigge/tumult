@@ -10,10 +10,10 @@ summary: "Run Tumult in WSL 2 on Windows: the steps, and a table of what works, 
 Tumult is a program for Linux. WSL 2 is a real Linux inside Windows, so you
 install Tumult there and open its pages in your browser on Windows.
 
-> **Not tested by us yet.** Nobody on our side has run Tumult on Windows. The
-> steps and the table come from the documents of Microsoft and Docker, and
-> from what Tumult does on Linux. Does something not work? Please
-> [tell us](https://github.com/mwigge/tumult/issues).
+> **The programs are tested, the demo is not.** An automatic run on a Windows
+> machine of GitHub starts Tumult in WSL 2 with Ubuntu 24.04. Nobody has tried
+> Docker or `make demo` there yet: the table says what we know. Does something
+> not work? Please [tell us](https://github.com/mwigge/tumult/issues).
 
 ```mermaid
 flowchart LR
@@ -80,16 +80,16 @@ nobody uses, and a service does not keep it awake.
 | What | What to expect | How we know |
 |---|---|---|
 | WSL 1 | **Does not work** for Docker and the faults of the network. It has no Linux kernel | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/compare-versions) |
-| `tumult` and `tumultd` | **Not tested.** The `musl` programs need no library of the distribution, and WSL 2 has a full Linux kernel | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/compare-versions) |
-| systemd on or off | **Not tested.** Tumult does not need systemd. Ubuntu has it on; in others you turn it on in `/etc/wsl.conf` | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/systemd) |
-| Krönika in a browser on Windows | **Not tested.** Windows passes `localhost` on to WSL 2 | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/networking) |
+| `tumult` and `tumultd` | **Works.** The first experiment runs, and the daemon starts | [Our run on Windows](https://github.com/mwigge/tumult/blob/main/.github/workflows/wsl.yml) |
+| systemd on or off | **Works** both ways. Tumult does not need systemd | [Our run on Windows](https://github.com/mwigge/tumult/blob/main/.github/workflows/wsl.yml) |
+| Krönika from Windows | **Works.** The daemon answers on `localhost` of Windows. We asked with `curl`, not with a browser | [Our run on Windows](https://github.com/mwigge/tumult/blob/main/.github/workflows/wsl.yml) |
 | Krönika from another computer | **Does not work** without more settings: the network of WSL 2 is its own | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/networking) |
 | Docker Desktop with WSL integration | **Not tested.** Docker asks for WSL 2.1.5 or newer. With the engine Docker VMM, tools in WSL get no Docker socket, so Tumult cannot use it | [Docker](https://docs.docker.com/desktop/features/wsl/) |
 | Docker installed in the distribution | **Not tested.** Do not mix it with Docker Desktop. Without systemd you start it yourself | [Docker](https://docs.docker.com/desktop/features/wsl/), [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/wsl-config) |
 | `make demo` | **Not tested.** It may use 11 GB. WSL gets half of the memory of Windows unless you set `memory` in `.wslconfig` | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/wsl-config) |
 | A clone in `/mnt/c` | **Do not.** It is slow. By default every user may read and write each file there: the passwords in `.env` are open, and Tumult refuses a plugin folder of your own | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/file-permissions), and our run on Linux with such rights |
 | The lake in `/mnt/c` | **Not tested**, and slow. Leave it in your home folder, where it is by default | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/filesystems) |
-| A slow or lossy network (`tc netem`) | **Not tested.** The kernel has it since WSL 2.5.9, so run `wsl --update` | [The issue at Microsoft](https://github.com/microsoft/WSL/issues/6065), [the kernel settings](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.y/arch/x86/configs/config-wsl) |
+| A slow network (`tc netem`) | **Works**: a delay of the loopback interface. Loss is not tested. The kernel has both since WSL 2.5.9, so run `wsl --update` | [Our run on Windows](https://github.com/mwigge/tumult/blob/main/.github/workflows/wsl.yml), [the issue at Microsoft](https://github.com/microsoft/WSL/issues/6065), [the kernel settings](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.y/arch/x86/configs/config-wsl) |
 | A blocked network (`iptables`) | **Not tested.** The kernel has the modules | [The kernel settings](https://github.com/microsoft/WSL2-Linux-Kernel/blob/linux-msft-wsl-6.18.y/arch/x86/configs/config-wsl) |
 | Limits of CPU and memory (cgroups) | **Not tested.** WSL 2 mounts cgroups v2 | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/wsl-config) |
 | The faults of time | **Not tested.** They change the time of one process and never the clock, which Windows sets | [Ubuntu](https://documentation.ubuntu.com/wsl/stable/explanation/time-sync/), [tumult-timewarp](../plugins/tumult-timewarp.md) |

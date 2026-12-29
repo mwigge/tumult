@@ -123,8 +123,6 @@ jobs:
           Write-Output "The daemon answered $code."
           if ($code -notin '200', '401') { exit 1 }
           exit 0
-      # Nobody has seen this work or fail yet, so it does not fail the job.
-      - name: Try a network delay
-        continue-on-error: true
+      - name: Delay the network and measure it
         shell: wsl-bash {0}
         run: /opt/tumult-wsl/scripts/wsl-smoke.sh network

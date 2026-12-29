@@ -5263,9 +5263,10 @@ class WslTests(unittest.TestCase):
 
     WSL_2 = "6.18.68.2-microsoft-standard-WSL2"
 
-    def smoke(self, mode, release):
-        """Run wsl-smoke.sh in a folder with stand-ins of the programs; give
-        what it did and the calls of the stand-ins."""
+    def smoke(self, mode, release, journal=""):
+        """Run wsl-smoke.sh in a folder with stand-ins of the programs, whose
+        run writes `journal`; give what it did and the calls of the
+        stand-ins."""
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "scripts").mkdir()
@@ -5277,6 +5278,9 @@ class WslTests(unittest.TestCase):
                 program = root / path
                 program.write_text(f'#!/bin/sh\necho "{path} $1" >> "{log}"\n')
                 program.chmod(0o755)
+            (root / "journal").write_text(journal)
+            with (root / "tumult").open("a") as tumult:
+                tumult.write(f'cat "{root}/journal" > journal.toon\n')
             uname = root / "bin/uname"
             uname.write_text(f"#!/bin/sh\necho {release}\n")
             uname.chmod(0o755)
@@ -5328,6 +5332,17 @@ class WslTests(unittest.TestCase):
                 "bin/python3 /scripts/smoke-daemon-binary.py",
             ],
         )
+
+    def test_the_script_fails_when_the_delay_is_not_in_the_measured_ping(self):
+        row = '  verify-under-latency,probe,succeeded,17985472,219,"{}","",""\n'
+        for journal, passes in (
+            (row.format("200.014"), True),
+            (row.format("0.031"), False),
+            ("", False),
+        ):
+            with self.subTest(journal=journal):
+                done, _ = self.smoke("network", self.WSL_2, journal)
+                self.assertEqual(done.returncode == 0, passes, done.stdout)
 
 
 class WorkflowSecurityTests(unittest.TestCase):

@@ -24,7 +24,7 @@ Tumult reads the alerts and incidents of the tools you have, and suggests the te
 
 ### Added
 
-- [Tumult on Windows with WSL](docs/get-started/tumult-on-windows-with-wsl.md): the steps for WSL 2, and a table of what works, what does not and what nobody tested. We have not run it on Windows yet, and the page says so. `install.sh` sees WSL: it warns about WSL 1 and about a folder on a drive of Windows.
+- [Tumult on Windows with WSL](docs/get-started/tumult-on-windows-with-wsl.md): the steps for WSL 2, and a table of what works, what does not and what nobody tested. Each change to it runs a first experiment, the daemon and a network delay in WSL 2 on Windows. Docker and the demo are not tested there yet. `install.sh` sees WSL: it warns about WSL 1 and about a folder on a drive of Windows.
 - `tumult topology import --source <name>` keeps the declared topology of each team or tool apart. `tumult topology list` shows who declared what, and `tumult topology remove <source>` takes one source away.
 - `POST /api/topology?source=`, `GET /api/topology/sources` and `DELETE /api/topology/sources/{source}` do the same through the daemon.
 - The Star Map says who declared a service and a dependency, and when. When two sources name another owner or tier for a service, it shows both and flags it. `tumult_topology_import` and `tumult_topology_map` name the sources too.

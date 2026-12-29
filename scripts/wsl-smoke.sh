@@ -43,6 +43,10 @@ case "${1:-}" in
     network)
         cd "$HOME"
         tumult run "$HERE/examples/network-latency.toon"
+        # The delay of 100 ms is on the way there and on the way back.
+        ms="$(sed -n 's/^ *verify-under-latency,probe,succeeded,[^"]*"\([0-9.]*\)",.*/\1/p' journal.toon)"
+        echo "A ping under the delay took ${ms:-an unknown number of} ms."
+        awk -v ms="${ms:-0}" 'BEGIN { exit !(ms >= 200) }'
         ;;
     *)
         echo "usage: wsl-smoke.sh runs|serve|network" >&2
