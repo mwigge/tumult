@@ -84,6 +84,8 @@ jobs:
         shard: ${{ fromJSON(needs.changes.outputs.shards) }}
     env:
       BASE_REF: ${{ github.base_ref }}
+      SHARD: ${{ matrix.shard }}
+      PARTS: ${{ needs.changes.outputs.parts }}
     steps:
       # The whole history: the script compares with the point where the
       # branch left the base.
@@ -129,7 +131,7 @@ jobs:
       - name: Mutate the changed lines
         run: |
           bash scripts/mutants.sh "origin/${BASE_REF:-main}" \
-            --in-place --shard "${{ matrix.shard }}/${{ needs.changes.outputs.parts }}" --no-shuffle
+            --in-place --shard "$SHARD/$PARTS" --no-shuffle
 
       - name: Upload the result
         if: always()

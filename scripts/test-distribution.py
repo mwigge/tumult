@@ -649,10 +649,9 @@ class DistributionTests(unittest.TestCase):
         self.assertIn(
             "shard: ${{ fromJSON(needs.changes.outputs.shards) }}\n", workflow
         )
-        self.assertIn(
-            '--shard "${{ matrix.shard }}/${{ needs.changes.outputs.parts }}"',
-            workflow,
-        )
+        self.assertIn('--shard "$SHARD/$PARTS"', workflow)
+        self.assertIn("SHARD: ${{ matrix.shard }}\n", workflow)
+        self.assertIn("PARTS: ${{ needs.changes.outputs.parts }}\n", workflow)
 
     def test_every_tool_a_workflow_installs_with_cargo_is_pinned(self):
         # Without a version, cargo installs the newest release of a tool.
