@@ -9,8 +9,7 @@ summary: "Six steps with a picture each, in the demo: an incident comes in, Tumu
 # From an alert to a passed test
 
 Last night the database was down. Would your system cope next time? In six
-steps you find out, in the demo, on your own machine. It takes about ten
-minutes, most of it the first start.
+steps you find out, in the demo, on your own machine.
 
 ![From an alert to a passed test: an alert or an incident goes through a fixed table to a suggested test. You read it, start it and approve it. The run passes. When the alert fires again, the test returns](../images/3.0/diagrams/flow-alert-to-test.svg)
 
@@ -70,8 +69,8 @@ another person does.
 
 ## 6. It passed
 
-The run stops the database, starts it again and looks at it all the time. After
-about 20 seconds the page says **passed**.
+The run stops the database, starts it again and looks at it all the time. Soon the
+page says **passed**.
 
 <!-- Screenshot to come: docs/images/3.1.4/screenshots/story-passed.png, the page of the finished run: passed, with its times and what it touched. -->
 

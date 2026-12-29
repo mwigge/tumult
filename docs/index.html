@@ -95,23 +95,23 @@ image: /images/tumult-banner.png
 </section>
 <section class="shots shots-even">
   <div class="shot-card">
-    <img src="/images/3.1.4/screenshots/incidents-tools.png" alt="The incidents of two tools: one is open and leads to a test, and two are over" loading="lazy">
+    <img src="/images/3.1.4/screenshots/alerts.png" alt="The page Alerts: a line for each connected tool, and the alerts with the test each one leads to" loading="lazy">
     <div class="caption"><b>Something went wrong</b>The alerts and incidents of the tools you have.</div>
   </div>
   <div class="shot-card">
-    <img src="/images/3.1.4/screenshots/suggested-tests.png" alt="The suggested test on the page Resilience: stop demo-postgres without warning, and start it again after 2 seconds" loading="lazy">
-    <div class="caption"><b>Test it</b>Two lines: what the test does, and when it passes.</div>
+    <img src="/images/3.0/screenshots/posture.png" alt="The page Resilience: the suggested test at the top, then the risks and the coverage" loading="lazy">
+    <div class="caption"><b>Tumult suggests a test</b>Two lines: what it does, and when it passes.</div>
   </div>
   <div class="shot-card">
-    <img src="/images/3.1.4/screenshots/odd-behaviour.png" alt="The panel Odd behaviour and limits: one service will reach its limit, and one answered slower than usual" loading="lazy">
+    <img src="/images/3.1.4/screenshots/suggested-test.png" alt="The page of a suggested test: the button Start this test, why, and what it does step by step" loading="lazy">
+    <div class="caption"><b>Read it, then start it</b>Nothing happens before a person approves the run.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/performance.png" alt="The page Performance: a service that will reach its limit, one that answered slower than usual, and two versions compared" loading="lazy">
     <div class="caption"><b><a href="/guides/odd-behaviour.html">See it early</a></b>What is not as usual, and what will reach its limit.</div>
   </div>
-  <div class="shot-card">
-    <img src="/images/3.1.4/screenshots/run-detection.png" alt="The panel Detection of a run: the time to detect, and the alert that came" loading="lazy">
-    <div class="caption"><b><a href="/guides/receive-alerts.html">Time to detect</a></b>How fast your monitoring saw the test.</div>
-  </div>
 </section>
-<section class="features">
+<section class="features glance">
   <a class="feature-card" href="/operate/connect-your-tools.html">
     <span class="piece">Connect</span>
     <h3>SigNoz and Grafana</h3>
@@ -129,6 +129,10 @@ image: /images/tumult-banner.png
   </a>
 </section>
 <section class="arch-section after-cards">
+  <p class="lead">
+    A finished run says it in words, such as "back in time after 4.1 s, of 10 s
+    allowed".
+  </p>
   <p class="more"><a href="/guides/alert-to-passed-test.html">Try it in the demo: six steps, a picture each</a></p>
 </section>
 
@@ -315,7 +319,7 @@ image: /images/tumult-banner.png
     <div class="caption"><b><a href="/guides/star-map.html">Star Map</a></b>What you run, what it calls, and what no one tested.</div>
   </div>
   <div class="shot-card">
-    <img src="/images/3.0/screenshots/performance.png" alt="The Performance page: two versions compared, with a verdict" loading="lazy">
+    <img src="/images/3.0/screenshots/performance-verdicts.png" alt="The Performance page: the runs of two versions, and the stored verdicts" loading="lazy">
     <div class="caption"><b><a href="/guides/performance-regression.html">Performance</a></b>Did the new version get slower?</div>
   </div>
 </section>

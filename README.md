@@ -61,11 +61,14 @@ time.
 
 ![From an alert to a passed test: an alert or an incident leads to a suggested test, you read it, start it and approve it, and the run passes](docs/images/3.0/diagrams/flow-alert-to-test.svg)
 
-| ![The suggested test at the top of Resilience: stop demo-postgres without warning, and start it again after 2 seconds](docs/images/3.1.4/screenshots/suggested-tests.png) | ![The incidents of two tools: one is open and leads to a test, and two are over](docs/images/3.1.4/screenshots/incidents-tools.png) |
+| ![The page Alerts: a line for each connected tool, and the alerts with the test each one leads to](docs/images/3.1.4/screenshots/alerts.png) | ![The page Resilience: the suggested test at the top, then the risks and the coverage](docs/images/3.0/screenshots/posture.png) |
 |---|---|
-| **What to test.** Two lines: what it does, and when it passes. | **Why.** The incidents and alerts of your own tools. |
-| ![The panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up](docs/images/3.1.4/screenshots/odd-behaviour.png) | ![The panel Detection of a run: the time to detect, and the alert that came](docs/images/3.1.4/screenshots/run-detection.png) |
-| **[Odd behaviour](https://tumult.rs/guides/odd-behaviour.html).** What is not as usual, and what will reach its limit. | **[Time to detect](https://tumult.rs/guides/receive-alerts.html).** How fast your monitoring saw the test. |
+| **Something went wrong.** The alerts and incidents of the tools you have. | **Tumult suggests a test.** What it does, and when it passes. |
+| ![The page of a suggested test: the button Start this test, why, and what it does step by step](docs/images/3.1.4/screenshots/suggested-test.png) | ![The page Performance: a service that will reach its limit, and one that answered slower than usual](docs/images/3.0/screenshots/performance.png) |
+| **Read it, then start it.** Nothing happens before a person approves. | **[Odd behaviour](https://tumult.rs/guides/odd-behaviour.html).** What is not as usual, and what will reach its limit. |
+
+The run says it in words, such as "back in time after 4.1 s, of 10 s allowed". It
+also shows [how fast your monitoring saw it](https://tumult.rs/guides/receive-alerts.html).
 
 Try it in the demo, with made-up incidents, and follow
 [six steps with a picture each](https://tumult.rs/guides/alert-to-passed-test.html):
@@ -173,7 +176,7 @@ Go deeper: [Security](https://tumult.rs/security/). To report a flaw, read
 | ![The due list of the DR page, with the RTO and RPO of each target](docs/images/3.0/screenshots/dr.png) | ![The scoreboard of a GameDay: the score 0.92, gold, and the achievements](docs/images/3.0/screenshots/gameday-scoreboard.png) |
 |---|---|
 | **[Disaster recovery](https://tumult.rs/guides/disaster-recovery.html).** Time down and data lost, measured. | **[GameDays](https://tumult.rs/guides/gamedays.html).** A day of tests, with a score and teams. |
-| ![A database your services call, found on the Star Map](docs/images/3.0/screenshots/starmap-ext-peer.png) | ![Two versions compared, with a verdict](docs/images/3.0/screenshots/performance.png) |
+| ![A database your services call, found on the Star Map](docs/images/3.0/screenshots/starmap-ext-peer.png) | ![Two versions compared, with a verdict](docs/images/3.0/screenshots/performance-verdicts.png) |
 | **[Star Map](https://tumult.rs/guides/star-map.html).** What you run, and what no one tested. | **[Performance](https://tumult.rs/guides/performance-regression.html).** Did the new version get slower? |
 
 ## AI agents
