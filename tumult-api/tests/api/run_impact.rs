@@ -8,8 +8,8 @@
 use serde_json::{json, Value};
 use tumult_core::types::{
     ActivityResult, ActivityStatus, ActivityType, ExperimentStatus, HypothesisResult, Journal,
-    LoadResult, LoadSample, LoadTool, PlannedOutage, PostResult, ProbeSample, SamplePhase, SpanId,
-    TraceId,
+    LoadResult, LoadSample, LoadTool, PlannedOutage, PostResult, ProbeSample, RequestCounts,
+    SamplePhase, SpanId, TraceId,
 };
 use tumult_lake::duckdb_store::sample_journal;
 
@@ -231,6 +231,8 @@ async fn a_range_is_drawn_only_from_readings_that_have_one() {
     );
     assert_eq!(flat["impact_peak"], Value::Null);
     assert_eq!(probe["values"]["highest"], 900.0);
+    // Of four readings that are as high, the first is the one marked.
+    assert_eq!(probe["values"]["highest_ts_ms"], START / 1_000_000);
 }
 
 /// A check that can not be compared still says what it read.
@@ -263,7 +265,11 @@ async fn the_numbers_of_a_load_carry_their_own_units() {
         latency_p95_ms: 30.0,
         latency_p99_ms: 45.0,
         error_rate: 0.25,
-        counts: None,
+        counts: Some(RequestCounts {
+            sent: 40,
+            ok: 30,
+            ..RequestCounts::default()
+        }),
         request_timeout_ms: None,
     };
     let journal = Journal {
@@ -296,4 +302,7 @@ async fn the_numbers_of_a_load_carry_their_own_units() {
     assert_eq!(unit("load.latency_p95_ms"), "ms");
     assert_eq!(unit("load.error_rate"), "share");
     assert_eq!(unit("load.window_s"), "s");
+    for count in ["sent", "ok", "timed_out"] {
+        assert_eq!(unit(&format!("load.requests_{count}")), "requests");
+    }
 }

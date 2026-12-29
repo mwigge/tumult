@@ -487,6 +487,8 @@ mod tests {
         for (looks, halts) in [
             (&[(9, 10, UP), (90, 91, UP)][..], None),
             (&[(90, 91, UP), (120, 121, DOWN), (131, 132, UP)], None),
+            // One that began at the limit is after its time too.
+            (&[(90, 91, UP), (100, 101, DOWN), (111, 112, UP)], None),
             (&[(90, 91, UP), (110, 111, UP), (120, 121, DOWN)], None),
             (
                 &[(90, 91, UP), (120, 121, DOWN), (131, 132, DOWN)],
