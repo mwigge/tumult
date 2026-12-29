@@ -7,7 +7,7 @@ nav_order: 10
 # tumult-process
 
 Kill, freeze or resume a process on the machine that runs Tumult. The
-scripts use `kill`, `pgrep` and `ps`, so they work on Linux and macOS.
+scripts use `kill`, `pgrep` and `ps`.
 
 Each function finds its process by one of three arguments: `pid`, `name`
 or `pattern`. When you give more than one, the first in this list wins:

@@ -39,8 +39,8 @@ pub async fn cmd_tools_install(tool: &str, options: InstallOptions) -> Result<()
         );
     }
     let manager = system.manager().context(
-        "Tumult knows no package manager here: it uses apt, apk, dnf or pacman on Linux and \
-         brew on macOS. Install the programs by hand",
+        "Tumult knows no package manager here: it uses apt, apk, dnf or pacman. Install the \
+         programs by hand",
     )?;
     let order = order_of(&missing, manager);
     for sentence in &order.without {
@@ -59,7 +59,7 @@ pub async fn cmd_tools_install(tool: &str, options: InstallOptions) -> Result<()
     if options.dry_run {
         return Ok(());
     }
-    if let Some(why) = system.lacks_rights(manager) {
+    if let Some(why) = system.lacks_rights() {
         bail!("{why}. Nothing was installed. With the rights, run: {command}");
     }
     let stdin = std::io::stdin();

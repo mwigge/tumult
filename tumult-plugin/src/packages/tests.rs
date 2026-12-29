@@ -66,12 +66,11 @@ fn each_manager_has_its_own_column() {
             Some("iproute2-tc"),
             Some("iproute-tc"),
             Some("iproute2"),
-            None
         ]
     );
     assert_eq!(
         TABLE.lines().next(),
-        Some("program,apt,apk,dnf,pacman,brew,elsewhere")
+        Some("program,apt,apk,dnf,pacman,elsewhere")
     );
 }
 
@@ -129,7 +128,6 @@ fn a_command_takes_no_source_skips_no_check_and_removes_nothing() {
             "apk add --no-cache -- stress-ng",
             "dnf install --assumeyes --setopt=install_weak_deps=False stress-ng",
             "pacman -S --needed --noconfirm -- stress-ng",
-            "brew install --formula -- stress-ng",
         ]
     );
 }
@@ -151,7 +149,6 @@ fn the_family_of_the_system_names_its_package_manager() {
         ),
         ("ID='almalinux'\nID_LIKE='centos'\n", Some(Manager::Dnf)),
         ("ID=arch\n", Some(Manager::Pacman)),
-        ("ID=macos\n", Some(Manager::Brew)),
         ("ID=nixos\nVARIANT_ID=debian\n", None),
         ("", None),
     ] {
@@ -182,20 +179,13 @@ fn a_manager_is_found_at_its_fixed_path_when_only_its_owner_may_write_it() {
 }
 
 #[test]
-fn only_root_installs_and_homebrew_refuses_root() {
+fn only_root_installs() {
     let (dir, made, root) = a_system("debian");
     made.write("uid", "1000\n");
     let person = System::made_in(dir.path().to_path_buf());
 
-    for manager in [Manager::Apt, Manager::Apk, Manager::Dnf, Manager::Pacman] {
-        assert_eq!(root.lacks_rights(manager), None);
-        assert!(person.lacks_rights(manager).unwrap().contains("needs root"));
-    }
-    assert!(root
-        .lacks_rights(Manager::Brew)
-        .unwrap()
-        .contains("not run as root"));
-    assert_eq!(person.lacks_rights(Manager::Brew), None);
+    assert_eq!(root.lacks_rights(), None);
+    assert!(person.lacks_rights().unwrap().contains("needs root"));
 }
 
 #[test]
@@ -227,7 +217,6 @@ fn an_install_runs_the_shown_commands_and_reads_the_version_on_each_system() {
             "rpm --query --queryformat=%{VERSION}-%{RELEASE}\\n --whatprovides -- stress-ng",
         ),
         ("arch", Manager::Pacman, "pacman -Q -- stress-ng"),
-        ("macos", Manager::Brew, "brew list --versions -- stress-ng"),
     ];
     for (family, manager, version) in versions {
         let (_dir, made, system) = a_system(family);
@@ -264,16 +253,6 @@ fn a_package_manager_gets_a_small_fixed_environment() {
         .set("LD_PRELOAD_NOT", "x");
     for (family, manager, more) in [
         ("debian", Manager::Apt, vec!["DEBIAN_FRONTEND"]),
-        (
-            "macos",
-            Manager::Brew,
-            vec![
-                "HOMEBREW_NO_ANALYTICS",
-                "HOMEBREW_NO_ENV_HINTS",
-                "HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK",
-                "HOMEBREW_NO_INSTALL_CLEANUP",
-            ],
-        ),
         ("arch", Manager::Pacman, vec![]),
     ] {
         let (_dir, made, system) = a_system(family);
@@ -717,12 +696,6 @@ fn the_lock_is_a_file_that_only_its_owner_may_open() {
         .status();
     assert!(fifo.unwrap().success());
     refused();
-
-    // Homebrew does not run as root: its lock is its own program.
-    let (dir, _made, system) = a_system("macos");
-    let brew = system.install(Manager::Brew, &[], Vec::new, GO_ON);
-    assert_eq!(brew, Ok(vec![]));
-    assert!(!dir.path().join("run/tumult-install.lock").exists());
 }
 
 #[test]
@@ -736,10 +709,10 @@ fn a_package_manager_runs_in_the_root_folder_and_reads_nothing() {
     assert_eq!(read("input"), "");
 }
 
-/// A folder of Homebrew belongs to a user, and a link in it can lead to any
-/// program of root.
+/// A user may own such a folder, and a link in it can lead to any program of
+/// root.
 #[test]
-fn a_program_in_a_folder_of_homebrew_is_no_other_manager() {
+fn a_program_outside_the_fixed_folders_is_no_package_manager() {
     let (dir, _made, system) = a_system("debian");
     std::fs::remove_file(dir.path().join("usr/bin/apt-get")).unwrap();
     for folder in ["home/linuxbrew/.linuxbrew/bin", "usr/local/bin"] {

@@ -67,7 +67,7 @@ PLUGINS_PAGE = ROOT / "docs/plugins/index.md"
 # The one table of packages that Tumult installs from, built into the binary.
 PACKAGES = ROOT / "tumult-plugin/packages.csv"
 INSTALL_PAGE = ROOT / "docs/security/install-programs.md"
-MANAGERS = ("apt", "apk", "dnf", "pacman", "brew")
+MANAGERS = ("apt", "apk", "dnf", "pacman")
 
 # What a runtime stage must never install: a compiler or a build tool.
 BUILD_TOOLS = (
@@ -347,7 +347,7 @@ class PackageTableTests(unittest.TestCase):
 
     def test_the_page_on_installs_shows_the_table(self):
         page = INSTALL_PAGE.read_text()
-        shown = [line for line in page.splitlines() if line.count(" | ") == 6]
+        shown = [line for line in page.splitlines() if line.count(" | ") == 5]
         self.assertEqual(shown[1:], package_table())
 
 

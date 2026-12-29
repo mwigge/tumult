@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Breaking changes
 
+- Tumult is for Linux only. 3.1.3 is the last release for macOS: this one has no programs for it, and `install.sh` ends on a Mac before it changes anything and says what to do. A Mac user stays on 3.1.3, uses the container images, or uses a Linux machine. See [Tumult on macOS](docs/security/upgrade-to-3-1-4.md#tumult-on-macos).
+- `tumult tools install` does not use Homebrew any more. It uses apt, apk, dnf or pacman.
 - An import of a topology replaces what its own source declared, no longer the whole declared topology. An import that names no source is the source `file`, so a setup with one file works as before. `tumult topology import` now ends its line with the source.
 - `tumult topology suggest` writes what one source declares, `file` by default, and no longer what other sources declare.
 - The MCP server does not start over HTTP with a shared token: `TUMULT_MCP_TOKEN`, `--token`, `TUMULT_MCP_AUTH_CONFIG`, `--auth-config` or the file `~/.tumult/mcp-auth.toml`. The message says which one is set and what to do: set `TUMULT_DAEMON_URL`, and give each user a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents). Over stdio nothing changes. See [Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md).
@@ -18,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- [Tumult on Windows with WSL](docs/get-started/tumult-on-windows-with-wsl.md): the steps for WSL 2, and a table of what works, what does not and what nobody tested. We have not run it on Windows yet, and the page says so. `install.sh` sees WSL: it warns about WSL 1 and about a folder on a drive of Windows.
 - `tumult topology import --source <name>` keeps the declared topology of each team or tool apart. `tumult topology list` shows who declared what, and `tumult topology remove <source>` takes one source away.
 - `POST /api/topology?source=`, `GET /api/topology/sources` and `DELETE /api/topology/sources/{source}` do the same through the daemon.
 - The Star Map says who declared a service and a dependency, and when. When two sources name another owner or tier for a service, it shows both and flags it. `tumult_topology_import` and `tumult_topology_map` name the sources too.

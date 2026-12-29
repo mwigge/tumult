@@ -8,9 +8,7 @@
 //! folder is made, never on the `PATH` of Tumult: the folders the operator
 //! lists under `step_path` in the tool policy, else the fixed system path
 //! [`tumult_spawn::environment::STEP_PATH`], the one list of both. The
-//! builtins of the shell, such as `echo`, `kill` and `test`, still work. On
-//! macOS the system path starts with `/opt/homebrew/bin`, a folder that the
-//! user who installed Homebrew owns.
+//! builtins of the shell, such as `echo`, `kill` and `test`, still work.
 //!
 //! Where the folder of the run is on a mount with `noexec`, no script in it
 //! may start: there each entry is a link to its program.
@@ -255,21 +253,7 @@ fn no_exec_of(folder: &std::ffi::CStr) -> Option<bool> {
     Some(mount.f_flag & libc::ST_NOEXEC != 0)
 }
 
-#[cfg(target_os = "macos")]
-fn no_exec_of(folder: &std::ffi::CStr) -> Option<bool> {
-    let mut mount = std::mem::MaybeUninit::<libc::statfs>::uninit();
-    // SAFETY: `folder` ends with a zero byte, and the call fills `mount`
-    // before it gives 0.
-    let mount = unsafe {
-        if libc::statfs(folder.as_ptr(), mount.as_mut_ptr()) != 0 {
-            return None;
-        }
-        mount.assume_init()
-    };
-    Some(mount.f_flags & libc::MNT_NOEXEC as u32 != 0)
-}
-
-#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+#[cfg(all(unix, not(target_os = "linux")))]
 fn no_exec_of(_folder: &std::ffi::CStr) -> Option<bool> {
     None
 }

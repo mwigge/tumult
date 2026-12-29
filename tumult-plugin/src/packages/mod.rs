@@ -29,12 +29,11 @@ pub enum Manager {
     Apk,
     Dnf,
     Pacman,
-    Brew,
 }
 
 impl Manager {
     /// Every manager, in the order of the columns of the table.
-    pub const ALL: [Self; 5] = [Self::Apt, Self::Apk, Self::Dnf, Self::Pacman, Self::Brew];
+    pub const ALL: [Self; 4] = [Self::Apt, Self::Apk, Self::Dnf, Self::Pacman];
 
     /// Its name in the table, the messages and the journal.
     #[must_use]
@@ -44,7 +43,6 @@ impl Manager {
             Self::Apk => "apk",
             Self::Dnf => "dnf",
             Self::Pacman => "pacman",
-            Self::Brew => "brew",
         }
     }
 
@@ -65,7 +63,6 @@ impl Manager {
                 "alpine" => Some(Self::Apk),
                 "fedora" | "rhel" | "centos" => Some(Self::Dnf),
                 "arch" => Some(Self::Pacman),
-                "macos" => Some(Self::Brew),
                 _ => None,
             })
     }
@@ -107,7 +104,6 @@ impl Manager {
                 "--setopt=install_weak_deps=False",
             ]],
             Self::Pacman => vec![vec!["pacman", "-S", "--needed", "--noconfirm", "--"]],
-            Self::Brew => vec![vec!["brew", "install", "--formula", "--"]],
         };
         if let Some(install) = commands.last_mut() {
             install.extend(packages);
@@ -147,7 +143,6 @@ impl Manager {
                 package,
             ],
             Self::Pacman => vec!["pacman", "-Q", "--", package],
-            Self::Brew => vec!["brew", "list", "--versions", "--", package],
         }
     }
 
@@ -197,7 +192,7 @@ pub struct Row {
     /// The program, by its name alone.
     pub program: &'static str,
     /// The package of each manager, in the order of [`Manager::ALL`].
-    packages: [Option<&'static str>; 5],
+    packages: [Option<&'static str>; 4],
     /// Where the program is when a manager has no package with it.
     pub elsewhere: &'static str,
 }
@@ -211,7 +206,7 @@ impl Row {
 
     /// The row of one line of the table.
     fn of_line(line: &'static str) -> Self {
-        let mut fields = line.splitn(7, ',');
+        let mut fields = line.splitn(6, ',');
         let mut next = || fields.next().unwrap_or_default();
         let program = next();
         let packages =

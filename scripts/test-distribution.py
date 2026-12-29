@@ -1047,9 +1047,94 @@ class DistributionTests(unittest.TestCase):
             self.assertIn("is not a Tumult clone", result.stdout)
             self.assertEqual((other / "notes.txt").read_text(), "mine\n")
 
+    def stand_in(self, **programs):
+        """A folder with a program for each name, which runs its text."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        for name, text in programs.items():
+            program = Path(directory.name) / name
+            program.write_text(f"#!/bin/sh\n{text}\n")
+            program.chmod(0o755)
+        return directory.name
+
+    def on_system(self, name, release, file_system="ext2/ext3"):
+        """Stand-ins that make the installer see another system: its name
+        and its release, and the file system of a folder."""
+        return self.stand_in(
+            uname=f'case "$1" in -r) echo "{release}" ;; *) echo "{name}" ;; esac',
+            stat=f'echo "{file_system}"',
+        )
+
+    WSL_2 = "6.18.68.2-microsoft-standard-WSL2"
+
+    def test_installer_on_a_mac_says_what_to_do_and_changes_nothing(self):
+        mac = self.on_system("Darwin", "25.1.0")
+        result, calls = self.run_installer("", path_first=[mac], on_path=[".cargo/bin"])
+        self.assertEqual(result.returncode, 1, result.stdout)
+        for words in (
+            "3.1.3 is the last release for macOS",
+            "https://github.com/mwigge/tumult/releases/tag/v3.1.3",
+            "ghcr.io/mwigge/tumult",
+            "Linux machine",
+        ):
+            with self.subTest(words=words):
+                self.assertIn(words, result.stdout)
+        self.assertEqual(calls, "")
+        self.assertEqual(list((result.home / ".cargo/bin").iterdir()), [])
+
+    def test_installer_on_a_mac_needs_no_other_program_to_say_so(self):
+        mac = self.on_system("Darwin", "25.1.0")
+        with tempfile.TemporaryDirectory() as folder:
+            result = subprocess.run(
+                ["/bin/sh", str(ROOT / "install.sh")],
+                cwd=folder,
+                env={"HOME": folder, "PATH": mac},
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(list(Path(folder).iterdir()), [])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("3.1.3 is the last release for macOS", result.stdout)
+        self.assertNotIn("Git is not installed", result.stdout)
+
+    def test_installer_in_wsl_2_installs_without_a_warning(self):
+        wsl = self.on_system("Linux", self.WSL_2)
+        result, _ = self.run_installer("", path_first=[wsl], on_path=[".cargo/bin"])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("tumult-on-windows-with-wsl", result.stdout)
+        self.assertNotIn("warning:", result.stdout)
+
+    def test_installer_in_wsl_warns_on_a_drive_of_windows(self):
+        for file_system in ("v9fs", "fuseblk"):
+            with self.subTest(file_system=file_system):
+                wsl = self.on_system("Linux", self.WSL_2, file_system)
+                result, _ = self.run_installer(
+                    "", path_first=[wsl], on_path=[".cargo/bin"]
+                )
+                self.assertEqual(result.returncode, 0, result.stdout)
+                start = result.stdout.split("Checking prerequisites", 1)[0]
+                self.assertIn("warning: This folder is on a drive of Windows", start)
+                self.assertIn("read the passwords", start)
+                self.assertIn("cd ~", start)
+
+    def test_installer_warns_that_wsl_1_is_not_enough(self):
+        wsl = self.on_system("Linux", "4.4.0-26100-Microsoft")
+        result, _ = self.run_installer("", path_first=[wsl], on_path=[".cargo/bin"])
+        start = result.stdout.split("Checking prerequisites", 1)[0]
+        self.assertIn("warning: This is WSL 1", start)
+        self.assertIn("wsl --set-version", start)
+
+    def test_installer_on_linux_says_nothing_of_windows(self):
+        linux = self.on_system("Linux", "6.12.0-generic", "v9fs")
+        result, _ = self.run_installer("", path_first=[linux], on_path=[".cargo/bin"])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("WSL", result.stdout)
+        self.assertNotIn("Windows", result.stdout)
+
     def test_installer_puts_tumult_in_a_user_folder_that_is_on_the_path(self):
-        # No write access to /usr/local/bin is the normal case on a managed
-        # Mac: the command must still work when the installer ends.
+        # Without write access to /usr/local/bin the command must still work
+        # when the installer ends.
         result, _ = self.run_installer("", on_path=[".cargo/bin"])
         self.assertEqual(result.returncode, 0, result.stderr)
         for name in ("tumult", "tumult-net-proxyd"):
@@ -4675,7 +4760,7 @@ class StrippedProgramTests(unittest.TestCase):
         cross = [run_of(step) for step in steps if "cross build" in run_of(step)]
         self.assertEqual(len(cross), 1)
         self.assertIn(" --config profile.release.strip=true ", cross[0])
-        native = [step for step in steps if "name: Strip binaries (Linux)" in step]
+        native = [step for step in steps if "name: Strip binaries\n" in step]
         self.assertIn("strip target/", run_of(native[0]))
 
 
@@ -4981,7 +5066,7 @@ class ReleaseImageTests(unittest.TestCase):
 
     def test_the_release_is_made_only_after_the_platforms_are_checked(self):
         block = workflow_job("release.yml", "release")
-        self.assertIn("    needs: [linux-builds, docker-merge, docker-mcp]\n", block)
+        self.assertIn("    needs: [build, docker-merge, docker-mcp]\n", block)
         names = step_names("release.yml", "release")
         self.assertLess(names.index(self.VERIFY), names.index("Create GitHub Release"))
 
@@ -5100,110 +5185,130 @@ def dependabot_folders(ecosystem):
     return folders
 
 
-# The Linux targets of a release. Its images and its GitHub release wait for
-# these, not for the macOS builds, which GitHub may give no runner.
-LINUX_TARGETS = (
+# The targets of a release: Linux only, since 3.1.4.
+RELEASE_TARGETS = [
     "x86_64-unknown-linux-gnu",
     "x86_64-unknown-linux-musl",
     "aarch64-unknown-linux-musl",
-)
-
-
-def run_linux_gate(build, linux_only, present):
-    """Run the step of the job linux-builds in a folder holding the
-    artifacts in `present`, for the tag v9.9.9."""
-    with tempfile.TemporaryDirectory() as folder:
-        for name in present:
-            (Path(folder) / "artifacts" / name).mkdir(parents=True)
-            (Path(folder) / "artifacts" / name / f"{name}.tar.gz").write_text("")
-        env = dict(os.environ, BUILD=build, LINUX_ONLY=linux_only, TAG="v9.9.9")
-        script = workflow_step("release.yml", "Check the Linux builds")
-        return run_bash(script, folder, env)
-
-
-ALL_LINUX = [
-    f"{name}-{target}" for target in LINUX_TARGETS for name in ("tumult", "tumultd")
 ]
 
 
-class ReleaseWithoutMacosTests(unittest.TestCase):
-    """Owner rule: when the macOS builds fail three times in a release, the
-    release ships Linux only. The repository variable RELEASE_LINUX_ONLY,
-    set to the tag, says that the three attempts are done."""
+class LinuxOnlyTests(unittest.TestCase):
+    """3.1.3 was the last release for macOS. No workflow builds or tests
+    there, and each place a Mac user reads says what to do now."""
 
-    def test_the_linux_gate_follows_the_builds_whatever_their_result(self):
-        job = workflow_job("release.yml", "linux-builds")
-        self.assertRegex(job, r"\n    needs: build\n")
-        self.assertIn("if: ${{ !cancelled() }}", job)
-        self.assertIn("BUILD: ${{ needs.build.result }}", job)
-        self.assertIn("LINUX_ONLY: ${{ vars.RELEASE_LINUX_ONLY }}", job)
-        self.assertIn("TAG: ${{ github.ref_name }}", job)
+    def test_no_job_runs_on_a_mac_and_no_archive_is_made_for_one(self):
+        for workflow in workflow_files():
+            with self.subTest(workflow=workflow.name):
+                text = workflow.read_text().lower()
+                self.assertNotIn("macos-", text)
+                self.assertNotIn("apple-darwin", text)
+                self.assertNotIn("release_linux_only", text)
 
-    def test_the_gate_passes_when_every_build_passed(self):
-        done = run_linux_gate("success", "", ALL_LINUX)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+    def test_a_release_has_the_archives_of_the_linux_targets(self):
+        build = workflow_job("release.yml", "build")
+        self.assertEqual(re.findall(r"- target: (\S+)", build), RELEASE_TARGETS)
 
-    def test_the_gate_stops_a_failed_build_the_owner_has_not_released_without(self):
-        done = run_linux_gate("failure", "", ALL_LINUX)
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("RELEASE_LINUX_ONLY", done.stdout + done.stderr)
-        done = run_linux_gate("failure", "v9.9.8", ALL_LINUX)
-        self.assertEqual(done.returncode, 1)
-
-    def test_the_gate_passes_a_failed_macos_build_for_the_tag_the_owner_named(self):
-        done = run_linux_gate("failure", "v9.9.9", ALL_LINUX)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn("without the macOS", done.stdout)
-        # The CHANGELOG of the release must say so too: the gate asks for it.
-        self.assertRegex(done.stdout, r"::warning::.*CHANGELOG.*v9\.9\.9")
-
-    def test_the_gate_stops_when_a_linux_build_is_missing(self):
-        for missing in ALL_LINUX:
-            with self.subTest(missing=missing):
-                present = [name for name in ALL_LINUX if name != missing]
-                done = run_linux_gate("failure", "v9.9.9", present)
-                self.assertEqual(done.returncode, 1)
-                self.assertIn(missing, done.stdout + done.stderr)
-
-    def test_images_and_the_release_wait_for_the_linux_gate_not_every_build(self):
+    def test_the_images_and_the_release_wait_for_every_build(self):
         for job in ("docker", "docker-daemon"):
             with self.subTest(job=job):
-                self.assertIn(
-                    "    needs: linux-builds\n", workflow_job("release.yml", job)
-                )
-        release = workflow_job("release.yml", "release")
-        self.assertIn("    needs: [linux-builds, docker-merge, docker-mcp]\n", release)
-        # A failed macOS build fails the job build, and GitHub skips every job
-        # after a failed one unless its condition says otherwise.
+                self.assertIn("    needs: build\n", workflow_job("release.yml", job))
+        # With no condition GitHub skips a job whose need failed.
         for job in ("docker", "docker-daemon", "docker-merge", "docker-mcp", "release"):
-            text = workflow_job("release.yml", job)
-            needs = re.search(r"^    needs: \[?([^\]\n]+)\]?$", text, re.M)[1]
-            condition = re.search(r"^    if: (.+)$", text, re.M)
             with self.subTest(job=job):
-                self.assertIsNotNone(condition)
-                self.assertIn("!cancelled()", condition[1])
-                for need in (name.strip() for name in needs.split(",")):
-                    self.assertIn(f"needs.{need}.result == 'success'", condition[1])
+                self.assertNotRegex(workflow_job("release.yml", job), r"(?m)^    if: ")
 
-    def test_a_release_without_macos_says_so(self):
-        script = workflow_step("release.yml", "Note missing macOS binaries")
+    def test_an_archive_that_is_missing_stops_its_build(self):
+        steps = steps_of(workflow_job("release.yml", "build"))
+        uploads = [step for step in steps if "actions/upload-artifact@" in step]
+        self.assertEqual(len(uploads), 2)
+        for step in uploads:
+            self.assertIn("if-no-files-found: error", step)
+
+    def test_the_pages_for_a_new_user_say_what_a_mac_user_does_now(self):
+        for page in (
+            "README.md",
+            "docs/get-started/index.md",
+            "docs/security/upgrade-to-3-1-4.md",
+        ):
+            text = " ".join((ROOT / page).read_text().split())
+            with self.subTest(page=page):
+                self.assertIn("3.1.3 is the last release for macOS", text)
+                self.assertIn("container images", text)
+                self.assertIn("Linux machine", text)
+
+
+class WslTests(unittest.TestCase):
+    """The job that runs Tumult in WSL 2 on Windows, and the script it
+    starts there."""
+
+    WSL_2 = "6.18.68.2-microsoft-standard-WSL2"
+
+    def smoke(self, mode, release):
+        """Run wsl-smoke.sh in a folder with stand-ins of the programs; give
+        what it did and the calls of the stand-ins."""
         with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / "release").mkdir()
-            output = Path(folder) / "output"
-            output.write_text("")
-            env = dict(os.environ, GITHUB_OUTPUT=str(output))
-            done = run_bash(script, folder, env)
-            self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertIn("next release", output.read_text())
-            output.write_text("")
-            (
-                Path(folder) / "release" / "tumult-v9.9.9-aarch64-apple-darwin.tar.gz"
-            ).write_text("")
-            done = run_bash(script, folder, env)
-            self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertNotIn("next release", output.read_text())
-        body = workflow_job("release.yml", "release")
-        self.assertIn("${{ steps.macos.outputs.note }}", body)
+            root = Path(folder)
+            (root / "scripts").mkdir()
+            shutil.copy(ROOT / "scripts/wsl-smoke.sh", root / "scripts")
+            (root / "bin").mkdir()
+            log = root / "calls"
+            log.write_text("")
+            for path in ("tumult", "tumultd", "bin/python3"):
+                program = root / path
+                program.write_text(f'#!/bin/sh\necho "{path} $1" >> "{log}"\n')
+                program.chmod(0o755)
+            uname = root / "bin/uname"
+            uname.write_text(f"#!/bin/sh\necho {release}\n")
+            uname.chmod(0o755)
+            done = subprocess.run(
+                ["sh", str(root / "scripts/wsl-smoke.sh"), mode],
+                env={"PATH": f"{root}/bin:/usr/bin:/bin", "TMPDIR": folder},
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            return done, log.read_text().replace(folder, "").splitlines()
+
+    def test_the_job_runs_in_wsl_2_with_systemd_on_and_off(self):
+        job = workflow_job("wsl.yml", "wsl")
+        self.assertIn("    runs-on: windows-2025\n", job)
+        self.assertIn('        systemd: ["true", "false"]\n', job)
+        self.assertIn("          wsl-version: 2\n", job)
+        for mode in ("runs", "serve", "network"):
+            with self.subTest(mode=mode):
+                self.assertRegex(job, rf"wsl-smoke\.sh'?,? '?{mode}")
+
+    def test_the_job_runs_the_programs_as_a_release_builds_them(self):
+        def build(workflow):
+            steps = steps_of(workflow_job(workflow, "build"))
+            [step] = [step for step in steps if "cross build" in run_of(step)]
+            return run_of(step).strip().splitlines()[0]
+
+        target = "x86_64-unknown-linux-musl"
+        released = build("release.yml").replace("${{ matrix.target }}", target)
+        self.assertEqual(build("wsl.yml"), released)
+
+    def test_the_script_stops_outside_wsl_2(self):
+        for release in ("6.12.0-generic", "4.4.0-26100-Microsoft"):
+            with self.subTest(release=release):
+                done, calls = self.smoke("runs", release)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn(f"not WSL 2: its kernel is {release}", done.stderr)
+                self.assertEqual(calls, [])
+
+    def test_the_script_runs_an_experiment_and_starts_the_daemon(self):
+        done, calls = self.smoke("runs", self.WSL_2)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            calls,
+            [
+                "tumult --version",
+                "tumult init",
+                "tumult run",
+                "bin/python3 /scripts/smoke-daemon-binary.py",
+            ],
+        )
 
 
 class WorkflowSecurityTests(unittest.TestCase):

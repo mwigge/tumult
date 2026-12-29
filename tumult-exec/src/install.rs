@@ -168,7 +168,7 @@ pub(crate) fn planned(
             }
         }
     }
-    match system.lacks_rights(manager) {
+    match system.lacks_rights() {
         Some(why) => Err(but(why)),
         None => Ok(Some((manager, planned))),
     }

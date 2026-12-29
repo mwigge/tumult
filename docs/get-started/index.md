@@ -30,7 +30,11 @@ all, and `make demo` prints the addresses it uses.
 
 ## 1. Install
 
-You need Git, Make, Docker with Compose v2 and the Buildx plugin (Docker
+You need Linux. On Windows, run it in WSL 2: see
+[Tumult on Windows with WSL](tumult-on-windows-with-wsl.md). 3.1.3 is the last
+release for macOS: see [On macOS](#on-macos).
+
+You also need Git, Make, Docker with Compose v2 and the Buildx plugin (Docker
 Desktop has both), and [Rust](https://rustup.rs/) 1.92.0 or newer. Check
 them with `docker compose version` and `docker buildx version`.
 
@@ -44,7 +48,7 @@ earlier run, builds the CLI, starts the
 test targets of step 2, runs a short check and starts the web UI of step 5.
 It copies `tumult` to a
 folder that is on your `PATH` and that you may write: `/usr/local/bin`, or
-else `~/.local/bin`, `~/.cargo/bin`, `~/bin` or `/opt/homebrew/bin`. So
+else `~/.local/bin`, `~/.cargo/bin` or `~/bin`. So
 `tumult` works when the script ends. If no such folder is on your `PATH`, it
 copies to `~/.local/bin` and its last lines give the `export PATH` line to
 run. To choose the folder, set `TUMULT_INSTALL_DIR` to a full path.
@@ -67,7 +71,6 @@ No Rust? Each [release](https://github.com/mwigge/tumult/releases) has
 |---|---|
 | Linux on Intel or AMD | `x86_64-unknown-linux-musl` |
 | Linux on ARM | `aarch64-unknown-linux-musl` |
-| Mac with an M chip | `aarch64-apple-darwin` |
 
 The `musl` archives start on every Linux, old or new. The
 `x86_64-unknown-linux-gnu` archive needs glibc 2.39 or newer: it starts on
@@ -75,9 +78,17 @@ Arch Linux and Fedora 43, and not on Debian 12, Ubuntu 22.04 or Rocky
 Linux 9.
 
 Put `tumult` and `tumult-net-proxyd` from the archive on your `PATH`, and
-clone the repository for the examples. A release can come without the Mac
-archives; its notes say so. Version 3.1.3 is the last one for macOS: after
-it, Tumult is for Linux.
+clone the repository for the examples.
+
+### On macOS
+
+3.1.3 is the last release for macOS. Choose one:
+
+- Stay on [3.1.3](https://github.com/mwigge/tumult/releases/tag/v3.1.3). It
+  gets no fixes.
+- Use the container images. Docker runs them on a Mac:
+  `docker run --rm ghcr.io/mwigge/tumult discover`.
+- Use a Linux machine, such as a virtual one.
 
 ## 2. Start targets
 
@@ -189,6 +200,8 @@ and deletes the data too, the SigNoz account and dashboards included.
 
 - [Your first hour with Tumult](first-hour.md): one path from `make demo`
   to your first chaos lesson and its run in Krönika.
+- [Tumult on Windows with WSL](tumult-on-windows-with-wsl.md): the steps, and
+  what works there.
 - [Other ways to run](other-ways-to-run.md): Chaos Lab, the demo, Docker.
 - [Take the tour](take-the-tour.md): your first experiment through the MCP
   server, step by step, saved in Krönika.

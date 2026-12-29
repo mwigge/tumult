@@ -231,37 +231,6 @@ jobs:
           PROTOC="$RUNNER_TEMP/protoc/bin/protoc" PROTOC_INCLUDE="$RUNNER_TEMP/protoc/include" \
             cargo test -p tumult-ingest --test otap_proto_drift -- --ignored
 
-  # The release workflow runs the full test gate on macOS. Without this
-  # job a macOS-only failure first shows after the tag is pushed, as in the
-  # first v3.0.0 release run. Same command as that gate, but it runs every
-  # test binary instead of stopping at the first failure.
-  test-macos:
-    name: Test (macOS)
-    runs-on: macos-latest
-    timeout-minutes: 150
-    env:
-      CARGO_PROFILE_TEST_DEBUG: line-tables-only
-      CXXFLAGS: -g0
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # v1
-        with:
-          toolchain: 1.92.0
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
-        with:
-          shared-key: ci-macos
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      # tumultd rust-embeds web/build/ at compile time.
-      - name: Build web UI (tumultd embeds web/build)
-        run: npm --prefix web ci && npm --prefix web run build
-      - run: cargo test --workspace --all-features --no-fail-fast
-
   # demo/app and demo/traffic are cargo workspaces of their own, so the
   # Format and Test jobs do not reach them. Their tests need no web build,
   # no docker and no demo stack.

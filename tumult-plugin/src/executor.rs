@@ -639,13 +639,6 @@ fn ended_or_not(error: ExecutorError, ended: bool, child: &tokio::process::Child
 #[cfg(unix)]
 const ENDS_WITHIN: Duration = Duration::from_secs(5);
 
-/// The most times the group of a killed script gets `SIGKILL` again after
-/// its shell is reaped, and the pause between two of them: 100 ms at most.
-#[cfg(target_os = "macos")]
-const REKILL_ROUNDS: u32 = 20;
-#[cfg(target_os = "macos")]
-const REKILL_PAUSE: Duration = Duration::from_millis(5);
-
 /// Kill the whole process group of a child that timed out or was stopped, so
 /// children the script spawned don't survive the shell; fall back to killing
 /// only the direct child where there are no process groups. Reaps the child,
@@ -660,42 +653,19 @@ async fn end_child(child: &mut tokio::process::Child) -> bool {
 
 #[cfg(unix)]
 async fn end_group(child: &mut tokio::process::Child) -> bool {
-    let group = child.id();
-    if let Some(pid) = group {
+    if let Some(pid) = child.id() {
         // An error is a group with no process left in it.
         let _ = kill_process_group(pid);
     }
-    reap_group(child, group, ENDS_WITHIN).await
+    reaped(child, ENDS_WITHIN).await
 }
 
-/// Reap the shell of a script whose process group `group` was sent
-/// `SIGKILL`, within `within`; whether it ended. On macOS the group then gets
-/// `SIGKILL` again until no process is left in it. A child that the shell forked while the first `SIGKILL` went out
-/// can miss it on macOS, where a signal to a group does not undo a fork in
-/// flight as it does on Linux. The child is in the group, and the group
-/// lasts while it has a process, so a `SIGKILL` sent after the shell died
-/// reaches it. The rounds are bounded: a killed process stays in the group
-/// until its new parent reaps it. On Linux the group gets no signal here: its
-/// number may be of another group once the shell is reaped.
+/// Whether the shell of a script that was sent `SIGKILL` ended within
+/// `within`. Its group gets no second signal: the number may be of another
+/// group once the shell is reaped.
 #[cfg(unix)]
-async fn reap_group(
-    child: &mut tokio::process::Child,
-    group: Option<u32>,
-    within: Duration,
-) -> bool {
-    let ended = tokio::time::timeout(within, child.wait()).await.is_ok();
-    #[cfg(target_os = "macos")]
-    if let Some(pid) = group.filter(|_| ended) {
-        for _ in 0..REKILL_ROUNDS {
-            if kill_process_group(pid).is_err() {
-                break;
-            }
-            tokio::time::sleep(REKILL_PAUSE).await;
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = group;
-    ended
+async fn reaped(child: &mut tokio::process::Child, within: Duration) -> bool {
+    tokio::time::timeout(within, child.wait()).await.is_ok()
 }
 
 /// Send `SIGKILL` to the process group whose id is `pid` (the shell is
@@ -1043,29 +1013,6 @@ mod tests {
         (shell, sleeper(group))
     }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn only_macos_signals_a_group_again_once_its_shell_is_reaped() {
-        // On macOS a child forked while the SIGKILL of its group goes out
-        // can miss it, and lives on in the group. The test makes that state
-        // on any Unix: the shell is killed, the other member of its group
-        // is not.
-        let (mut shell, mut missed) = a_group_of_two(5);
-        let group = shell.id();
-        // Safety: a SIGKILL to the shell the test spawned.
-        unsafe {
-            libc::kill(i32::try_from(group.unwrap()).unwrap(), libc::SIGKILL);
-        }
-
-        let ended = reap_group(&mut shell, group, ENDS_WITHIN).await;
-
-        // sleep: a signalled process is gone a moment later.
-        tokio::time::sleep(Duration::from_millis(200)).await;
-        let signalled = missed.try_wait().unwrap().is_some();
-        assert!(ended);
-        assert_eq!(signalled, cfg!(target_os = "macos"));
-    }
-
     /// A program that takes no signal of this user, as one behind sudo, holds
     /// the step no longer.
     #[cfg(unix)]
@@ -1074,7 +1021,7 @@ mod tests {
         let (mut shell, _other) = a_group_of_two(5);
         let group = shell.id();
 
-        let ended = reap_group(&mut shell, group, Duration::from_millis(100)).await;
+        let ended = reaped(&mut shell, Duration::from_millis(100)).await;
 
         assert!(!ended);
         let error = ended_or_not(ExecutorError::Timeout(1.0), ended, &shell);
@@ -1092,16 +1039,13 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn the_reap_of_a_group_that_is_gone_ends_at_once() {
-        // A group with no process left gets no more signals: its id may
-        // name another group later.
+    async fn a_shell_that_ended_is_reaped_at_once() {
         let mut command = tokio::process::Command::new("/bin/sh");
         command.args(["-c", "exit 0"]).process_group(0);
         let mut shell = tumult_spawn::alone(|| command.spawn()).unwrap();
-        let group = shell.id();
         let started = tokio::time::Instant::now();
 
-        reap_group(&mut shell, group, ENDS_WITHIN).await;
+        assert!(reaped(&mut shell, ENDS_WITHIN).await);
 
         assert!(started.elapsed() < Duration::from_secs(2));
     }

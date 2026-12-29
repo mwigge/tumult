@@ -731,15 +731,14 @@ async fn a_day_that_can_not_start_names_what_it_installed_and_keeps_out_of_produ
 #[tokio::test(flavor = "multi_thread")]
 async fn the_shared_load_of_a_day_in_production_installs_nothing() {
     use tumult_core::runner::run_gameday;
-    let bench = bench("macos");
-    bench.system.write("uid", "1000");
-    bench.system.write("gives/k6", "k6\n");
+    let bench = bench("arch");
+    bench.system.write("gives/oha", "oha\n");
     let executor = in_env(bench.policy().on_seat(Seat::Cli), Some("lab"));
     let day = serde_json::from_value(json!({
         "title": "a day",
         "experiments": [{"path": "one.toon"}],
         "scoring": {"pass_threshold": 0.5},
-        "load": {"tool": "k6", "script": "examples/http-api.js", "vus": 1, "duration_s": 1.0},
+        "load": {"tool": "oha", "script": "http://127.0.0.1:1/", "vus": 1, "duration_s": 1.0},
     }))
     .unwrap();
     let mut first = plan(vec![]);
@@ -753,7 +752,7 @@ async fn the_shared_load_of_a_day_in_production_installs_nothing() {
     assert!(
         refused
             .to_string()
-            .contains("the load needs the program k6"),
+            .contains("the load needs the program oha"),
         "{refused}"
     );
     assert!(bench.system.calls().is_empty());

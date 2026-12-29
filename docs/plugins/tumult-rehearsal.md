@@ -50,18 +50,6 @@ each one, because they use the disk, a CPU or a process of the service:
 tumult tools allow-function tumult-rehearsal/fill
 ```
 
-## Linux and macOS
-
-| Step | Linux | macOS |
-|---|---|---|
-| The steps on files | Run | Run |
-| `start-worker` | Runs | Needs `setsid`, which macOS does not have |
-| `burn-cpu` | Runs | Needs `timeout`, which macOS does not have |
-
-Tumult names the missing program before the first step. On macOS a step that
-is killed while it writes can leave the lock of the run behind. The next
-step that writes then fails after 60 seconds, and says so.
-
 ## Faults
 
 | Action | What it does | Arguments |

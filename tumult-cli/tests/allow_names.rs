@@ -150,12 +150,7 @@ fn allow_secret_folder_writes_the_real_folder_and_refuses_one_another_user_could
         &tools(&lab, &["allow-secret-folder", &text("a-file")]),
         "is not a folder",
     );
-    // Only Linux has /proc and /sys.
-    #[cfg(target_os = "linux")]
-    let kernel_places = ["/", "/dev", "/proc", "/sys"];
-    #[cfg(not(target_os = "linux"))]
-    let kernel_places = ["/", "/dev"];
-    for kernel in kernel_places {
+    for kernel in ["/", "/dev", "/proc", "/sys"] {
         refused(
             &tools(&lab, &["allow-secret-folder", kernel]),
             "the root or a file system of the kernel",
@@ -184,12 +179,7 @@ fn allow_secret_folder_refuses_a_folder_of_the_system_a_home_or_one_that_holds_t
     let home = lab.path("");
     std::fs::create_dir_all(lab.path(".tumult/keys")).unwrap();
 
-    // macOS has no /root and no /run, and keeps its homes in /Users.
-    #[cfg(target_os = "linux")]
-    let of_the_system = ["/root", "/run"];
-    #[cfg(not(target_os = "linux"))]
-    let of_the_system = ["/private", "/Users"];
-    for folder in ["/etc", "/home", "/var"].into_iter().chain(of_the_system) {
+    for folder in ["/etc", "/home", "/var", "/root", "/run"] {
         refused(
             &tools(&lab, &["allow-secret-folder", folder]),
             "a folder of the system as a whole",

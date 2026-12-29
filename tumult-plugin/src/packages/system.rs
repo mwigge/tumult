@@ -10,20 +10,12 @@ use super::{Limits, Manager};
 /// Without it a test finds no package manager, so no test starts a real
 /// one. In that folder the file `uid` holds the user the process counts as,
 /// and a file `read-only` makes the system read-only. Its `etc/os-release`
-/// names its family on every system the tests run on, `ID=macos` too.
+/// names its family on every system the tests run on.
 #[cfg(feature = "test-programs")]
 pub const TEST_SYSTEM_ROOT: &str = "TUMULT_TEST_SYSTEM_ROOT";
 
 /// The folders a package manager and its helpers may be in, from the root.
 const FOLDERS: [&str; 4] = ["usr/bin", "bin", "usr/sbin", "sbin"];
-
-/// The folders Homebrew may be in. The user who installed it owns them, so
-/// no other manager is looked for there.
-const FOLDERS_OF_BREW: [&str; 3] = [
-    "opt/homebrew/bin",
-    "usr/local/bin",
-    "home/linuxbrew/.linuxbrew/bin",
-];
 
 /// The lock of the installs, from the root. Only root writes in its folder.
 const LOCK: &str = "run/tumult-install.lock";
@@ -35,8 +27,6 @@ pub struct System {
     /// The user the process counts as.
     user: u32,
     read_only: bool,
-    /// Whether this is macOS, which has no `os-release`.
-    is_macos: bool,
     pub(super) limits: Limits,
 }
 
@@ -57,7 +47,6 @@ impl System {
             root: PathBuf::from("/"),
             user: this_user(),
             read_only: is_read_only(Path::new("/usr")),
-            is_macos: cfg!(target_os = "macos"),
             limits: Limits::default(),
         }
     }
@@ -72,7 +61,6 @@ impl System {
             .unwrap_or_else(this_user);
         Self {
             read_only: root.join("read-only").exists(),
-            is_macos: false,
             root,
             user,
             limits: Limits::default(),
@@ -83,16 +71,12 @@ impl System {
     /// program is there. A second manager on the system is not used.
     #[must_use]
     pub fn manager(&self) -> Option<Manager> {
-        let manager = if self.is_macos {
-            Manager::Brew
-        } else {
-            let release = ["etc/os-release", "usr/lib/os-release"]
-                .iter()
-                .find_map(|file| std::fs::read_to_string(self.root.join(file)).ok())?;
-            Manager::of_os_release(&release)?
-        };
+        let release = ["etc/os-release", "usr/lib/os-release"]
+            .iter()
+            .find_map(|file| std::fs::read_to_string(self.root.join(file)).ok())?;
+        let manager = Manager::of_os_release(&release)?;
         let program = manager.commands(&[]).first()?.first().copied()?;
-        self.program(manager, program).map(|_| manager)
+        self.program(program).map(|_| manager)
     }
 
     /// Whether the file system of the programs is read-only, as in a
@@ -102,20 +86,12 @@ impl System {
         self.read_only
     }
 
-    /// Why this process may not install with `manager`: `None` when it may.
-    /// Homebrew refuses root, and each other manager needs it.
+    /// Why this process may not install a package: `None` when it may.
     #[must_use]
-    pub fn lacks_rights(&self, manager: Manager) -> Option<&'static str> {
-        match (manager, self.user) {
-            (Manager::Brew, 0) => {
-                Some("Homebrew does not run as root: run this as the user who owns Homebrew")
-            }
-            (Manager::Brew, _) | (_, 0) => None,
-            _ => Some(
-                "installing a package needs root, which Tumult does not have here and never asks \
-                 for",
-            ),
-        }
+    pub fn lacks_rights(&self) -> Option<&'static str> {
+        (self.user != 0).then_some(
+            "installing a package needs root, which Tumult does not have here and never asks for",
+        )
     }
 
     /// This system, with `limits` for an install.
@@ -129,16 +105,12 @@ impl System {
         self.root.join(LOCK)
     }
 
-    /// The path of the program `name` of `manager`, in the first of
-    /// its fixed folders that holds it. Root or the user that runs Tumult
+    /// The path of the program `name` of a package manager, in the first of
+    /// the fixed folders that holds it. Root or the user that runs Tumult
     /// owns the file, and no one else may write it.
     #[must_use]
-    pub(super) fn program(&self, manager: Manager, name: &str) -> Option<PathBuf> {
-        let folders = match manager {
-            Manager::Brew => &FOLDERS_OF_BREW[..],
-            _ => &FOLDERS[..],
-        };
-        folders
+    pub(super) fn program(&self, name: &str) -> Option<PathBuf> {
+        FOLDERS
             .iter()
             .map(|folder| self.root.join(folder).join(name))
             .find(|path| is_a_safe_program(path, this_user()))
@@ -176,8 +148,7 @@ pub(super) fn is_a_safe_program(path: &Path, user: u32) -> bool {
 
 /// Whether the mount of `folder` is read-only. A folder nothing can be told
 /// of counts as one that is not: the package manager then says why it
-/// fails. Only Linux is asked: macOS keeps `/usr` read-only, and Homebrew
-/// does not install there.
+/// fails. Only Linux is asked.
 #[cfg_attr(feature = "test-programs", allow(dead_code))]
 pub(super) fn is_read_only(folder: &Path) -> bool {
     #[cfg(target_os = "linux")]

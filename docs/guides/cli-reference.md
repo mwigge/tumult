@@ -408,7 +408,7 @@ counted once.
 directory from the starter template: a steady state, a fault, a probe
 during the fault, the repair and a rollback. The fault takes away a file
 in the folder of the run, with [tumult-rehearsal](../plugins/tumult-rehearsal.md).
-So the file runs on Linux and macOS with no Docker, no network, no root
+So the file runs on Linux with no Docker, no network, no root
 and no tool policy file. The command does not overwrite a file. `--plugin`
 starts the method with the first probe of that script plugin; a native
 plugin gets the plain starter, and a plugin that is not installed is
@@ -528,7 +528,7 @@ error that names both, so no one thinks the rules of the home file apply.
 | `allow-step-env` | `--policy <POLICY>` | Pass one variable of the environment of Tumult to every step and to the load drivers. PATH, a variable of the loader, a variable Tumult sets itself and a variable `allow-env` never reads are never passed |
 | `allow-target` | `--policy <POLICY>` | Let a step of the daemon or MCP name one target: write a `targets` entry. The target is a name or an address with `:port` or without (every port), an IPv6 address in brackets, a range of `/8` or longer (IPv6: `/32`) such as `10.0.0.0/8`, the start of container names and `*`, or `namespace:<name>` for Kubernetes. A fault that reaches every address without its target needs no target entry: `allow-function --for every-address` lists the function. An entry of this machine (`localhost`, a loopback or unspecified address) names one port. A range never holds a loopback, link-local, metadata or unspecified address, and `allow-target` warns of one that holds only those. See [targets a service may reach](../plugins/index.md#targets-a-service-may-reach) |
 | `allow-cloud` | `--policy <POLICY>` | Let a step of the daemon or MCP call one function of `tumult-cloud` with the cloud account of the service: write a `cloud` entry `<provider>/<function>`. A function that destroys needs a `!` at the end, such as `aws/ec2_terminate_instance!`. A function that starts a stored template names the one it may start, such as `aws/fis_start_experiment:<template id>` or `azure/chaos_start:<subscription>/<resource group>/<experiment>`. See [cloud functions](../plugins/index.md#cloud-functions) |
-| `install` | `--yes`, `--dry-run` | Install the packages that hold the programs one tool needs and this machine lacks. The tool is a bundled plugin, `<plugin>/<function>`, `k6` or `oha`. It shows the packages and the command, asks, and starts the package manager of the system. `--yes` does not ask, `--dry-run` only shows. It needs root (Homebrew: the user who owns it), never starts `sudo`, and ends with an error when a program is still missing. See [Install the programs of a tool](../security/install-programs.md) |
+| `install` | `--yes`, `--dry-run` | Install the packages that hold the programs one tool needs and this machine lacks. The tool is a bundled plugin, `<plugin>/<function>`, `k6` or `oha`. It shows the packages and the command, asks, and starts the package manager of the system. `--yes` does not ask, `--dry-run` only shows. It needs root, never starts `sudo`, and ends with an error when a program is still missing. See [Install the programs of a tool](../security/install-programs.md) |
 
 ```bash
 tumult tools install tumult-stress/cpu-stress --dry-run
