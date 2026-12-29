@@ -232,7 +232,7 @@
                         </thead>
                         <tbody>
                             {#each proposals as proposal (proposal.slo.id)}
-                                <tr class:picked={picked === proposal.slo.id}>
+                                <tr class={{ picked: picked === proposal.slo.id }}>
                                     <th scope="row">
                                         {proposal.operation}
                                         <span class="line dim">

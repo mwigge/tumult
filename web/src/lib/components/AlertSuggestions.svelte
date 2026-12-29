@@ -106,7 +106,7 @@
             {#each list.suggestions as one (one.id)}
                 <li id={one.id}>
                     {#if one.test}
-                        {@const { candidate, summary } = one.test}
+                        {const { candidate, summary } = $derived(one.test)}
                         <p class="title">
                             <b>{summary.does}</b>
                             {#if openText(one.alerts)}

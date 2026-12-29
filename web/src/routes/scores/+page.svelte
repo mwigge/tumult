@@ -200,11 +200,11 @@
     />
     {#if view === 'org'}
         <nav class="crumbs" aria-label="org breadcrumb">
-            <button class:current={node === ''} onclick={() => drill('')}>company</button>
+            <button class={{ current: node === '' }} onclick={() => drill('')}>company</button>
             {#each crumbs as seg, i (i)}
                 <span class="sep">/</span>
                 <button
-                    class:current={i === crumbs.length - 1}
+                    class={{ current: i === crumbs.length - 1 }}
                     onclick={() => drill(crumbs.slice(0, i + 1).join('/'))}
                 >
                     {seg}

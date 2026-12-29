@@ -44,7 +44,7 @@
     back={{ href: '/experiments', label: 'experiments' }}
 >
     {#if shown}
-        {@const exp = shown}
+        {const exp = $derived(shown)}
         <StatusBadge status={exp.status} />
         {#if exp.journal_only}
             <Badge
@@ -65,8 +65,8 @@
     <State kind="loading" height={120} style="margin-bottom: var(--space-4)" />
     <State kind="loading" height={320} />
 {:else}
-    {@const exp = detail.experiment}
-    {@const ranNs = experimentDurationNs(exp)}
+    {const exp = $derived(detail.experiment)}
+    {const ranNs = $derived(experimentDurationNs(exp))}
 
     <MetaRow>
         <Panel variant="meta" title="Started">

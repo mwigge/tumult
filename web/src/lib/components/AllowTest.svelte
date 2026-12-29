@@ -81,7 +81,7 @@
             {:else}
                 <p>{whomToAsk(allowance)}</p>
                 {#if !allowance.kept_by_operator}
-                    {@const link = pageToSend(location.origin, run)}
+                    {const link = $derived(pageToSend(location.origin, run))}
                     <p><a class="mono" href={link}>{link}</a></p>
                 {/if}
             {/if}

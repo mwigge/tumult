@@ -111,9 +111,9 @@
     </div>
 
     {#each built.rows as row (row.span.span_id)}
-        {@const s = row.span}
-        {@const left = ((s.ts_ns - built.min) / built.spanNs) * 100}
-        {@const width = Math.max((s.duration_ns / built.spanNs) * 100, 0.35)}
+        {const s = $derived(row.span)}
+        {const left = $derived(((s.ts_ns - built.min) / built.spanNs) * 100)}
+        {const width = $derived(Math.max((s.duration_ns / built.spanNs) * 100, 0.35))}
         <button
             class="row"
             onclick={() => onselect(s)}
@@ -129,7 +129,7 @@
             </span>
             <span class="dur mono">
                 {#if MARKS[s.status_code]}
-                    {@const status = MARKS[s.status_code]}
+                    {const status = $derived(MARKS[s.status_code])}
                     <span class="mark {status.tone}" aria-hidden="true">{status.mark}</span>
                     <span class="sr-only">{status.word}</span>
                 {/if}

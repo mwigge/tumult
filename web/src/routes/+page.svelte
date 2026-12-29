@@ -207,7 +207,7 @@
                 names its target.
             </State>
         {:else}
-            {@const max = Math.max(...data.targets.map((t) => t.experiments))}
+            {const max = $derived(Math.max(...data.targets.map((t) => t.experiments)))}
             <table class="data">
                 <thead>
                     <tr>

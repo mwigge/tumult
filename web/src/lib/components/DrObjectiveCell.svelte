@@ -12,7 +12,7 @@
     }: { measured: string; target: number | null; alarm?: boolean } = $props();
 </script>
 
-<span class="measured" class:alarm>{measured}</span>
+<span class={['measured', { alarm }]}>{measured}</span>
 <span class="target">
     {target === null ? 'no target' : `target ${seconds(target)}${alarm ? ', missed' : ''}`}
 </span>

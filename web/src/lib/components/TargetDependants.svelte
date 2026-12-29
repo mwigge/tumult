@@ -62,7 +62,7 @@
     <div class="dependants" data-testid="map-dependants">
         <h3>What may feel it</h3>
         {#each known as t (t.target)}
-            {@const same = sameText(t.target, t.nodes)}
+            {const same = $derived(sameText(t.target, t.nodes))}
             {#each t.lists as node (node.id)}
                 <p>{dependsText(t.target, node)}</p>
                 {#if node.dependants.length > 0}

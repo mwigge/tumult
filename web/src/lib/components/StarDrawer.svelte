@@ -457,7 +457,7 @@
             {:else}
                 <ul class="rows">
                     {#each risks.rows as r (r.id)}
-                        <li class:dim={r.suppression !== null}>
+                        <li class={{ dim: r.suppression !== null }}>
                             <Badge kind="finding" value={r.severity} />
                             <span>{r.title}</span>
                             <span class="meta">

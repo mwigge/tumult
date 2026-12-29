@@ -349,7 +349,7 @@
                 </div>
             </form>
             {#if told}
-                {@const now = told}
+                {const now = $derived(told)}
                 <div data-testid="schedule-runs">
                     <p>
                         {eachRunNow(now.dry)}

@@ -47,7 +47,7 @@
     </thead>
     <tbody>
         {#each targets as target (key(target))}
-            {@const last = target.last_test}
+            {const last = $derived(target.last_test)}
             <tr data-target={key(target)}>
                 <th scope="row">
                     {target.system}

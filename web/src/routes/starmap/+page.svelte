@@ -413,9 +413,9 @@
 </PageHeader>
 
 {#if blast}
-    {@const { target } = blast}
-    {@const twins = (map?.nodes ?? []).filter((n) => blast.same.includes(n.id))}
-    {@const same = sameText(target.label, [target, ...twins])}
+    {const { target } = $derived(blast)}
+    {const twins = $derived((map?.nodes ?? []).filter((n) => blast.same.includes(n.id)))}
+    {const same = $derived(sameText(target.label, [target, ...twins]))}
     <div class="blast" data-testid="starmap-blast">
         <h2>Blast radius of {target.label}</h2>
         <p>

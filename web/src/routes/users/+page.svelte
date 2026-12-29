@@ -267,8 +267,7 @@
                 <tbody>
                     {#each users as u (u.id)}
                         <tr
-                            class="clickable"
-                            class:selected={openId === u.id}
+                            class={['clickable', { selected: openId === u.id }]}
                             onclick={onRow(() => toggle(u))}
                         >
                             <td style="color: var(--text-faint)">{openId === u.id ? '▾' : '▸'}</td>
@@ -491,7 +490,7 @@
                     </thead>
                     <tbody>
                         {#each tokens as t (t.id)}
-                            {@const st = tokenStatus(t)}
+                            {const st = $derived(tokenStatus(t))}
                             <tr>
                                 <td>{t.name}</td>
                                 <td>{t.username ?? '—'}</td>
