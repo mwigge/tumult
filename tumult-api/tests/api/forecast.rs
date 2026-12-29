@@ -871,7 +871,7 @@ async fn impact_forecasts_from_the_baseline_when_there_is_one() {
     assert!(p["impact"]["during_peak"].is_null(), "a flat baseline: {p}");
     assert_eq!(
         p["comparison_reason"],
-        "its readings before the fault give a range of next to nothing"
+        "its readings before the first step give a range of next to nothing"
     );
     // The value before is the usual one of the samples from before the fault.
     assert_eq!(p["values"]["before"], 100.0);

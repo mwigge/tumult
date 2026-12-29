@@ -148,19 +148,19 @@ fn recovery_json(series: &RegularSeries, impact: &Impact, first: usize) -> Value
 /// Why there is no usual range to compare with, for a person to read.
 fn no_range(impact: &Impact) -> Option<String> {
     let side = match impact.reference {
-        Reference::Baseline => "before",
-        Reference::PostBackcast => "after",
+        Reference::Baseline => "before the first step",
+        Reference::PostBackcast => "after the last step",
     };
     match impact.comparison {
         Comparison::Usable => None,
         Comparison::Flat => Some(format!(
-            "its readings {side} the fault give a range of next to nothing"
+            "its readings {side} give a range of next to nothing"
         )),
         Comparison::TooFewSamples => {
             let count = impact.reference_samples;
             let noun = if count == 1 { "reading" } else { "readings" };
             Some(format!(
-                "it has {count} steady {noun} {side} the fault, and a usual range takes {MIN_HISTORY}"
+                "it has {count} steady {noun} {side}, and a usual range takes {MIN_HISTORY}"
             ))
         }
     }
