@@ -47,25 +47,20 @@ fn shown(text: &str) -> String {
 
 /// `text` with [`SOMEBODY`] for each `name` that is no part of a longer word.
 fn without_name(text: &str, name: &str) -> String {
+    let is_part = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find(name) {
-        let (before, after) = (&rest[..at], &rest[at + name.len()..]);
-        let is_part = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-        // What went out before ends in what stood before `rest`.
-        let last = before
-            .chars()
-            .next_back()
-            .or_else(|| out.chars().next_back());
-        out.push_str(before);
-        if is_part(last) || is_part(after.chars().next()) {
+    let mut copied = 0;
+    for (at, found) in text.match_indices(name) {
+        let end = at + found.len();
+        out.push_str(&text[copied..at]);
+        if is_part(text[..at].chars().next_back()) || is_part(text[end..].chars().next()) {
             out.push_str(name);
         } else {
             out.push_str(SOMEBODY);
         }
-        rest = after;
+        copied = end;
     }
-    out.push_str(rest);
+    out.push_str(&text[copied..]);
     out
 }
 
