@@ -72,3 +72,22 @@ impl Serialize for Refusal {
         serializer.collect_str(self)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reason_that_a_small_change_mends_comes_before_one_that_leaves_it_to_a_person() {
+        let by_hand = Refusal::from("a secret");
+        let mended = Refusal::new("no host", "Name the host");
+
+        assert_eq!(
+            [&by_hand, &mended].into_iter().min(),
+            Some(&mended),
+            "by the letters it would be the other one"
+        );
+        assert_eq!(mended.to_string(), "no host. Name the host");
+        assert_eq!(serde_json::json!(mended), "no host. Name the host");
+    }
+}
