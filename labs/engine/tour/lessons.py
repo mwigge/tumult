@@ -206,7 +206,7 @@ LESSONS = (
         (
             "An AI agent asks for a run with the same tools as this lesson.",
             "The dry run says how risky a run is, and who approves it.",
-            "The one who asks can not approve: a person does.",
+            "The one who asks cannot approve: a person does.",
             "Each run is saved in Krönika, the web UI of Tumult.",
         ),
         steps=(DISCOVER, VALIDATE, *ASK),

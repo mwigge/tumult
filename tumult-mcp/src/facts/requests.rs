@@ -311,7 +311,7 @@ fn approval_of(request: &Value, cannot_approve: &Value, state: &str) -> Value {
         "who did not ask for the run, on its page in Krönika"
     };
     told["who"] = json!(format!(
-        "a person with the role {role} {who}. An agent can not approve"
+        "a person with the role {role} {who}. An agent cannot approve"
     ));
     told
 }

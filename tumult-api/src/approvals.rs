@@ -735,7 +735,7 @@ pub async fn approve(
             }
             return Err(unprocessable(json!({
                 "error": format!(
-                    "This run is held: {reason}. An approval can not start it. In an emergency, an \
+                    "This run is held: {reason}. An approval cannot start it. In an emergency, an \
                      admin can start it without one: Break glass on the page of the run."
                 ),
                 "rule": rule,
@@ -814,7 +814,7 @@ async fn refuse_an_agent(
     if let Err(error) = noted {
         return Err(internal(error.to_string()));
     }
-    let reason = "An agent can not decide on a run, also not for its user. Open the page of this \
+    let reason = "An agent cannot decide on a run, also not for its user. Open the page of this \
                   run in Krönika and decide there.";
     log_refusal(id, "agent_not_allowed", reason);
     Err(forbidden(reason))

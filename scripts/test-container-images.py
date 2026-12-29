@@ -1277,7 +1277,7 @@ class ReleaseOrderTests(unittest.TestCase):
 
 class ProofTagTests(unittest.TestCase):
     """The pull proof of the images takes the newest release of
-    CHANGELOG.md by default, so its default can not go stale."""
+    CHANGELOG.md by default, so its default cannot go stale."""
 
     PROOF = ROOT / "scripts/proof/images/proof.sh"
 

@@ -35,7 +35,7 @@ const STILL_RUNS: &str = "a process that a step of the run started still runs on
      service; the log of the service names it";
 
 /// What the caller of a service is told when nothing shows whether one is.
-const NOT_KNOWN: &str = "the service can not tell whether a process that a step of the run \
+const NOT_KNOWN: &str = "the service cannot tell whether a process that a step of the run \
      started still runs on its host; the log of the service says why";
 
 /// What the reader of an answer may learn.
@@ -263,11 +263,11 @@ fn told(look: &crate::reach::Look, traces: &RunTraces, reader: Reader) -> NotEnd
     NotEnded::Unknown(match (reader, look.odd) {
         (Reader::Caller, _) => NOT_KNOWN.into(),
         (Reader::User, _) if !look.unclear.is_empty() => format!(
-            "Tumult can not tell whether these processes come from the run: {unclear}. End those \
+            "Tumult cannot tell whether these processes come from the run: {unclear}. End those \
              that do, and undo their fault by hand"
         ),
         (Reader::User, odd) => format!(
-            "Tumult can not tell whether a process of the run still runs: {}",
+            "Tumult cannot tell whether a process of the run still runs: {}",
             odd.unwrap_or("nothing shows it")
         ),
     })
@@ -325,7 +325,7 @@ pub(crate) fn warn_of_hidden_processes() {
         name: "run.left_behind.proc_hides",
         target: tumult_core::tool_policy::SERVICE_ONLY,
         "/proc is mounted with hidepid: a process that a step starts as another user, as with \
-         sudo, can not be seen after its run"
+         sudo, cannot be seen after its run"
     );
 }
 

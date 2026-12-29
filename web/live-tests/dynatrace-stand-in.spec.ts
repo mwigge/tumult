@@ -137,7 +137,7 @@ test('an alert is not called open while its connector is out of the file', async
     await expect(row).not.toContainText('still open');
     await expect(page.getByTestId('connector')).toHaveCount(0);
     await row.getByRole('button').first().click();
-    await expect(page.getByTestId('not-read')).toContainText('can not tell if it ended');
+    await expect(page.getByTestId('not-read')).toContainText('cannot tell if it ended');
     await page.screenshot({ path: info.outputPath('alert-not-read.png') });
     await page.goto(`${daemon.base}/alerts?state=open`);
     await expect(page.getByText('none of them is open')).toBeVisible();

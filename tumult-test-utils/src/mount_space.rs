@@ -37,7 +37,7 @@ pub fn in_a_mount_space(name: &str) -> bool {
         let said = String::from_utf8_lossy(&given.stderr).into_owned();
         assert!(
             std::env::var_os("CI").is_none(),
-            "this runner gives no user namespace, so {name} can not run: {said}"
+            "this runner gives no user namespace, so {name} cannot run: {said}"
         );
         let _ = writeln!(
             std::io::stderr(),

@@ -210,7 +210,7 @@ async fn an_incident_that_nobody_reads_any_more_keeps_its_causes_and_leads_to_no
         assert_eq!(body["no_test"][same], of_the_title[same], "{same}");
     }
     let why = body["no_test"]["why_not"].as_str().unwrap();
-    assert!(why.contains("can not tell if this incident ended"), "{why}");
+    assert!(why.contains("cannot tell if this incident ended"), "{why}");
 }
 
 #[tokio::test]

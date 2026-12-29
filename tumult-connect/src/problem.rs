@@ -12,7 +12,7 @@ use tumult_core::tool_policy::AddressKind;
 pub enum Problem {
     /// The rules on the key file refuse it.
     #[error(
-        "the key file {} can not be used: {reason}. The file must belong to root or to the user \
+        "the key file {} cannot be used: {reason}. The file must belong to root or to the user \
          that runs Tumult, and only its owner may read it. Make it private with: chmod 600 {}",
         .path.display(), .path.display()
     )]
@@ -102,7 +102,7 @@ pub enum Problem {
     #[error("the server gets too many requests. {}", when_to_try(*.0))]
     TooMany(Option<Duration>),
     /// The server can not answer now.
-    #[error("the server can not answer now (HTTP {status}). {}", when_to_try(*.retry_after))]
+    #[error("the server cannot answer now (HTTP {status}). {}", when_to_try(*.retry_after))]
     NotNow {
         status: u16,
         retry_after: Option<Duration>,
@@ -125,7 +125,7 @@ pub enum Problem {
     NotData,
     /// The answer is not valid JSON.
     #[error(
-        "the answer says that it is JSON, but it can not be read as JSON. Try again. If it stays \
+        "the answer says that it is JSON, but it cannot be read as JSON. Try again. If it stays \
          so, look at a proxy before the server"
     )]
     BrokenData,

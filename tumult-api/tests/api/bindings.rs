@@ -100,7 +100,7 @@ async fn anyone_else_and_every_agent_is_refused_with_whom_to_ask() {
         let (status, body) = as_an_agent(&p.srv.base, Some(&p.root), path, test.clone()).await;
         assert_eq!(status, 403, "{body}");
         let said = body["error"].as_str().unwrap();
-        assert!(said.starts_with("An agent can not"), "{said}");
+        assert!(said.starts_with("An agent cannot"), "{said}");
     }
     assert_eq!(kept(&p), before);
 }

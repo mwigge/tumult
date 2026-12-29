@@ -56,13 +56,13 @@ fn require_a_person_who_may(principal: &Principal) -> Result<(), ApiError> {
     let (reason, words) = if principal.is_an_agent() {
         (
             "agent_not_allowed",
-            "An agent can not change which tests are allowed, also not for its user. Open the \
+            "An agent cannot change which tests are allowed, also not for its user. Open the \
              page Approvals in Krönika and decide there.",
         )
     } else {
         (
             "not_an_admin_of_every_environment",
-            "You can not change which tests are allowed: only an admin who may act in every \
+            "You cannot change which tests are allowed: only an admin who may act in every \
              environment can. Ask one of them.",
         )
     };

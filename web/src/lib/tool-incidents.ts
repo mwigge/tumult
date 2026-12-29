@@ -50,7 +50,7 @@ const notRead = (incident: ToolIncident): string =>
 export function notReadText(incident: ToolIncident): string | null {
     if (incident.status !== 'unknown') return null;
     const at = incident.last_read_at ? `, ${when(incident.last_read_at)}` : '';
-    return `It was open when Tumult last read it${at}. ${notRead(incident)}, so Tumult can not tell if it ended.`;
+    return `It was open when Tumult last read it${at}. ${notRead(incident)}, so Tumult cannot tell if it ended.`;
 }
 
 /** What stands where the post-mortem would be. */

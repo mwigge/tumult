@@ -37,7 +37,7 @@ pub(super) fn traces_in(stored: &serde_json::Value) -> Option<Result<Option<RunT
     let traces = stored.get("traces")?;
     Some(
         serde_json::from_value(traces.clone())
-            .map_err(|_| "the stored traces of the run can not be read".to_string()),
+            .map_err(|_| "the stored traces of the run cannot be read".to_string()),
     )
 }
 

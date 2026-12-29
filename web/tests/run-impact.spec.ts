@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 
+import { tokens } from '../src/lib/tokens.gen';
 import { installChartHooks } from './charts';
 
 // The API is mocked; the fan chart renders to canvas, so it is asserted
@@ -127,7 +128,7 @@ const noRange = {
     values: { ...probe.values, before: 84, highest: 3214, last: 82 },
     checks: { total: 12, failed: 1 },
     comparison: 'too_few_samples',
-    comparison_reason: 'it has 1 steady reading after the fault, and a usual range takes 8',
+    comparison_reason: 'it has 1 steady reading after the last step, and a usual range takes 8',
     series: {
         ...probe.series,
         median: ts.map(() => null),
@@ -192,10 +193,19 @@ async function chartOption(page: import('@playwright/test').Page) {
             name?: string;
             data?: [number, number | null][];
             markArea?: { data?: [{ name?: string; xAxis?: number }, { xAxis?: number }][] };
-            markLine?: { data?: { name?: string; xAxis?: number }[] };
+            markLine?: {
+                label?: { color?: string };
+                data?: { name?: string; xAxis?: number; label?: { distance?: number } }[];
+            };
         };
         const w = window as Window & { __tumultCharts?: Record<string, unknown> };
-        const opt = w.__tumultCharts?.['impact-0'] as { series?: Series[] } | undefined;
+        const opt = w.__tumultCharts?.['impact-0'] as
+            | {
+                  series?: Series[];
+                  xAxis?: { axisLabel?: { hideOverlap?: boolean } }[];
+                  yAxis?: { nameGap?: number }[];
+              }
+            | undefined;
         const series = opt?.series ?? [];
         const observed = series.find((s) => s.id === 'observed');
         const forecast = series.find((s) => s.name === 'forecast');
@@ -205,7 +215,14 @@ async function chartOption(page: import('@playwright/test').Page) {
             observed: observed?.data?.map((d) => d[1]),
             median: forecast?.data?.map((d) => d[1]),
             bandWidth: band?.data?.map((d) => d[1]),
-            fault: area ? [area[0].name, area[0].xAxis, area[1].xAxis] : null,
+            shade: area ? [area[0].xAxis, area[1].xAxis] : null,
+            markColor: observed?.markLine?.label?.color,
+            /** How far above the plot each mark has its name, then the unit. */
+            heights: [
+                ...(observed?.markLine?.data ?? []).map((m) => m.label?.distance ?? 5),
+                opt?.yAxis?.[0]?.nameGap,
+            ],
+            timesKeptApart: opt?.xAxis?.[0]?.axisLabel?.hideOverlap,
             marks: observed?.markLine?.data?.map((m) => [m.name, m.xAxis]),
         };
     });
@@ -254,14 +271,47 @@ test('a run that passed reads as one: the guard first, then the values with thei
     await expect(panel).not.toContainText('band');
     await expect(panel).not.toContainText('undetermined');
     await expect(page.getByTestId('impact-no-range')).toHaveText(
-        'No usual range: it has 1 steady reading after the fault, and a usual range takes 8.',
+        'No usual range: it has 1 steady reading after the last step, and a usual range takes 8.',
     );
     // No range was made, so no model is named and the legend has none.
     await expect(page.getByTestId('impact-provenance')).toHaveCount(0);
-    await expect(panel.locator('[data-legend="impact-0"]')).toHaveText('what the check read');
+    await expect(panel.locator('[data-legend="impact-0"]')).toHaveText(
+        /what the check read\s*the target was away, as the guard saw it/,
+    );
     const chart = await chartOption(page);
     expect(chart.marks).toEqual([['highest', ts[1]]]);
+    // The shade is the outage that the guard measured, not all the steps.
+    expect(chart.shade).toEqual([ts[0] + 1_000, ts[0] + 5_140]);
 });
+
+test('a check that hung and then passed does not read as if nothing happened', async ({ page }) => {
+    const hung = { ...noRange, checks: { total: 13, failed: 0 } };
+    const body = {
+        ...passed,
+        recovery_status: 'no_outage',
+        recovery_time_s: null,
+        probes: [hung],
+    };
+    await mockApi(page, { status: 200, body });
+    await page.goto('/runs/run-1');
+    await expect(page.getByTestId('impact-recovery')).toHaveText(
+        'No check failed while the run watched. The slowest took 3.2 s to answer.',
+    );
+});
+
+for (const theme of ['dark', 'light'] as const) {
+    test(`the words in the chart have a colour of the theme and no outline, ${theme}`, async ({
+        page,
+    }) => {
+        await page.addInitScript((t) => localStorage.setItem('tumult.theme', t), theme);
+        await mockApi(page, { status: 200, body: passed });
+        await page.goto('/runs/run-1');
+        const chart = await chartOption(page);
+        // Without a colour of its own, ECharts draws a label with an outline.
+        expect(chart.markColor).toBe(tokens[theme]['text-dim']);
+        expect(chart.timesKeptApart, 'a time that has no room is left out').toBe(true);
+    });
+}
 
 test('a target that was not back says so in a word and a sign of its own', async ({ page }) => {
     const down = {
@@ -290,9 +340,9 @@ test('a check with enough readings is drawn with its usual range, the fault and 
     await expect(page.getByTestId('impact-guard')).toHaveCount(0);
     await expect(page.getByTestId('impact-recovery')).toContainText('failed for 12.4 s');
     const facts = page.getByTestId('impact-probe-p95-latency');
-    await expect(facts).toContainText('75 % of the readings during the fault were outside');
-    await expect(facts).toContainText('back in the usual range 10.0 s after the fault');
-    await expect(facts).toContainText('made from the readings after the fault');
+    await expect(facts).toContainText('75 % of the readings while the steps ran were outside');
+    await expect(facts).toContainText('back in the usual range 10.0 s after the last step');
+    await expect(facts).toContainText('made from the readings after the last step');
     await expect(page.getByTestId('impact-provenance')).toContainText('holt-winters');
     await expect(page.getByTestId('impact-provenance')).toContainText('weights none');
     await expect(page.getByTestId('impact-provenance')).not.toContainText('fallback');
@@ -313,7 +363,14 @@ test('a check with enough readings is drawn with its usual range, the fault and 
     expect(chart.median).toEqual([10, 10, 10, 10, 10, 10, 10, 10]);
     expect(chart.bandWidth).toEqual([4, 4, 4, 2, 2, 2, 2, 2]);
     // Read from the millisecond fields; the nanosecond ones are not numbers here.
-    expect(chart.fault).toEqual(['fault', ts[0], ts[3]]);
+    expect(chart.shade).toEqual([ts[0], ts[3]]);
+    // No name is on the line of another one, or on that of the unit.
+    const [highest, back, unit] = chart.heights as number[];
+    expect(back - highest).toBeGreaterThanOrEqual(12);
+    expect(unit - back).toBeGreaterThanOrEqual(12);
+    await expect(panel.locator('[data-legend="impact-0"]')).toContainText(
+        'while the steps of the run ran',
+    );
     expect(chart.marks).toEqual([
         ['highest', ts[1]],
         ['back in range', ts[5]],
@@ -358,7 +415,7 @@ test('the panel announces that it is loading', async ({ page }) => {
 // A run stored before 3.0.4 did not keep what its checks saw: its recovery is
 // read from the usual range, and says so.
 for (const { status, time, says } of [
-    { status: 'recovered', time: 10, says: 'back in their usual range 10.0 s after the fault' },
+    { status: 'recovered', time: 10, says: 'back in their usual range 10.0 s after the last step' },
     { status: 'unrecovered', time: null, says: 'Not all readings were back' },
     { status: 'undetermined', time: null, says: 'there are too few readings' },
     { status: 'not_measurable', time: null, says: 'no check could be compared' },
@@ -413,7 +470,7 @@ test('a fallback names its reason next to the model', async ({ page }) => {
 test('readings that hardly differ have no usual range, and the panel says why', async ({
     page,
 }) => {
-    const why = 'its readings after the fault give a range of next to nothing';
+    const why = 'its readings after the last step give a range of next to nothing';
     const flat = { ...noRange, comparison: 'flat', comparison_reason: why };
     await mockApi(page, { status: 200, body: { ...impact, impact_peak: null, probes: [flat] } });
     await page.goto('/runs/run-1');
@@ -426,6 +483,6 @@ test('a range that was made from before the fault says so', async ({ page }) => 
     await mockApi(page, { status: 200, body });
     await page.goto('/runs/run-1');
     await expect(page.getByTestId('impact')).toContainText(
-        'made from the readings before the fault',
+        'made from the readings before the first step',
     );
 });

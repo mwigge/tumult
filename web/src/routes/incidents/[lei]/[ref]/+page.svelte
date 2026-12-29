@@ -200,6 +200,7 @@
     }
     .facts dd {
         margin: 0;
+        overflow-wrap: anywhere;
     }
     h3 {
         margin: var(--space-4) 0 0;

@@ -585,7 +585,7 @@ fn a_fill_the_judge_can_not_read_is_refused() {
     assert_eq!(unread, Some(RefusedSource::Unchecked));
     assert!(RefusedSource::Unchecked
         .to_string()
-        .contains("can not be checked"));
+        .contains("cannot be checked"));
 }
 
 /// Each field of `activity` is set. A field added to [`Activity`] or to a

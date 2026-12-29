@@ -227,7 +227,7 @@ start_stack() {
     me="$(ask "$(value KRONIKA_BOOTSTRAP_TOKEN)" GET /api/me)" || exit 1
     case "$me" in
         *'"authenticated":false'*)
-            echo "Krönika runs, but its data does not take KRONIKA_BOOTSTRAP_TOKEN of $ENV_FILE: the user admin is disabled or is no admin any more, or the token was revoked. The rest of the demo can not start. Nothing is deleted. To delete all the data of the demo and start again: make demo-reset" >&2
+            echo "Krönika runs, but its data does not take KRONIKA_BOOTSTRAP_TOKEN of $ENV_FILE: the user admin is disabled or is no admin any more, or the token was revoked. The rest of the demo cannot start. Nothing is deleted. To delete all the data of the demo and start again: make demo-reset" >&2
             ;;
     esac
     exit 1
@@ -275,7 +275,7 @@ say_signoz_is_new() {
     volumes="$(old_signoz_volumes)"
     volumes="${volumes% }"
     [ -n "$volumes" ] || return 0
-    echo "SigNoz has a new version here, and it can not read the data of the old one. So its traces, metrics and account start new. Krönika keeps all its data."
+    echo "SigNoz has a new version here, and it cannot read the data of the old one. So its traces, metrics and account start new. Krönika keeps all its data."
     echo "The old data of SigNoz stays in its volumes, and nothing reads it. To delete it: docker volume rm $volumes"
 }
 

@@ -118,7 +118,7 @@ test('an opened request names the steps the operator allowed', async ({ page }) 
     ]);
 });
 
-test('an opened request whose plan can not be read says so', async ({ page }) => {
+test('an opened request whose plan cannot be read says so', async ({ page }) => {
     await mock(page, false, refused);
     await page.goto('/approvals');
     await page.getByRole('button', { name: 'ledger check' }).click();
@@ -132,7 +132,7 @@ test('a plan of the tools Tumult provides has no note', async ({ page }) => {
     await expect(page.getByTestId('operator-steps')).toHaveCount(0);
 });
 
-test('the page of a waiting run whose plan can not be read says so', async ({ page }) => {
+test('the page of a waiting run whose plan cannot be read says so', async ({ page }) => {
     await mock(page, false, refused);
     await page.goto('/runs/run-1');
     await expect(page.getByTestId('operator-steps-unknown')).toContainText(

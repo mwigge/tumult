@@ -16,7 +16,7 @@ if [ -e /etc/hosts ]; then
     grep -q "${MARKER}" /etc/hosts || HOSTS=$?
 fi
 if [ "${HOSTS}" -gt 1 ]; then
-    echo "error: can not read /etc/hosts" >&2
+    echo "error: cannot read /etc/hosts" >&2
     exit 1
 fi
 if [ "${HOSTS}" -eq 0 ]; then
@@ -29,7 +29,7 @@ fi
 # block-dns took.
 if command -v iptables >/dev/null 2>&1 && [ "$(uname -s)" = "Linux" ]; then
     RULES=$(iptables -S OUTPUT 2>&1) || {
-        echo "error: can not read the iptables rules: ${RULES}" >&2
+        echo "error: cannot read the iptables rules: ${RULES}" >&2
         exit 1
     }
     BLOCKS=$(printf '%s\n' "${RULES}" \

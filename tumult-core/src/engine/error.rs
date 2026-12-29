@@ -72,7 +72,7 @@ pub enum EngineError {
     GuardInvalidMinBreaches { guard: String },
     /// A guard's `back_within_s` is no time, or nothing takes the target down.
     #[error(
-        "guard '{guard}' has a back_within_s that can not hold: {reason}. It is the longest \
+        "guard '{guard}' has a back_within_s that cannot hold: {reason}. It is the longest \
          outage that the first step of the method plans, in seconds. Leave it out when no \
          outage is planned"
     )]

@@ -506,7 +506,7 @@ def split_holding(code, index):
 
 def literal_of(text):
     """The text the shell word `text` stands for, without its quotes, or
-    `None` when it can not be read."""
+    `None` when it cannot be read."""
     try:
         words = shlex.split(text, posix=True)
     except ValueError:

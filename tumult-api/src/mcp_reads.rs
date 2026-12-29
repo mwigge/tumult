@@ -89,7 +89,7 @@ pub async fn state_of(lake: PathBuf) -> LakeState {
         Ok(Ok(version)) => version,
         Ok(Err(AnalyticsError::StoreLocked { .. })) => return LakeState::Held,
         Ok(Err(error)) => {
-            tracing::error!(name: "api.lake.unread", { error.message = %error }, "the lake can not be read");
+            tracing::error!(name: "api.lake.unread", { error.message = %error }, "the lake cannot be read");
             return LakeState::Broken;
         }
         Err(error) => {

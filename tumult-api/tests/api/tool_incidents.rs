@@ -379,7 +379,7 @@ async fn an_open_incident_that_no_connector_reads_any_more_is_not_called_open() 
         let test = &one["test"];
         assert_eq!(test["can_make"], false, "{what}");
         let why = test["why_not"].as_str().unwrap();
-        assert!(why.contains("can not tell if this incident ended"), "{why}");
+        assert!(why.contains("cannot tell if this incident ended"), "{why}");
         let to_do = test["what_to_do"].as_str().unwrap();
         assert!(
             to_do.contains("\"pager\" back into the connectors file with incidents"),

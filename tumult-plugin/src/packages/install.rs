@@ -62,7 +62,7 @@ pub enum InstallError {
     #[error("another install of Tumult holds the lock, and did not end in {0} seconds")]
     Locked(u64),
     /// The lock file is not one that only root may open.
-    #[error("the lock file of the installs can not be used: {0}")]
+    #[error("the lock file of the installs cannot be used: {0}")]
     BadLock(String),
     /// Another package is needed than the ones that were agreed on.
     #[error(

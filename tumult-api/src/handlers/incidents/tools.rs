@@ -77,7 +77,7 @@ impl Linked {
             });
         }
         self.is_unknown().then(|| NoTest {
-            why_not: "No connector reads this incident any more, so Tumult can not tell if this \
+            why_not: "No connector reads this incident any more, so Tumult cannot tell if this \
                       incident ended."
                 .to_owned(),
             what_to_do: format!(

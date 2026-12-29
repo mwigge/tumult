@@ -12,7 +12,7 @@ if [ -e /etc/hosts ]; then
     grep -q "${MARKER}" /etc/hosts || HOSTS=$?
 fi
 if [ "${HOSTS}" -gt 1 ]; then
-    echo "error: can not read /etc/hosts" >&2
+    echo "error: cannot read /etc/hosts" >&2
     exit 1
 fi
 

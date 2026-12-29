@@ -90,7 +90,7 @@ impl AlertTests {
     pub(super) fn of(&self, alert: &StoredAlert) -> Value {
         if alert.state == AlertState::Unknown {
             return no_test(
-                "No connector reads this alert any more, so Tumult can not tell if this alert \
+                "No connector reads this alert any more, so Tumult cannot tell if this alert \
                  ended.",
                 &format!(
                     "Look for it in its tool. To let Tumult read it again, put the connector \

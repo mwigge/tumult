@@ -120,7 +120,7 @@ impl std::fmt::Display for RefusedSource {
                  value of a step argument or of a step env entry"
             ),
             Self::Unchecked => f.write_str(
-                "the experiment can not be checked for where a value of the server would go, so \
+                "the experiment cannot be checked for where a value of the server would go, so \
                  none is read",
             ),
         }

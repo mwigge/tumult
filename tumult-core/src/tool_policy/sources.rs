@@ -50,7 +50,7 @@ impl std::fmt::Display for SourceRule {
                  secret_sources"
             }
             Self::FileNotReadable => {
-                "the file can not be read from a secret folder of this server; the log of the \
+                "the file cannot be read from a secret folder of this server; the log of the \
                  service says why"
             }
         })

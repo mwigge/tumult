@@ -148,7 +148,7 @@ test('a test that a rule stops says why, and what to do', async ({ page }) => {
     await show(page, targetOf('draft', { api }));
 
     await expect(page.getByTestId('draft-next')).toContainText(
-        'This test can not start now. Another run is active. Wait until it ends.',
+        'This test cannot start now. Another run is active. Wait until it ends.',
     );
     await expect(page.getByTestId('draft-start')).toHaveCount(0);
 });

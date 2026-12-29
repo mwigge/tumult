@@ -233,7 +233,7 @@ pub async fn create(
 
 /// What an agent reads that may not let a schedule run a fault.
 const NOT_FOR_AN_AGENT: &str =
-    "An agent can not make a schedule of a test with a fault, or turn a schedule on: its runs could \
+    "An agent cannot make a schedule of a test with a fault, or turn a schedule on: its runs could \
      start without a person who looks at them. Open the page Schedules in Krönika and do it there.";
 
 /// JSON body for `POST /api/schedules/{id}/enable`.

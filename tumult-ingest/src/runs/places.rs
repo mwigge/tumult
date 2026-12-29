@@ -247,7 +247,7 @@ fn recoveries_in(plan: &Value) -> Result<Vec<RunTraces>, String> {
         return Ok(Vec::new());
     };
     serde_json::from_value(stored.clone())
-        .map_err(|_| "the stored traces of a recovery can not be read".to_string())
+        .map_err(|_| "the stored traces of a recovery cannot be read".to_string())
 }
 
 /// `plan` with the traces of this recovery, and without those of an earlier
@@ -271,7 +271,7 @@ fn with_own_traces(
     let mut plan = match plan {
         Value::Null => serde_json::Map::new(),
         Value::Object(plan) => plan,
-        _ => return Err("the stored recovery plan can not be read".into()),
+        _ => return Err("the stored recovery plan cannot be read".into()),
     };
     let recoveries = serde_json::to_value(recoveries).map_err(|error| error.to_string())?;
     plan.insert(RECOVERIES.into(), recoveries);

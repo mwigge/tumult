@@ -199,7 +199,7 @@ test('an incident is not called open while its connector is out of the file', as
     await expect(row).toContainText('open when last read, ');
     await expect(row).not.toContainText('still open');
     await row.getByRole('link').first().click();
-    await expect(page.getByTestId('not-read')).toContainText('can not tell if it ended');
+    await expect(page.getByTestId('not-read')).toContainText('cannot tell if it ended');
     await expect(page.getByTestId('no-test')).toContainText('No connector reads this incident');
     await page.screenshot({ path: info.outputPath('incident-not-read.png'), fullPage: true });
 

@@ -143,7 +143,7 @@ fn parse(raw: &str) -> Result<Vec<Binding>, String> {
 
 fn cannot_read(why: &str) -> String {
     format!(
-        "The execution bindings file of this server can not be read, so no run starts: {why}. \
+        "The execution bindings file of this server cannot be read, so no run starts: {why}. \
          Ask the operator of the server to mend the file."
     )
 }

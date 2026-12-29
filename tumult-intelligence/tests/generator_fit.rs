@@ -192,12 +192,12 @@ fn a_failover_and_a_change_with_no_way_back_are_never_offered() {
         (
             "tumult-containers",
             "stop-container",
-            "the undo can not tell",
+            "the undo cannot tell",
         ),
         (
             "tumult-containers",
             "restart-container",
-            "the undo can not tell",
+            "the undo cannot tell",
         ),
     ];
 

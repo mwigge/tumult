@@ -119,7 +119,7 @@ describe('the words of a blast radius', () => {
         ]);
     });
 
-    it('read the whole view to a reader who can not see it', () => {
+    it('read the whole view to a reader who cannot see it', () => {
         expect(blastText(NODES, TARGET.id, DEMO)).toBe(
             'Blast radius of demo-postgres. 8 systems depend on demo-postgres, 2 of them directly. ' +
                 'directly: demo-app, order-archive. ' +

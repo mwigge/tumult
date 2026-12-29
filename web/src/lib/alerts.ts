@@ -101,7 +101,7 @@ export function alertOpenText(alert: Alert): string {
 export function notReadText(alert: Alert): { why: string; toDo: string } | null {
     if (alert.state !== 'unknown') return null;
     return {
-        why: `It was open when Tumult last read it, ${fmtTs(lastRead(alert))}. The connector ${alert.connector} does not read the alerts of ${alert.environment} any more, so Tumult can not tell if it ended.`,
+        why: `It was open when Tumult last read it, ${fmtTs(lastRead(alert))}. The connector ${alert.connector} does not read the alerts of ${alert.environment} any more, so Tumult cannot tell if it ended.`,
         toDo: `Look for it in ${sourceLabel(alert.source)}. To let Tumult read it again, put the connector back into the connectors file with alerts in its list read, and start tumultd again.`,
     };
 }

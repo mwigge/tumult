@@ -408,10 +408,10 @@ async fn each_bad_answer_keeps_the_facts_and_says_in_plain_words_what_to_do() {
         (Reply::json(404, "{}"), "has no such page"),
         (Reply::json(429, "{}"), "too many requests"),
         (Reply::json(500, "{}"), "failed on the request"),
-        (Reply::json(503, "{}"), "can not answer now"),
+        (Reply::json(503, "{}"), "cannot answer now"),
         (Reply::json(302, "{}"), "to another address"),
         (page, "with a web page"),
-        (Reply::json(200, "{\"status\":"), "can not be read as JSON"),
+        (Reply::json(200, "{\"status\":"), "cannot be read as JSON"),
         (Reply::json(200, "{\"status\":\"error\"}"), "another form"),
         (Reply::json(200, "[]").claiming_length(50), "ended before"),
         (Reply::json(200, &too_large), "larger than"),
@@ -585,7 +585,7 @@ async fn a_finished_run_goes_back_once_also_after_a_restart() {
     collector.teach("POST", TRACES, [gone, Reply::json(200, "{}")]);
     lab.turn(3 * MINUTE_NS).await;
     let problem = lab.feed(RUNS).problem.unwrap();
-    assert!(problem.contains("can not answer now"), "{problem}");
+    assert!(problem.contains("cannot answer now"), "{problem}");
     lab.restart();
     lab.turn(4 * MINUTE_NS).await;
     lab.turn(20 * MINUTE_NS).await;
@@ -1066,6 +1066,6 @@ async fn the_log_says_once_that_a_feed_fails_and_once_that_it_works_again() {
     assert_eq!(count("connectors.feed.works_again"), 1);
     assert_eq!(count("connectors.lake_failed"), 1);
     let text = log.sink().text();
-    assert!(text.contains("can not answer now"), "{text}");
+    assert!(text.contains("cannot answer now"), "{text}");
     assert!(!text.contains(KEY), "{text}");
 }

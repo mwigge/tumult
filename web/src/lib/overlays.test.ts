@@ -117,14 +117,17 @@ describe('spacedLabels', () => {
 });
 
 describe('labelGap', () => {
-    it('GIVEN the x values of a chart WHEN measured THEN the gap is a share of the visible span', () => {
-        const gap = labelGap([1000, 5000, 11_000]);
-        expect(gap).toBeGreaterThan(0);
-        expect(gap).toBeLessThan(10_000);
+    it('GIVEN a time axis WHEN measured THEN the gap is a share of the visible span', () => {
+        expect(labelGap({ min: 1000, max: 11_000 }, 1600)).toBe(1000);
     });
 
-    it('GIVEN no x values WHEN measured THEN there is no gap', () => {
-        expect(labelGap([])).toBe(0);
+    it('GIVEN a narrow chart WHEN measured THEN a name takes more of it', () => {
+        expect(labelGap({ min: 0, max: 10_000 }, 320)).toBe(5000);
+    });
+
+    it('GIVEN a chart narrower than a name, or not measured yet WHEN measured THEN there is room for one', () => {
+        expect(labelGap({ min: 0, max: 10_000 }, 100)).toBe(10_000);
+        expect(labelGap({ min: 0, max: 10_000 }, -76)).toBe(10_000);
     });
 });
 
@@ -189,6 +192,15 @@ describe('experimentOverlay labels at the edge of the axis', () => {
         };
         const markers = overlayOf([late, run(12)], undefined, GAP, axis).markLine.data;
         expect(markers.map((m) => m.label)).toEqual([{ align: 'right' }, { show: false }]);
+    });
+
+    it('GIVEN a name that is moved to end at its line WHEN it would cover the one before THEN it is hidden', () => {
+        // The first name takes 9:30 to 11:30, the second would take 10:30 to 12:30.
+        const near = { ...run(12), start_ns: run(12).start_ns + 30 * 60e9 };
+        const wide = { min: at(0), max: at(13) };
+        const first = { ...run(10), start_ns: run(10).start_ns + 30 * 60e9 };
+        const markers = overlayOf([first, near], undefined, GAP, wide).markLine.data;
+        expect(markers.map((m) => m.label)).toEqual([undefined, { show: false }]);
     });
 
     it('GIVEN no axis WHEN building THEN names stay centred', () => {

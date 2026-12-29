@@ -158,7 +158,7 @@ fn a_check_names_each_thing_the_key_may_not_read_and_fails() {
     assert!(text.contains("  alerts      not read: the key has no right to this"));
     assert!(text.contains("  metrics     the key may read them, but the tool warned"));
     assert!(text.contains("  runs        not sent: the server could not be reached"));
-    assert!(text.contains("can not do all that the file asks for: alerts, runs."));
+    assert!(text.contains("cannot do all that the file asks for: alerts, runs."));
     assert!(!text.contains("one store is off"), "{text}");
 }
 

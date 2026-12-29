@@ -5,6 +5,7 @@ import {
     affectsText,
     dependsText,
     mapHref,
+    oneList,
     sameText,
     targetNames,
     throughText,
@@ -140,6 +141,32 @@ describe('what depends on a target', () => {
             'The Star Map has no demo_postgres. The service demo-postgres is possibly the same.',
         );
         expect(sameText('demo-postgres', [node({})])).toBeNull();
+    });
+
+    const app = {
+        id: 'svc:app',
+        kind: 'service' as const,
+        label: 'app',
+        hops: 2,
+        through: 'cache',
+    };
+    const web = { ...app, id: 'svc:web', label: 'web', hops: 3, through: 'app' };
+
+    it('is one list when two nodes have the name, each system once and by its shortest way', () => {
+        const service = node({ total: 2, direct: 0, dependants: [app, web] });
+        const near = { ...app, hops: 1, through: null };
+        const job = { ...near, id: 'svc:job', label: 'job' };
+        const outside = node({ id: 'ext:db', total: 2, direct: 2, dependants: [job, near] });
+        expect(oneList([service, outside])).toEqual([
+            { ...service, total: 3, direct: 2, dependants: [near, job, web] },
+        ]);
+    });
+
+    it('stays a list for each node when one is cut, for its rest cannot be counted', () => {
+        const cut = node({ total: 9, direct: 1, dependants: [app] });
+        const whole = node({ id: 'ext:db', total: 1, direct: 0, dependants: [app] });
+        expect(oneList([cut, whole])).toEqual([cut, whole]);
+        expect(oneList([cut])).toEqual([cut]);
     });
 
     it('links to the view of the blast radius in the environment of the plan', () => {

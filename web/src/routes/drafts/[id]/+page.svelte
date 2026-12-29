@@ -193,12 +193,12 @@
         {:else if reads}
             <p class="hint">Your role reads this test. An Operator can start it.</p>
         {:else if dry && !dry.valid}
-            <State kind="error">This test can not start: {dry.error}</State>
+            <State kind="error">This test cannot start: {dry.error}</State>
         {:else if blocked}
-            <State kind="error">This test can not start now. {blocked.hint}</State>
+            <State kind="error">This test cannot start now. {blocked.hint}</State>
         {:else if stops.length > 0}
             <State kind="error">
-                This test can not start now.
+                This test cannot start now.
                 {#each stops as stop, i (i)}
                     {@const words = refusalWords(stop)}
                     {words.what}

@@ -293,13 +293,13 @@ never[155]:
     reason: "it changes the limits for good, and no function restores them; a person decides"
   - plugin: tumult-containers
     function: restart-container
-    reason: "the restart may finish after its step was killed, and the undo can not tell"
+    reason: "the restart may finish after its step was killed, and the undo cannot tell"
   - plugin: tumult-containers
     function: start-container
     reason: "it undoes kill-container; a draft puts it in the rollback"
   - plugin: tumult-containers
     function: stop-container
-    reason: "the stop may finish after its step was killed, and the undo can not tell"
+    reason: "the stop may finish after its step was killed, and the undo cannot tell"
   - plugin: tumult-containers
     function: unpause-container
     reason: "it undoes pause-container; a draft puts it in the rollback"

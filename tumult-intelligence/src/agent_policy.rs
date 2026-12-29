@@ -612,7 +612,7 @@ fn known() -> &'static Known {
             tracing::error!(
                 name: "agent_policy.fit_table.not_read",
                 { error.message = %error },
-                "the fit table can not be read, so no fault is known to end by itself"
+                "the fit table cannot be read, so no fault is known to end by itself"
             );
             FitTable::default()
         });

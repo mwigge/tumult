@@ -60,7 +60,7 @@ pub const READ_MAX_BYTES: usize = 1024 * 1024;
 
 /// The table of symptoms of this build.
 fn table() -> Result<Causes, ApiError> {
-    Causes::bundled().map_err(|e| internal(format!("the table of symptoms can not be read: {e}")))
+    Causes::bundled().map_err(|e| internal(format!("the table of symptoms cannot be read: {e}")))
 }
 
 #[derive(Deserialize)]

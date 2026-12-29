@@ -12,7 +12,7 @@ rule_found() {
     case "$1:$2" in
         1:|1:*"matching rule"*|1:*"No chain/target/match"*) return 1 ;;
     esac
-    echo "error: can not read whether the rule is there: $2" >&2
+    echo "error: cannot read whether the rule is there: $2" >&2
     exit 1
 }
 

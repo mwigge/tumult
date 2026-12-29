@@ -90,7 +90,7 @@ pub fn of_this_build() -> &'static str {
                     tracing::warn!(
                         name: "build.digest.unread",
                         { error.message = %error },
-                        "the binary of this process can not be read; its version stands for it"
+                        "the binary of this process cannot be read; its version stands for it"
                     );
                     format!("version {}", env!("CARGO_PKG_VERSION"))
                 },

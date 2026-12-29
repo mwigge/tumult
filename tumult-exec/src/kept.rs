@@ -335,7 +335,7 @@ mod tests {
         fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
         let with_a_closed_one = count_claims(run.path());
         fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(with_a_closed_one, 4, "what can not be read may be one");
+        assert_eq!(with_a_closed_one, 4, "what cannot be read may be one");
         assert_eq!(count_claims(Path::new("/no/such/folder")), 0);
     }
 

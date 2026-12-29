@@ -143,7 +143,7 @@ async fn a_run_that_passed_says_how_long_its_target_was_down_and_what_its_check_
     assert_eq!(probe["comparison"], "too_few_samples");
     assert_eq!(
         probe["comparison_reason"],
-        "it has 1 steady reading after the fault, and a usual range takes 8"
+        "it has 1 steady reading after the last step, and a usual range takes 8"
     );
     let band = &probe["series"]["bands"][0];
     for line in [&probe["series"]["median"], &band["lower"], &band["upper"]] {
@@ -227,7 +227,7 @@ async fn a_range_is_drawn_only_from_readings_that_have_one() {
     assert_eq!(probe["comparison"], "flat", "{probe}");
     assert_eq!(
         probe["comparison_reason"],
-        "its readings after the fault give a range of next to nothing"
+        "its readings after the last step give a range of next to nothing"
     );
     assert_eq!(flat["impact_peak"], Value::Null);
     assert_eq!(probe["values"]["highest"], 900.0);

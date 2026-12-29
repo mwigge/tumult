@@ -517,7 +517,7 @@ async fn a_client_that_says_it_is_an_agent_decides_on_no_run() {
             let (status, said) = as_an_agent(base, token, &path, body.clone()).await;
             assert_eq!(status, 403, "{how}: {said}");
             let said = said["error"].as_str().unwrap();
-            assert!(said.contains("An agent can not"), "{how}: {said}");
+            assert!(said.contains("An agent cannot"), "{how}: {said}");
         }
 
         let seen = read(token).await;

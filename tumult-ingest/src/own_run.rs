@@ -67,7 +67,7 @@ pub fn place_of(db_path: &Path, asked: &Asked<'_>) -> Place {
         return Place::Production(format!("The daemon runs in {name:?}."));
     }
     let Some((experiment, injected)) = asked.plan else {
-        return production("Its plan can not be read, so it counts as production.");
+        return production("Its plan cannot be read, so it counts as production.");
     };
     let aimed_at = experiment.target.as_ref();
     let aimed_at = aimed_at.and_then(|target| target.environment.as_deref());
@@ -78,7 +78,7 @@ pub fn place_of(db_path: &Path, asked: &Asked<'_>) -> Place {
         Ok(bindings) => bindings,
         Err(error) => {
             tracing::warn!("error.message" = %error, "cannot tell where a run goes");
-            return production("Its bindings can not be read, so it counts as production.");
+            return production("Its bindings cannot be read, so it counts as production.");
         }
     };
     if bindings.iter().any(|one| says_production(&one.env)) {
@@ -284,7 +284,7 @@ mod tests {
         for (env, has_plan, words) in [
             ("prod", true, "Its environment is"),
             ("", true, "It names no environment"),
-            ("dev", false, "Its plan can not be read"),
+            ("dev", false, "Its plan cannot be read"),
         ] {
             let injected = HashMap::new();
             let asked = Asked {
@@ -310,7 +310,7 @@ mod tests {
             plan: Some((&dev, &injected)),
             daemon: Some("lab"),
         };
-        assert!(why(&place_of(&db_path, &asked)).contains("can not be read"));
+        assert!(why(&place_of(&db_path, &asked)).contains("cannot be read"));
     }
 
     #[test]
