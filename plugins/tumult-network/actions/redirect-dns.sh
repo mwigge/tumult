@@ -1,6 +1,6 @@
 #!/bin/sh
 # Redirect DNS for a specific domain to a wrong IP
-# Uses /etc/hosts manipulation — works on Linux, macOS, and containers.
+# Uses /etc/hosts manipulation — works on a host and in a container.
 # No iptables or CAP_NET_ADMIN needed.
 #
 # This is safer and more portable than iptables --string matching

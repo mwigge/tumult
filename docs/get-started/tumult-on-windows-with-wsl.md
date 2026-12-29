@@ -79,7 +79,7 @@ nobody uses, and a service does not keep it awake.
 
 | What | What to expect | How we know |
 |---|---|---|
-| WSL 1 | **Does not work** for Docker and most faults. It has no Linux kernel | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/compare-versions) |
+| WSL 1 | **Does not work** for Docker and the faults of the network. It has no Linux kernel | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/compare-versions) |
 | `tumult` and `tumultd` | **Not tested.** The `musl` programs need no library of the distribution, and WSL 2 has a full Linux kernel | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/compare-versions) |
 | systemd on or off | **Not tested.** Tumult does not need systemd. Ubuntu has it on; in others you turn it on in `/etc/wsl.conf` | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/systemd) |
 | Krönika in a browser on Windows | **Not tested.** Windows passes `localhost` on to WSL 2 | [Microsoft](https://learn.microsoft.com/en-us/windows/wsl/networking) |

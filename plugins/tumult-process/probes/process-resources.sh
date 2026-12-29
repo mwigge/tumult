@@ -56,9 +56,6 @@ case "${OS}" in
     Linux)
         ps -p "${PID}" -o %cpu=,%mem= 2>/dev/null | awk '{ printf "{\"cpu_percent\": %s, \"mem_percent\": %s, \"running\": true}", $1, $2 }'
         ;;
-    Darwin)
-        ps -p "${PID}" -o %cpu=,%mem= 2>/dev/null | awk '{ printf "{\"cpu_percent\": %s, \"mem_percent\": %s, \"running\": true}", $1, $2 }'
-        ;;
     *)
         echo "error: unsupported OS: ${OS}" >&2
         exit 1

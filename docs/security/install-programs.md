@@ -43,8 +43,7 @@ Run it? [y/N]:
 | Only to see the command | `--dry-run` |
 | No question, in a script | `--yes` |
 
-It needs root. Homebrew needs the user who owns it, and refuses root.
-Without the rights Tumult prints the command and ends with an error. It
+It needs root. Without the rights Tumult prints the command and ends with an error. It
 never starts `sudo` and never asks for a password. It installs what it
 showed, and no other package that is missing by then.
 
@@ -104,7 +103,7 @@ does.
 
 One install runs at a time. The others wait for the lock, 15 minutes at
 most, and the log says so. The lock is `/run/tumult-install.lock`, which only
-root may open. For Homebrew it is the `brew` program.
+root may open.
 
 ## The packages
 
@@ -112,37 +111,36 @@ root may open. For Homebrew it is the `brew` program.
 says where to get the program. The table is `tumult-plugin/packages.csv`, and
 a test checks this page against it.
 
-| Tools | Programs | apt | apk | dnf | pacman | brew |
-|---|---|---|---|---|---|---|
-| Most script plugins | `podman` | none | none | none | none | none |
-| Most script plugins | `docker` | none | `docker-cli` | `docker-cli` | none | `docker` |
-| Most script plugins | `cat`, `cp`, `cut`, `date`, `dd`, `df`, `dirname`, `du`, `head`, `mkdir`, `mktemp`, `mv`, `rm`, `rmdir`, `sleep`, `tail`, `touch`, `tr`, `uname`, `wc` | `coreutils` | `coreutils` | `coreutils` | `coreutils` | none |
-| Most script plugins | `sha256sum`, `timeout` | `coreutils` | `coreutils` | `coreutils` | `coreutils` | `coreutils` |
-| Most script plugins | `sh` | `dash` | `busybox-binsh` | `bash` | `bash` | none |
-| Most script plugins | `awk` | `mawk` | `gawk` | `gawk` | `gawk` | `gawk` |
-| `load:` with k6, `tumult-loadtest` | `k6` | none | none | none | none | `k6` |
-| `load:` with oha | `oha` | none | none | none | `oha` | `oha` |
-| `tumult-db-mysql` | `mysql` | `default-mysql-client` | `mariadb-client` | `mariadb` | `mariadb-clients` | `mysql` |
-| `tumult-db-postgres` | `pg_dump`, `pg_isready`, `pg_restore`, `psql` | `postgresql-client` | `postgresql17-client` | `postgresql` | `postgresql-libs` | none |
-| `tumult-db-postgres`, `tumult-loadtest`, `tumult-network`, `tumult-pumba` | `sed` | `sed` | `sed` | `sed` | `sed` | none |
-| `tumult-db-redis` | `redis-cli` | `redis-tools` | `redis` | `redis` | `valkey` | `redis` |
-| `tumult-db-redis`, `tumult-kafka`, `tumult-network`, `tumult-pumba` | `grep` | `grep` | `grep` | `grep` | `grep` | none |
-| `tumult-kafka` | `kafka-broker-api-versions`, `kafka-consumer-groups`, `kafka-topics` | none | none | none | none | `kafka` |
-| `tumult-kafka` | `kafka-broker-api-versions.sh`, `kafka-consumer-groups.sh`, `kafka-topics.sh` | none | none | none | `kafka` | none |
-| `tumult-kafka` | `ip` | `iproute2` | `iproute2-minimal` | `iproute` | `iproute2` | none |
-| `tumult-kafka`, `tumult-network` | `tc` | `iproute2` | `iproute2-tc` | `iproute-tc` | `iproute2` | none |
-| `tumult-kafka`, `tumult-network` | `iptables` | `iptables` | `iptables` | `iptables-nft` | `iptables` | none |
-| `tumult-kafka`, `tumult-process` | `pgrep` | `procps` | `procps-ng` | `procps-ng` | `procps-ng` | none |
-| `tumult-loadtest`, `tumult-rehearsal`, `tumult-timewarp` | `setsid` | `util-linux` | `util-linux-misc` | `util-linux` | `util-linux` | none |
-| `tumult-network` | `dig`, `nslookup` | `bind9-dnsutils` | `bind-tools` | `bind-utils` | `bind` | `bind` |
-| `tumult-network` | `host` | `bind9-host` | `bind-tools` | `bind-utils` | `bind` | `bind` |
-| `tumult-network` | `ping` | `iputils-ping` | `iputils-ping` | `iputils` | `iputils` | none |
-| `tumult-network` | `getent` | `libc-bin` | `musl-utils` | `glibc-common` | `glibc` | none |
-| `tumult-process`, `tumult-rehearsal` | `ps` | `procps` | `procps-ng` | `procps-ng` | `procps-ng` | none |
-| `tumult-pumba` | `pumba` | none | none | none | none | `pumba` |
-| `tumult-rehearsal` | `find` | `findutils` | `findutils` | `findutils` | `findutils` | none |
-| `tumult-stress` | `stress-ng` | `stress-ng` | `stress-ng` | `stress-ng` | `stress-ng` | `stress-ng` |
-| `tumult-timewarp` | `openssl` | `openssl` | `openssl` | `openssl` | `openssl` | none |
+| Tools | Programs | apt | apk | dnf | pacman |
+|---|---|---|---|---|---|
+| Most script plugins | `podman` | none | none | none | none |
+| Most script plugins | `docker` | none | `docker-cli` | `docker-cli` | none |
+| Most script plugins | `cat`, `cp`, `cut`, `date`, `dd`, `df`, `dirname`, `du`, `head`, `mkdir`, `mktemp`, `mv`, `rm`, `rmdir`, `sha256sum`, `sleep`, `tail`, `timeout`, `touch`, `tr`, `uname`, `wc` | `coreutils` | `coreutils` | `coreutils` | `coreutils` |
+| Most script plugins | `sh` | `dash` | `busybox-binsh` | `bash` | `bash` |
+| Most script plugins | `awk` | `mawk` | `gawk` | `gawk` | `gawk` |
+| `load:` with k6, `tumult-loadtest` | `k6` | none | none | none | none |
+| `load:` with oha | `oha` | none | none | none | `oha` |
+| `tumult-db-mysql` | `mysql` | `default-mysql-client` | `mariadb-client` | `mariadb` | `mariadb-clients` |
+| `tumult-db-postgres` | `pg_dump`, `pg_isready`, `pg_restore`, `psql` | `postgresql-client` | `postgresql17-client` | `postgresql` | `postgresql-libs` |
+| `tumult-db-postgres`, `tumult-loadtest`, `tumult-network`, `tumult-pumba` | `sed` | `sed` | `sed` | `sed` | `sed` |
+| `tumult-db-redis` | `redis-cli` | `redis-tools` | `redis` | `redis` | `valkey` |
+| `tumult-db-redis`, `tumult-kafka`, `tumult-network`, `tumult-pumba` | `grep` | `grep` | `grep` | `grep` | `grep` |
+| `tumult-kafka` | `kafka-broker-api-versions`, `kafka-consumer-groups`, `kafka-topics` | none | none | none | none |
+| `tumult-kafka` | `kafka-broker-api-versions.sh`, `kafka-consumer-groups.sh`, `kafka-topics.sh` | none | none | none | `kafka` |
+| `tumult-kafka` | `ip` | `iproute2` | `iproute2-minimal` | `iproute` | `iproute2` |
+| `tumult-kafka`, `tumult-network` | `tc` | `iproute2` | `iproute2-tc` | `iproute-tc` | `iproute2` |
+| `tumult-kafka`, `tumult-network` | `iptables` | `iptables` | `iptables` | `iptables-nft` | `iptables` |
+| `tumult-kafka`, `tumult-process` | `pgrep` | `procps` | `procps-ng` | `procps-ng` | `procps-ng` |
+| `tumult-loadtest`, `tumult-rehearsal`, `tumult-timewarp` | `setsid` | `util-linux` | `util-linux-misc` | `util-linux` | `util-linux` |
+| `tumult-network` | `dig`, `nslookup` | `bind9-dnsutils` | `bind-tools` | `bind-utils` | `bind` |
+| `tumult-network` | `host` | `bind9-host` | `bind-tools` | `bind-utils` | `bind` |
+| `tumult-network` | `ping` | `iputils-ping` | `iputils-ping` | `iputils` | `iputils` |
+| `tumult-network` | `getent` | `libc-bin` | `musl-utils` | `glibc-common` | `glibc` |
+| `tumult-process`, `tumult-rehearsal` | `ps` | `procps` | `procps-ng` | `procps-ng` | `procps-ng` |
+| `tumult-pumba` | `pumba` | none | none | none | none |
+| `tumult-rehearsal` | `find` | `findutils` | `findutils` | `findutils` | `findutils` |
+| `tumult-stress` | `stress-ng` | `stress-ng` | `stress-ng` | `stress-ng` | `stress-ng` |
+| `tumult-timewarp` | `openssl` | `openssl` | `openssl` | `openssl` | `openssl` |
 
 ## Next
 

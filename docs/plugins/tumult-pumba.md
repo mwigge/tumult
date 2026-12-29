@@ -8,7 +8,7 @@ nav_order: 12
 
 Break the network of one container, or kill, pause or load it, with
 [Pumba](https://github.com/alexei-led/pumba). Pumba reaches the container
-through the Docker socket, so this works on Linux, macOS and Docker
+through the Docker socket, so this works on Linux and Docker
 Desktop without root on the host.
 
 ```mermaid

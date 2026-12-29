@@ -18,10 +18,6 @@ case "${OS}" in
             echo "0.0"
         fi
         ;;
-    Darwin)
-        # macOS — iostat doesn't expose iowait directly, approximate with disk busy
-        iostat -c 2 -w 1 2>/dev/null | tail -1 | awk '{ printf "%.1f", 100 - $NF }'
-        ;;
     *)
         echo "error: unsupported OS: ${OS}" >&2
         exit 1

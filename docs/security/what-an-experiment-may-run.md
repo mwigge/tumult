@@ -263,7 +263,6 @@ What Tumult can see of the processes of a run has limits too:
 |---|---|
 | Linux 5.3 or later | It ends the claimed sessions of the run, and finds what is left |
 | An older Linux | It finds what is left, and signals nobody |
-| macOS | It asks whether a claimed session may still run, and signals nobody |
 
 - Where Tumult signals nobody, a run whose session may still run says that it
   can not tell. A k6 or a reader of the random source
@@ -283,7 +282,7 @@ What Tumult can see of the processes of a run has limits too:
 | A program that hides its environment, as `sudo` does, started by hand in the terminal of `tumult run`, from a shell that is newer than the run | It can not tell it from one of the run, and the run says so |
 
 - Tumult removes the folders of a run at its end, and enters nothing that a
-  step mounted there. On macOS it sees only a mount of another file system.
+  step mounted there.
 - With `/proc` mounted with `hidepid`, a process that a step starts as another
   user, as with `sudo`, can not be seen after its run. The daemon warns of it
   once in its log when it starts (`run.left_behind.proc_hides`).

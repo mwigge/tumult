@@ -44,11 +44,6 @@ const SHELL_TOOLS: [&str; 26] = [
     "wc",
 ];
 
-/// The tools of [`SHELL_TOOLS`] that macOS does not have, or not in each
-/// version. A step that needs one does not run there: Tumult names it
-/// before the run.
-const NOT_ON_MACOS: [&str; 3] = ["flock", "setsid", "sha256sum"];
-
 /// Every variable the operator can name a program, an image or a folder in.
 const SETTINGS: [&str; 10] = [
     "TUMULT_PUMBA_IMAGE",
@@ -101,11 +96,8 @@ impl Bench {
         let root = dir.path();
         std::fs::create_dir_all(root.join("bin")).expect("bin");
         for tool in SHELL_TOOLS {
-            let Some(real) = on_the_machine(tool) else {
-                let may_lack = cfg!(target_os = "macos") && NOT_ON_MACOS.contains(&tool);
-                assert!(may_lack, "{tool} is not on this machine");
-                continue;
-            };
+            let real =
+                on_the_machine(tool).unwrap_or_else(|| panic!("{tool} is not on this machine"));
             std::os::unix::fs::symlink(real, root.join("bin").join(tool))
                 .expect("link a shell tool");
         }

@@ -33,10 +33,6 @@ impl Bench {
                 .iter()
                 .map(|folder| Path::new(folder).join(tool))
                 .find(|path| path.is_file());
-            // macOS has no `setsid`: only a step that starts a worker needs it.
-            if found.is_none() && tool == "setsid" && cfg!(target_os = "macos") {
-                continue;
-            }
             let found = found.unwrap_or_else(|| panic!("{tool} is not on this machine"));
             std::os::unix::fs::symlink(found, bin.join(tool)).expect("link a tool");
         }

@@ -67,11 +67,9 @@ sh = "dash"
 sha256sum = "coreutils"
 sleep = "coreutils"
 stress-ng = "stress-ng"
-sysctl = "procps"
 tail = "coreutils"
 tc = "iproute2"
 timeout = "coreutils"
-top = "procps"
 touch = "coreutils"
 tr = "coreutils"
 tumult-net-proxyd = "tumult"
@@ -82,7 +80,6 @@ wc = "coreutils"
 # runs on a host that has it, or takes the other program its manifest names.
 [outside]
 faketime = "Optional. A clock step with a target container runs faketime in that container."
-iostat = "Optional. macOS only."
 k6 = "Not in Debian. Give the image a k6 binary, or run k6 steps on a host that has k6."
 kafka-broker-api-versions = "Not in Debian. The probe uses docker when the Kafka tools are not there."
 "kafka-broker-api-versions.sh" = "Not in Debian. The probe uses docker when the Kafka tools are not there."
@@ -94,7 +91,6 @@ oha = "Not in Debian. Give the image an oha binary, or run oha steps on a host t
 podman = "The image has docker, the other program of each such step."
 pumba = "Not in Debian. The Pumba steps run Pumba in a container with docker."
 python3 = "Optional. Without it the k6 summary step counts the lines of the output."
-vm_stat = "Optional. macOS only."
 
 # The images that run the tools. `plugins` names the plugins the stack of
 # an image runs, or "all". `experiments` names the folders of the

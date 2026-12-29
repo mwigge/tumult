@@ -56,7 +56,7 @@ actions[15]:
   - name: move-file
     script: actions/move-file.sh
     description: "Move a file of an area to another name, such as an endpoint out of reach"
-    programs[3]: dirname,mv,uname
+    programs[2]: dirname,mv
     arguments[4]:
       - name: area
         type: text

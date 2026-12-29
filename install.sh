@@ -72,7 +72,7 @@ case "$KERNEL" in
     *[Mm]icrosoft*)
         info "This is Linux inside Windows (WSL). What works there: https://tumult.rs/get-started/tumult-on-windows-with-wsl.html"
         case "$KERNEL" in
-            *-Microsoft) warn "This is WSL 1. It has no Linux kernel, so Docker and most faults do not work in it. In PowerShell, 'wsl --list --verbose' shows the name of your distribution, and 'wsl --set-version <name> 2' moves it to WSL 2." ;;
+            *-Microsoft) warn "This is WSL 1. It has no Linux kernel, so Docker and the faults of the network do not work in it. In PowerShell, 'wsl --list --verbose' shows the name of your distribution, and 'wsl --set-version <name> 2' moves it to WSL 2." ;;
         esac
         # A drive of Windows, such as /mnt/c, is a 9p or a virtiofs mount.
         case "$(stat -f -c %T . 2>/dev/null)" in

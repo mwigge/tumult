@@ -27,10 +27,5 @@ if [ ! -f "${AREA_DIR:?}/${FROM:?}" ]; then
 fi
 # Never into a folder: a file there would be one level down.
 [ ! -d "${AREA_DIR:?}/${TO:?}" ] || rehearsal_fail "${TO} is a folder"
-if [ "$(uname -s)" = Darwin ]; then
-    # The mv of macOS has no -T.
-    mv "${AREA_DIR:?}/${FROM:?}" "${AREA_DIR:?}/${TO:?}"
-else
-    mv -T "${AREA_DIR:?}/${FROM:?}" "${AREA_DIR:?}/${TO:?}"
-fi
+mv -T "${AREA_DIR:?}/${FROM:?}" "${AREA_DIR:?}/${TO:?}"
 echo moved
