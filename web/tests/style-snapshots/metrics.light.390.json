@@ -201,6 +201,9 @@
       "border-radius": "6px",
       "padding": "16px"
     },
+    "div.shell > main[main].main > div.panel > div": {
+      "display": "block"
+    },
     "div.shell > main[main].main > div.panel > div[image] \"Metric values over time\"": {
       "display": "block"
     },
