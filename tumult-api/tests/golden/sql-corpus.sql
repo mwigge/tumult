@@ -169,7 +169,13 @@ ORDER BY bucket_s;
 SELECT r.experiment_id FROM runs r LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id WHERE r.id = $1 AND (COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) IN ($2));
 
 -- tumult-api/src/forecast/run_impact.rs:samples_sql("exp-1")
-SELECT probe_name, phase, ts_ns, value FROM probe_samples WHERE experiment_id = $1 ORDER BY ts_ns ASC;
+SELECT probe_name, phase, ts_ns, value, ok FROM probe_samples WHERE experiment_id = $1 ORDER BY ts_ns ASC;
+
+-- tumult-api/src/forecast/run_measured.rs:run_sql("exp-1")
+SELECT impact_observed, recovered_at_ns, mttr_s, CAST(planned_outages AS JSON) AS planned_outages FROM experiments WHERE experiment_id = $1;
+
+-- tumult-api/src/forecast/run_measured.rs:before_sql("exp-1")
+SELECT name, CAST(duration_ms AS DOUBLE) AS duration_ms FROM activity_results WHERE experiment_id = $1 AND phase = 'hypothesis_before' ORDER BY started_at_ns ASC;
 
 -- tumult-api/src/backlog.rs:runs_sql()
 SELECT r.id, g.content_hash, COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) AS environment, r.state, r.experiment_id, (SELECT any_value(x.status) FROM experiments x WHERE x.experiment_id = r.experiment_id) AS evidence, r.queued_at_ns, r.ended_at_ns FROM runs r INNER JOIN run_registry g ON g.id = r.registry_id LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id WHERE EXISTS (SELECT 1 FROM experiment_drafts d INNER JOIN run_registry t ON t.id = d.registry_id WHERE t.content_hash = g.content_hash);
@@ -235,7 +241,8 @@ SELECT
         'rpo_measured_s': rpo_measured_s,
         'impact_observed': impact_observed,
         'outage_started_at_ns': outage_started_at_ns,
-        'recovered_at_ns': recovered_at_ns
+        'recovered_at_ns': recovered_at_ns,
+        'planned_outages': CAST(planned_outages AS JSON)
     } AS recovery
 FROM experiments
 WHERE experiment_id = $1 LIMIT 1;

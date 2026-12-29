@@ -2,6 +2,10 @@
 //! against the counterfactual a provider forecasts (forward from the
 //! pre-fault samples, or backwards from the settled post phase).
 //!
+//! What the run measured comes first (`run_measured`): its guard, its
+//! checks and the values they read. The recovery is the one the run stored;
+//! only a run from before 3.0.4 has its recovery read from the usual range.
+//!
 //! One probe failing — no fault window, too little history, a forecast
 //! that cannot be evaluated — is that probe's `error` entry; the others
 //! are still answered and the request is never a 500 for it.
@@ -11,11 +15,12 @@ use std::collections::BTreeMap;
 use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use serde_json::{json, Value};
-use tumult_forecast::impact::{self, FaultWindow, Impact};
+use tumult_forecast::impact::{self, Comparison, FaultWindow, Impact, Reference};
 use tumult_forecast::recovery::Verdict;
 use tumult_forecast::resample::{resample, step_for_window, RegularSeries};
-use tumult_forecast::ForecastError;
+use tumult_forecast::{ForecastError, MIN_HISTORY};
 
+use super::run_measured::{Measured, Readings, Seen};
 use super::{nullable, number, produce, provenance_json, MS_NS, SECOND_NS};
 use crate::auth::Principal;
 use crate::error::{bad_request, not_found, ApiError};
@@ -31,6 +36,7 @@ const STABLE_STEPS: usize = 3;
 struct ProbeSamples {
     points: Vec<(i64, f64)>,
     during: Vec<i64>,
+    readings: Readings,
 }
 
 /// Group `probe_samples` rows by probe name.
@@ -46,7 +52,10 @@ fn group_samples(rows: &[Value]) -> BTreeMap<String, ProbeSamples> {
         };
         let entry = by_probe.entry(name.to_string()).or_default();
         entry.points.push((ts, value));
-        if r.get("phase").and_then(Value::as_str) == Some("during") {
+        let phase = r.get("phase").and_then(Value::as_str).unwrap_or_default();
+        let ok = r.get("ok").and_then(Value::as_bool).unwrap_or(true);
+        entry.readings.add(phase, ts, value, ok);
+        if phase == "during" {
             entry.during.push(ts);
         }
     }
@@ -83,15 +92,18 @@ fn probe_series(samples: &ProbeSamples) -> Option<(RegularSeries, FaultWindow)> 
 }
 
 /// The counterfactual's median and band, padded with nulls before the
-/// first compared step so they line up with the observed series.
+/// first compared step so they line up with the observed series. A reference
+/// of too few samples has no range to draw.
 fn band_series(series: &RegularSeries, impact: &Impact, first: usize) -> Value {
     let mut median = vec![Value::Null; first];
     let mut lower = vec![Value::Null; first];
     let mut upper = vec![Value::Null; first];
+    let known = impact.comparison != Comparison::TooFewSamples;
+    let drawn = |v: f64| if known { number(v) } else { Value::Null };
     for s in &impact.samples {
-        median.push(number(s.median));
-        lower.push(number(s.lower));
-        upper.push(number(s.upper));
+        median.push(drawn(s.median));
+        lower.push(drawn(s.lower));
+        upper.push(drawn(s.upper));
     }
     json!({
         "ts": series.ts_ms(),
@@ -124,13 +136,34 @@ fn recovery_json(series: &RegularSeries, impact: &Impact, first: usize) -> Value
         "recovered_at_ns": recovered_at_ns,
         "recovered_at_ms": recovered_at_ns.map(|ns| ns / MS_NS),
         "recovery_time_s": recovery.seconds(series.step_ns),
-        "status": recovery.verdict(),
+        "status": impact.verdict(),
         "stable_steps": recovery.stable_steps,
         "outside_during_fault": recovery.outside_during_fault,
         "outside_after_fault": recovery.outside_after_fault,
         "observed_after_fault": recovery.observed_after_fault,
         "ended_inside": recovery.ended_inside,
     })
+}
+
+/// Why there is no usual range to compare with, for a person to read.
+fn no_range(impact: &Impact) -> Option<String> {
+    let side = match impact.reference {
+        Reference::Baseline => "before",
+        Reference::PostBackcast => "after",
+    };
+    match impact.comparison {
+        Comparison::Usable => None,
+        Comparison::Flat => Some(format!(
+            "its readings {side} the fault give a range of next to nothing"
+        )),
+        Comparison::TooFewSamples => {
+            let count = impact.reference_samples;
+            let noun = if count == 1 { "reading" } else { "readings" };
+            Some(format!(
+                "it has {count} steady {noun} {side} the fault, and a usual range takes {MIN_HISTORY}"
+            ))
+        }
+    }
 }
 
 fn impact_json(
@@ -147,6 +180,8 @@ fn impact_json(
         "reference": impact.reference,
         "step_ns": series.step_ns,
         "degenerate_band": impact.degenerate_band,
+        "comparison": impact.comparison,
+        "comparison_reason": no_range(impact),
         "fault": {
             "start_ns": fault_start_ns,
             "end_ns": fault_end_ns,
@@ -217,7 +252,7 @@ async fn probe_impact(
     let peak = impact.summary.during_peak;
     Ok(ProbeImpact {
         json: impact_json(name, &series, &impact, produced.fallback_reason),
-        verdict: impact.recovery.verdict(),
+        verdict: impact.verdict(),
         recovery_s: impact.recovery.seconds(series.step_ns),
         peak: peak.is_finite().then(|| peak.abs()),
         degenerate_band: impact.degenerate_band,
@@ -250,6 +285,8 @@ struct Headline {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 enum RunRecovery {
+    /// No check of the run failed.
+    NoOutage,
     /// Every probe that was watched long enough settled.
     Recovered,
     /// At least one evaluated probe never settled.
@@ -301,13 +338,55 @@ impl Headline {
     }
 }
 
-/// The run's experiment and its probe samples in time order; `None` when
+/// Whether the run recovered and how long it took, and where that comes from.
+#[derive(Debug, PartialEq)]
+struct Recovered {
+    from: &'static str,
+    status: RunRecovery,
+    time_s: Option<f64>,
+}
+
+impl Recovered {
+    /// What the checks saw is the recovery of the run, as on every other page.
+    /// `headline` stands in for a run that did not store it.
+    fn of(seen: Option<Seen>, headline: &Headline) -> Self {
+        let Some(seen) = seen else {
+            return Self {
+                from: "usual_range",
+                status: headline.status(),
+                time_s: headline.recovery_time_s(),
+            };
+        };
+        let (status, time_s) = match seen {
+            Seen::NoOutage => (RunRecovery::NoOutage, None),
+            Seen::BackAfter(seconds) => (RunRecovery::Recovered, Some(seconds)),
+            Seen::NotBack => (RunRecovery::Unrecovered, None),
+            Seen::NotMeasured => (RunRecovery::Undetermined, None),
+        };
+        Self {
+            from: "checks",
+            status,
+            time_s,
+        }
+    }
+}
+
+/// What the lake holds of a run for its impact.
+#[derive(Debug, Default)]
+struct Loaded {
+    experiment_id: String,
+    /// Its probe samples in time order.
+    samples: Vec<Value>,
+    measured: Measured,
+}
+
+/// The run's experiment, its probe samples and what it measured; `None` when
 /// the run does not exist or is outside `scopes`.
 async fn load_samples(
     state: &ApiState,
     run_id: String,
     scopes: Vec<String>,
-) -> Result<Option<(String, Vec<Value>)>, ApiError> {
+) -> Result<Option<Loaded>, ApiError> {
     with_reader(&state.db_path, move |reader| {
         let run = bound_rows(reader, &experiment_of_run_sql(&run_id, &scopes))?
             .into_iter()
@@ -316,10 +395,13 @@ async fn load_samples(
             return Ok(None);
         };
         let Some(experiment_id) = run.get("experiment_id").and_then(Value::as_str) else {
-            return Ok(Some((String::new(), Vec::new())));
+            return Ok(Some(Loaded::default()));
         };
-        let rows = bound_rows(reader, &samples_sql(experiment_id))?;
-        Ok(Some((experiment_id.to_owned(), rows)))
+        Ok(Some(Loaded {
+            experiment_id: experiment_id.to_owned(),
+            samples: bound_rows(reader, &samples_sql(experiment_id))?,
+            measured: Measured::load(reader, experiment_id)?,
+        }))
     })
     .await
 }
@@ -334,36 +416,42 @@ pub(crate) async fn run_impact(
         return Err(bad_request("run id too long"));
     }
     let loaded = load_samples(&state, id.clone(), principal.env_scopes.clone()).await?;
-    let Some((experiment_id, rows)) = loaded else {
+    let Some(loaded) = loaded else {
         return Err(not_found(crate::error::unknown_run(&id)));
     };
-    if rows.is_empty() {
+    if loaded.samples.is_empty() {
         return Err(not_found(format!("run {id:?} has no probe samples")));
     }
     let mut probes = Vec::new();
     let mut headline = Headline::default();
-    for (name, samples) in group_samples(&rows) {
-        match probe_impact(&state, &id, &name, &samples).await {
+    for (name, samples) in group_samples(&loaded.samples) {
+        let mut entry = match probe_impact(&state, &id, &name, &samples).await {
             Ok(probe) => {
                 headline.add(&probe);
-                probes.push(probe.json);
+                probe.json
             }
-            Err(error) => probes.push(json!({"probe": name, "error": error})),
-        }
+            Err(error) => json!({"probe": name, "error": error}),
+        };
+        entry["values"] = samples.readings.values(&name, &loaded.measured);
+        entry["checks"] = samples.readings.checks(&name);
+        probes.push(entry);
     }
     let provenance = probes
         .iter()
         .find_map(|p| p.get("provenance").cloned())
         .unwrap_or(Value::Null);
+    let recovered = Recovered::of(loaded.measured.seen, &headline);
     let as_of_ns = now_ns();
     Ok(Json(json!({
         "run_id": id,
-        "experiment_id": experiment_id,
+        "experiment_id": loaded.experiment_id,
         "as_of_ns": as_of_ns,
         "as_of_ms": as_of_ns / MS_NS,
         "stable_steps": STABLE_STEPS,
-        "recovery_time_s": headline.recovery_time_s(),
-        "recovery_status": headline.status(),
+        "planned_outages": loaded.measured.planned_outages,
+        "recovery_from": recovered.from,
+        "recovery_time_s": recovered.time_s,
+        "recovery_status": recovered.status,
         "unrecovered_probes": headline.unrecovered,
         "undetermined_probes": headline.undetermined,
         "evaluated_probes": headline.evaluated,
@@ -392,7 +480,7 @@ fn experiment_of_run_sql(run_id: &str, scopes: &[String]) -> Bound {
 fn samples_sql(experiment_id: &str) -> Bound {
     let mut binds = Binds::new();
     let sql = format!(
-        "SELECT probe_name, phase, ts_ns, value FROM probe_samples \
+        "SELECT probe_name, phase, ts_ns, value, ok FROM probe_samples \
          WHERE experiment_id = {} ORDER BY ts_ns ASC",
         binds.text(experiment_id)
     );
@@ -424,6 +512,7 @@ mod tests {
                 (20 * s, 1.0),
             ],
             during: vec![5 * s, 10 * s],
+            ..ProbeSamples::default()
         };
         let (series, fault) = probe_series(&samples).unwrap();
         assert_eq!(series.step_ns, 5 * s);
@@ -433,6 +522,7 @@ mod tests {
         let no_during = ProbeSamples {
             points: vec![(0, 1.0)],
             during: vec![],
+            ..ProbeSamples::default()
         };
         assert!(probe_series(&no_during).is_none());
     }

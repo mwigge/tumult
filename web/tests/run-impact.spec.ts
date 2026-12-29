@@ -413,8 +413,7 @@ test('a fallback names its reason next to the model', async ({ page }) => {
 test('readings that hardly differ have no usual range, and the panel says why', async ({
     page,
 }) => {
-    const why =
-        'its readings after the fault hardly differ, so there is no usual range to compare with';
+    const why = 'its readings after the fault give a range of next to nothing';
     const flat = { ...noRange, comparison: 'flat', comparison_reason: why };
     await mockApi(page, { status: 200, body: { ...impact, impact_peak: null, probes: [flat] } });
     await page.goto('/runs/run-1');

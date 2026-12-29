@@ -33,6 +33,7 @@ pub mod breaker;
 pub mod client;
 mod metric;
 mod run_impact;
+mod run_measured;
 mod telemetry;
 
 use serde_json::{json, Value};
@@ -282,7 +283,12 @@ fn chart_series(series: &RegularSeries, forecast: &Forecast, offset: usize) -> V
 /// The statements of the forecasts, for the SQL corpus.
 #[cfg(test)]
 pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
-    [metric::sql_corpus(), run_impact::sql_corpus()].concat()
+    [
+        metric::sql_corpus(),
+        run_impact::sql_corpus(),
+        run_measured::sql_corpus(),
+    ]
+    .concat()
 }
 
 #[cfg(test)]
