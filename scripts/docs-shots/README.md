@@ -87,5 +87,7 @@ scripts/docs-shots/shoot.sh docs approvals
 scripts/docs-shots/shoot.sh demo tour
 ```
 
-`docs` takes names, and `demo` takes groups. An entry with `after` brings the
+`docs` takes names, and `demo` takes groups. The last pictures of the
+groups `tour` and `evidence` show a run that an earlier entry of `tour` makes:
+take them with `DOCS_SHOTS_ALL=1`. An entry with `after` brings the
 ones before it. `DOCS_SHOTS_KEEP=1` keeps the daemon of `docs` up.

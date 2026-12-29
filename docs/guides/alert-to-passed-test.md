@@ -72,11 +72,11 @@ another person does.
 The run stops the database, starts it again and looks at it all the time. Soon the
 page says **passed**.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/story-passed.png, the page of the finished run: passed, with its times and what it touched. -->
+![The page of the finished run: passed, with its times and what it touched](../images/3.1.4/screenshots/story-passed.png)
 
 The panel **Impact** says how long the database was away, of how long it had.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/story-impact.png, the panel Impact: the database was back in time, and what each check read before the fault, at its highest and at the end. -->
+![The panel Impact: the database was back in time, and what each check read before the fault, at its highest and at the end](../images/3.1.4/screenshots/story-impact.png)
 
 The suggestion is gone from **Resilience**. When the database goes down again, it
 comes back.

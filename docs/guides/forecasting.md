@@ -37,7 +37,7 @@ should cause. The band grows wider the further ahead it looks.
 
 The panel begins with what the run measured, and compares after that.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/story-impact.png, the panel Impact: the database was back in time, and what each check read before the fault, at its highest and at the end. -->
+![The panel Impact: the database was back in time, and what each check read before the fault, at its highest and at the end](../images/3.1.4/screenshots/story-impact.png)
 
 1. **The guard.** For a test that takes its target down by design: after how
    many seconds the target was back, of how many it had. Both count from the

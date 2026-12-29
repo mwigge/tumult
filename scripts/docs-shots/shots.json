@@ -2178,8 +2178,7 @@
    "shows": [
     ".user-chip .username:text-is(\"admin\")",
     "h2:has-text(\"Approval chain\")"
-   ],
-   "old": "The menu has the page Alerts, and the run has a new panel Impact"
+   ]
   },
   {
    "name": "light-1440-06-back-to-tour",
@@ -2243,8 +2242,7 @@
    ],
    "made": [
     "lab chaos latency on the teaching API"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "light-1440-12-reset",
@@ -2273,8 +2271,7 @@
    ],
    "shows": [
     "text=svc:checkout"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "tour-asked",
@@ -2471,8 +2468,7 @@
    ],
    "shows": [
     "[data-testid=slo-tests] a.row-link"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "run-slo-band",
@@ -2496,8 +2492,7 @@
    ],
    "may": [
     "empty"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "tour-slo-dora",
@@ -2514,8 +2509,7 @@
    ],
    "shows": [
     "[data-testid=slo-cost]:text-matches(\"budget burned \\\\d+\\\\.\\\\d\\\\d %\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "labs-chaos-run",
@@ -2811,15 +2805,13 @@
    "name": "dr-switchover-after",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py",
-   "old": "The panel names an older version of Tumult"
+   "script": "scripts/proof/dr-lab/browser.py"
   },
   {
    "name": "dr-failover-after",
    "group": "dr",
    "by": "proof",
-   "script": "scripts/proof/dr-lab/browser.py",
-   "old": "The panel names an older version of Tumult"
+   "script": "scripts/proof/dr-lab/browser.py"
   },
   {
    "name": "dr-auditor",
@@ -2856,8 +2848,7 @@
    ],
    "made": [
     "lab dr missed-target of the orders database"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "dr-auditor-missed",
@@ -2887,8 +2878,7 @@
    "script": "scripts/proof/dr-lab/browser.py",
    "shows": [
     "td:has-text(\"lab dr fix: restore the orders database\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "dr-auditor-sign-in",
@@ -2909,8 +2899,7 @@
    "script": "scripts/proof/dr-lab/browser.py",
    "depends": [
     "self-approval"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "dr-drill-done",
@@ -3141,8 +3130,7 @@
    "name": "resilience-payday-after",
    "group": "resilience",
    "by": "proof",
-   "script": "scripts/proof/resilience-lab/browser.py",
-   "old": "The panel names an older version of Tumult"
+   "script": "scripts/proof/resilience-lab/browser.py"
   },
   {
    "name": "resilience-fallback-after",
@@ -3153,8 +3141,7 @@
     "#engine-status:has-text(\"ready\")",
     "#shop-status:has-text(\"alone\")",
     "#payment-status:has-text(\"with no fault\")"
-   ],
-   "old": "The panel names an older version of Tumult"
+   ]
   },
   {
    "name": "resilience-gameday-after",
@@ -3167,8 +3154,7 @@
     "#primary-status:has-text(\"The primary takes writes\")",
     "#standby-status:has-text(\"The standby streams a copy\")",
     "#payment-status:has-text(\"with no fault\")"
-   ],
-   "old": "The panel names an older version of Tumult"
+   ]
   },
   {
    "name": "kronika-evidence-gameday",
@@ -3179,8 +3165,7 @@
     "[data-testid=gameday-score]:has-text(\"gold\")",
     "h1:has-text(\"lab resilience the GameDay\")",
     "[data-testid=gameday-score]:has-text(\"Held under load\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "resilience-budget-refused",
@@ -3264,8 +3249,7 @@
    "name": "resilience-gameday-kronika",
    "group": "resilience",
    "by": "proof",
-   "script": "scripts/proof/resilience-lab/browser.py",
-   "old": "The menu has the page Alerts since 3.1.4"
+   "script": "scripts/proof/resilience-lab/browser.py"
   },
   {
    "name": "resilience-gameday-run",
@@ -3275,8 +3259,7 @@
    "shows": [
     "#engine-status:has-text(\"ready\")",
     "#shop-status:has-text(\"calls the orders app\")"
-   ],
-   "old": "The panel names an older version of Tumult"
+   ]
   },
   {
    "name": "resilience-gameday-runs",
@@ -3354,8 +3337,7 @@
    "name": "resilience-slow-run",
    "group": "resilience",
    "by": "proof",
-   "script": "scripts/proof/resilience-lab/browser.py",
-   "old": "The panel names an older version of Tumult"
+   "script": "scripts/proof/resilience-lab/browser.py"
   },
   {
    "name": "resilience-slow-windows",
@@ -3373,8 +3355,7 @@
    "name": "kronika-evidence-dr",
    "group": "resilience",
    "by": "proof",
-   "script": "scripts/proof/resilience-lab/browser.py",
-   "old": "The menu has the page Alerts since 3.1.4"
+   "script": "scripts/proof/resilience-lab/browser.py"
   },
   {
    "name": "kronika-evidence-p95",
@@ -3407,8 +3388,7 @@
    "height": 1100,
    "shows": [
     "[data-testid=slo-test-advice]"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "kronika-budget-art25",
@@ -3425,8 +3405,7 @@
    ],
    "shows": [
     "[data-testid=slo-cost]:text-matches(\"budget burned \\\\d+\\\\.\\\\d\\\\d %\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "perf-lab",
@@ -3887,8 +3866,7 @@
     ".user-chip .username:text-is(\"learner\")",
     "tr[data-slo=lab-checkout-availability] a.row-link"
    ],
-   "user": "learner",
-   "old": "The menu has the page Alerts since 3.1.4"
+   "user": "learner"
   },
   {
    "name": "run-slo-rts",
@@ -3995,8 +3973,7 @@
    "height": 1000,
    "shows": [
     "[data-testid=dora-header]"
-   ],
-   "old": "The ring of the gauge names the level and the target, and has a legend"
+   ]
   },
   {
    "name": "kronika-art9-row",
@@ -4067,8 +4044,7 @@
    "user": "learner",
    "made": [
     "lab chaos latency on the teaching API"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "kronika-lab-dora",
@@ -4077,8 +4053,7 @@
    "height": 1000,
    "shows": [
     "[data-testid=dora-header]"
-   ],
-   "old": "The ring of the gauge names the level and the target, and has a legend"
+   ]
   },
   {
    "name": "kronika-learner-login",
@@ -4097,8 +4072,7 @@
    "height": 1100,
    "shows": [
     "[data-testid=slo-tests] a.row-link"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "terminal-topology-map",

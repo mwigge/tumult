@@ -35,7 +35,7 @@ tumult analyze --query "SELECT source, service, calls_per_s, error_share, p99_ns
 The tables: [`outside_services`](../reference/lake/telemetry.md#outside_services)
 and the ones after it.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/starmap-seen-by.png, the drawer of a service on the Star Map: which tool saw it, when, and what it measured. -->
+![The drawer of a service on the Star Map: which tool saw it, when, and what it measured](../images/3.1.4/screenshots/starmap-seen-by.png)
 
 ## How often
 

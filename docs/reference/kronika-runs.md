@@ -133,7 +133,7 @@ Route `/runs/{id}`. How is one daemon run going, and who approved it?
 
 ![A stopped run: aborted in grey, rollback completed](../images/3.0/screenshots/run-stopped.png)
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/story-impact.png, the panel Impact: the database was back in time, and what each check read before the fault, at its highest and at the end. -->
+![The panel Impact: the database was back in time, and what each check read before the fault, at its highest and at the end](../images/3.1.4/screenshots/story-impact.png)
 
 | Part | What it shows | Data from |
 |---|---|---|
