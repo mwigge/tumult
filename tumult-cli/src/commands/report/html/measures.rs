@@ -372,16 +372,13 @@ fn during(during: &DuringResult, before: Option<&HypothesisResult>) -> String {
 /// How long the check `name` took before the fault.
 fn time_before(before: Option<&HypothesisResult>, name: &str) -> String {
     let checks = before.map_or(&[][..], |check| check.probe_results.as_slice());
-    checks
-        .iter()
-        .find(|check| check.name == name)
-        // u64 → f64: millisecond durations are far below 2^53.
-        .map(|check| {
-            #[allow(clippy::cast_precision_loss)]
-            let ms = check.duration_ms as f64;
-            latency(ms)
-        })
-        .unwrap_or_else(|| "not measured".to_string())
+    let Some(check) = checks.iter().find(|check| check.name == name) else {
+        return "not measured".to_string();
+    };
+    // u64 → f64: millisecond durations are far below 2^53.
+    #[allow(clippy::cast_precision_loss)]
+    let ms = check.duration_ms as f64;
+    latency(ms)
 }
 
 /// The row of one probe. Its first breach is given from the start of the
