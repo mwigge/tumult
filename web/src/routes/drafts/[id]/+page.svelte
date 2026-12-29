@@ -278,7 +278,9 @@
         <details data-testid="for-a-reviewer">
             <summary>
                 <h2>For a reviewer</h2>
-                <span class="hint">who asked for it, what it sets, and the whole file</span>
+                <span class="hint">
+                    {draft ? 'who asked for it, what' : 'what'} it sets, and the whole file
+                </span>
             </summary>
             {#if draft}
                 <div class="by" data-testid="drafted-by">
@@ -383,6 +385,9 @@
     }
     details[open] > summary {
         margin-bottom: var(--space-3);
+    }
+    details h3 {
+        margin: var(--space-4) 0 var(--space-2);
     }
     /* A long line scrolls in its own box, and the page does not. */
     .wide {

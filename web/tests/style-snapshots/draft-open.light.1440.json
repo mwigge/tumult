@@ -587,7 +587,6 @@
       "display": "block"
     },
     "div.shell > main[main].main > div.panel #5 > div.scope > div.note": {
-      "color": "rgb(97, 109, 121)",
       "display": "block",
       "border-left": "2px solid rgb(171, 77, 4)",
       "padding": "4px 12px",
@@ -881,7 +880,8 @@
     "div.shell > main[main].main > div.panel #6 > details[group] > h3[heading] \"What it sets\"": {
       "font-size": "15.21px",
       "font-weight": "600",
-      "display": "block"
+      "display": "block",
+      "margin": "16px 0px 8px"
     },
     "div.shell > main[main].main > div.panel #6 > details[group] > div.wide": {
       "display": "block"
@@ -972,7 +972,8 @@
     "div.shell > main[main].main > div.panel #6 > details[group] > h3[heading] \"The experiment\"": {
       "font-size": "15.21px",
       "font-weight": "600",
-      "display": "block"
+      "display": "block",
+      "margin": "16px 0px 8px"
     },
     "div.shell > main[main].main > div.panel #6 > details[group] > pre.mono.wide": {
       "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",

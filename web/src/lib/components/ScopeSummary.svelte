@@ -72,6 +72,7 @@
     .note {
         border-left: var(--border-width-md) solid var(--warn);
         padding: var(--space-1) var(--space-3);
+        color: var(--text);
         font-size: var(--font-size-md);
         margin-bottom: var(--space-2);
     }
