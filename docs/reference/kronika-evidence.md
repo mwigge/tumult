@@ -63,7 +63,7 @@ and how resilient is each target?
 
 ![Resilience: objectives, telemetry contract and resilience score](../images/3.0/screenshots/posture-score.png)
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/suggested-tests.png, the suggested test at the top of Resilience: stop demo-postgres without warning, and start it again after 2 seconds. -->
+![The suggested test at the top of Resilience: stop demo-postgres without warning, and start it again after 2 seconds](../images/3.1.4/screenshots/suggested-tests.png)
 
 | Part | What it shows | Data from |
 |---|---|---|
@@ -148,7 +148,7 @@ verdict is made.
 
 ![Performance: the stored verdicts of one target](../images/3.0/screenshots/performance-verdicts.png)
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/odd-behaviour.png, the panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up. -->
+![The panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up](../images/3.1.4/screenshots/odd-behaviour.png)
 
 | Part | What it shows | Data from |
 |---|---|---|

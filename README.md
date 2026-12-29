@@ -61,10 +61,10 @@ time.
 
 ![From an alert to a passed test: an alert or an incident leads to a suggested test, you read it, start it and approve it, and the run passes](docs/images/3.0/diagrams/flow-alert-to-test.svg)
 
-| <!-- Screenshot to come: docs/images/3.1.4/screenshots/suggested-tests.png, the suggested test at the top of Resilience: stop demo-postgres without warning, and start it again after 2 seconds. --> | <!-- Screenshot to come: docs/images/3.1.4/screenshots/incidents-tools.png, the incidents of two tools: one is open and leads to a test, and two are over. --> |
+| ![The suggested test at the top of Resilience: stop demo-postgres without warning, and start it again after 2 seconds](docs/images/3.1.4/screenshots/suggested-tests.png) | ![The incidents of two tools: one is open and leads to a test, and two are over](docs/images/3.1.4/screenshots/incidents-tools.png) |
 |---|---|
 | **What to test.** Two lines: what it does, and when it passes. | **Why.** The incidents and alerts of your own tools. |
-| <!-- Screenshot to come: docs/images/3.1.4/screenshots/odd-behaviour.png, the panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up. --> | <!-- Screenshot to come: docs/images/3.1.4/screenshots/run-detection.png, the panel Detection of a run: the time to detect, and the alert that came. --> |
+| ![The panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up](docs/images/3.1.4/screenshots/odd-behaviour.png) | ![The panel Detection of a run: the time to detect, and the alert that came](docs/images/3.1.4/screenshots/run-detection.png) |
 | **[Odd behaviour](https://tumult.rs/guides/odd-behaviour.html).** What is not as usual, and what will reach its limit. | **[Time to detect](https://tumult.rs/guides/receive-alerts.html).** How fast your monitoring saw the test. |
 
 Try it in the demo, with made-up incidents, and follow

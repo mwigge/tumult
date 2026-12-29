@@ -33,7 +33,7 @@ incident.io. Its incidents are made up, and every page says so.
 Open **Incidents**. PagerDuty says that `demo-postgres` is down. The incident is
 open, and its last column has a test.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/incidents-tools.png, the incidents of two tools: one is open and leads to a test, and two are over. -->
+![The incidents of two tools: one is open and leads to a test, and two are over](../images/3.1.4/screenshots/incidents-tools.png)
 
 An alert works the same way. Do you want to send one too? See
 [Send an alert to the demo](#send-an-alert-to-the-demo).
@@ -43,21 +43,21 @@ An alert works the same way. Do you want to send one too? See
 Open **Resilience**. The suggestion is at the top: what the test does, and when it
 passes. It repeats what went wrong. It does not say what the cause was.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/suggested-tests.png, the suggested test at the top of Resilience: stop demo-postgres without warning, and start it again after 2 seconds. -->
+![The suggested test at the top of Resilience: stop demo-postgres without warning, and start it again after 2 seconds](../images/3.1.4/screenshots/suggested-tests.png)
 
 ## 3. Read what it does
 
 Press **See the test**. You read each step, why Tumult suggests it, and what may
 feel it. Nothing is kept and nothing starts.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/suggested-test.png, the page of a suggested test: when it passes, the button Start this test, why, and what it does step by step. -->
+![The page of a suggested test: when it passes, the button Start this test, why, and what it does step by step](../images/3.1.4/screenshots/suggested-test.png)
 
 ## 4. Start it
 
 Press **Start this test**. The run now waits. Nothing happens to the database
 before a person approves it.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/test-asked.png, the page of the run that waits: it says who may approve it and what the run plans to touch. -->
+![The page of the run that waits: it says who may approve it and what the run plans to touch](../images/3.1.4/screenshots/test-asked.png)
 
 ## 5. Approve it
 
@@ -66,7 +66,7 @@ is not production, so you may approve your own run. In
 [production](../architecture/runs-and-approvals.md#who-may-approve-a-run)
 another person does.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/test-approve.png, the approval chain of the run with a note and the buttons Approve, Reject and Break glass. -->
+![The approval chain of the run with a note and the buttons Approve, Reject and Break glass](../images/3.1.4/screenshots/test-approve.png)
 
 ## 6. It passed
 
@@ -113,7 +113,7 @@ curl -X POST "$URL/api/alerts/alertmanager" \
 Open **Alerts**. The alert is there with **See the test**. It tells of the same
 trouble as the incident, so there is still one suggestion, and it counts both.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/alerts.png, the page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to. -->
+![The page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to](../images/3.1.4/screenshots/alerts.png)
 
 ## Now with your own tools
 

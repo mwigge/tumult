@@ -55,7 +55,7 @@ to. In the demo, add `COMPOSE_PROFILES=incident-stand-ins` to see made-up
 incidents. [From an alert to a passed test](alert-to-passed-test.md) walks it in
 six steps.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/alerts.png, the page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to. -->
+![The page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to](../images/3.1.4/screenshots/alerts.png)
 
 ### Resilience
 

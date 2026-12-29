@@ -210,8 +210,7 @@
    ],
    "shows": [
     "h2:has-text(\"Regulatory\")"
-   ],
-   "old": "The charts have a sign before each name, a legend and other colours, and the tables have borders"
+   ]
   },
   {
    "name": "login",
@@ -228,8 +227,7 @@
    "route": "/",
    "shows": [
     ".panel:has(h2:has-text(\"Runs per day\"))"
-   ],
-   "old": "The change on a key number says better or worse, and the bars have stripes and other colours"
+   ]
   },
   {
    "name": "overview-dark",
@@ -238,17 +236,7 @@
    "theme": "dark",
    "shows": [
     ".panel:has(h2:has-text(\"Runs per day\"))"
-   ],
-   "old": "The change on a key number says better or worse, and the bars have stripes and other colours"
-  },
-  {
-   "name": "posture",
-   "group": "docs",
-   "route": "/resilience",
-   "shows": [
-    ".panel:has(h2:has-text(\"Top risks\"))"
-   ],
-   "old": "Suggested tests come first, the first 15 risks show, and the coverage gaps are a table with a word and a sign"
+   ]
   },
   {
    "name": "posture-suppressed",
@@ -268,8 +256,7 @@
    ],
    "shows": [
     "h2:has-text(\"Accepted for now\")"
-   ],
-   "old": "The list of risks shows the first 15, and the page has new tables"
+   ]
   },
   {
    "name": "posture-score",
@@ -284,8 +271,7 @@
    ],
    "shows": [
     "h2:has-text(\"Objectives\")"
-   ],
-   "old": "The objectives are a table with a word and a sign for each verdict"
+   ]
   },
   {
    "name": "scores",
@@ -293,17 +279,15 @@
    "route": "/scores",
    "shows": [
     "h1:has-text(\"Scores\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "scores-teams",
    "group": "docs",
    "route": "/scores?node=platform",
    "shows": [
-    "[data-testid=score-number]"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+    "th:has-text(\"Weakest member\")"
+   ]
   },
   {
    "name": "scores-dora",
@@ -312,8 +296,7 @@
    "height": 1180,
    "shows": [
     "[data-testid=dora-header]"
-   ],
-   "old": "The ring of the gauge names the level and the target, and has a legend"
+   ]
   },
   {
    "name": "scores-dora-scenarios",
@@ -328,8 +311,7 @@
    ],
    "shows": [
     "[data-testid=dora-scenarios]"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "scores-dora-test-types",
@@ -344,8 +326,7 @@
    ],
    "shows": [
     "[data-testid=dora-test-types]"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "scores-maturity",
@@ -360,8 +341,7 @@
    ],
    "shows": [
     "[data-testid=dora-maturity]"
-   ],
-   "old": "The ring of the gauge names the level and the target, and has a legend"
+   ]
   },
   {
    "name": "starmap",
@@ -370,8 +350,7 @@
    "height": 1026,
    "shows": [
     "[data-testid=starmap-legend]"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "starmap-risk",
@@ -380,8 +359,7 @@
    "height": 1026,
    "shows": [
     "[data-testid=starmap-legend]"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "starmap-focus",
@@ -395,8 +373,7 @@
    ],
    "shows": [
     "[data-testid=starmap-drawer]"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "performance",
@@ -405,8 +382,7 @@
    "height": 990,
    "shows": [
     "[data-testid=verdict-badge]"
-   ],
-   "old": "The page starts with the panel Odd behaviour and limits"
+   ]
   },
   {
    "name": "performance-verdicts",
@@ -421,8 +397,7 @@
    ],
    "shows": [
     "h2:has-text(\"Stored verdicts\")"
-   ],
-   "old": "The page starts with the panel Odd behaviour and limits"
+   ]
   },
   {
    "name": "experiments",
@@ -431,8 +406,7 @@
    "height": 914,
    "shows": [
     "a.row-link"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "run-detail",
@@ -444,8 +418,7 @@
    ],
    "may": [
     "empty"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "experiment-evidence",
@@ -454,8 +427,7 @@
    "height": 1400,
    "shows": [
     "[data-testid=evidence-load]"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "run-dr",
@@ -464,8 +436,7 @@
    "height": 816,
    "shows": [
     "[data-testid=evidence-objectives]"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "author",
@@ -473,8 +444,7 @@
    "route": "/author",
    "shows": [
     "td.mono:has-text(\"add-latency\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "author-new",
@@ -527,8 +497,7 @@
    ],
    "shows": [
     "button:has-text(\"Generate TOON\")"
-   ],
-   "old": "The fields of the action keep their distance"
+   ]
   },
   {
    "name": "runs-new",
@@ -564,8 +533,7 @@
    "depends": [
     "self-approval",
     "words"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "run-pending-approval",
@@ -581,8 +549,7 @@
    ],
    "depends": [
     "self-approval"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "approvals",
@@ -596,8 +563,7 @@
    "depends": [
     "self-approval",
     "words"
-   ],
-   "old": "An allowed test says for which values, and an opened request starts with what the test does"
+   ]
   },
   {
    "name": "runs",
@@ -605,8 +571,7 @@
    "route": "/runs",
    "shows": [
     "a.row-link"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "dr",
@@ -615,8 +580,7 @@
    "height": 1100,
    "shows": [
     "h2:has-text(\"Due register\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "incidents",
@@ -627,8 +591,7 @@
     "[data-testid=incident-feed]",
     "th:has-text(\"Late reports\")",
     "a:text-is(\"DEMO-INC-1\")"
-   ],
-   "old": "The page has a panel for the incidents of tools"
+   ]
   },
   {
    "name": "incident-detail",
@@ -637,8 +600,7 @@
    "height": 1100,
    "shows": [
     "[data-testid=incident-loop]"
-   ],
-   "old": "The page has the panel What went wrong, and the missing test"
+   ]
   },
   {
    "name": "manual",
@@ -662,8 +624,7 @@
    ],
    "depends": [
     "self-approval"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "gamedays",
@@ -671,8 +632,7 @@
    "route": "/gamedays",
    "shows": [
     "a.row-link"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "gameday-detail",
@@ -684,8 +644,7 @@
    "depends": [
     "self-approval",
     "words"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "schedules",
@@ -697,8 +656,7 @@
    ],
    "depends": [
     "words"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "reports",
@@ -711,8 +669,7 @@
    ],
    "shows": [
     "button.row-button"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "report-html",
@@ -721,8 +678,7 @@
    "height": 1400,
    "shows": [
     "h1"
-   ],
-   "old": "The charts have a sign before each name, a legend and other colours, and the tables have borders"
+   ]
   },
   {
    "name": "report-dr-test",
@@ -792,8 +748,7 @@
     {
      "click": "button:text-is(\"1h\")"
     }
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "logs",
@@ -801,8 +756,7 @@
    "route": "/logs",
    "shows": [
     "h1:has-text(\"Logs\")"
-   ],
-   "old": "The bars of errors have stripes"
+   ]
   },
   {
    "name": "metrics",
@@ -810,8 +764,7 @@
    "route": "/metrics",
    "shows": [
     "h1:has-text(\"Metrics\")"
-   ],
-   "old": "A run is a solid, dashed or dotted line by how it ended, with a legend"
+   ]
   },
   {
    "name": "events",
@@ -819,8 +772,7 @@
    "route": "/events",
    "shows": [
     "td"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "ask",
@@ -836,8 +788,7 @@
    ],
    "shows": [
     "h1"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "users",
@@ -850,8 +801,7 @@
    ],
    "shows": [
     "td:has-text(\"erin\")"
-   ],
-   "old": "A token can be for alerts"
+   ]
   },
   {
    "name": "webhooks",
@@ -865,8 +815,7 @@
    "height": 700,
    "made": [
     "Tumult tries again, then sets the event aside"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "run-stop-confirm",
@@ -883,8 +832,7 @@
    ],
    "may": [
     "empty"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "run-stopped",
@@ -918,8 +866,7 @@
    "may": [
     "empty",
     "error"
-   ],
-   "old": "The panel Impact is new"
+   ]
   },
   {
    "name": "slos",
@@ -928,8 +875,7 @@
    "height": 900,
    "shows": [
     "a.row-link"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "run-pending-approval-prod",
@@ -947,8 +893,7 @@
    ],
    "depends": [
     "self-approval"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "dora-exports",
@@ -964,8 +909,7 @@
    "shows": [
     "[data-testid=dora-exports]",
     "button:has-text(\"Download B_06.01\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "dora-register-readiness",
@@ -1018,8 +962,7 @@
    ],
    "made": [
     "cif-0001"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "incidents-list",
@@ -1030,8 +973,7 @@
    "shows": [
     "[data-testid=incident-feed]",
     "a:text-is(\"DEMO-INC-1\")"
-   ],
-   "old": "The page has a panel for the incidents of tools"
+   ]
   },
   {
    "name": "dr-tests-verdicts",
@@ -1053,8 +995,7 @@
    "shows": [
     "td:has-text(\"config-db yearly failover\")",
     "td:has-text(\"checkout database backup\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "starmap-broke-edge",
@@ -1069,8 +1010,7 @@
    ],
    "shows": [
     "[data-testid=starmap-drawer]"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "users-token-created",
@@ -1097,8 +1037,7 @@
    ],
    "shows": [
     "text=shown once, never stored"
-   ],
-   "old": "A token can be for alerts"
+   ]
   },
   {
    "name": "reports-r6",
@@ -1114,8 +1053,7 @@
    ],
    "shows": [
     "tr:has-text(\"R6\") button.row-button"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "report-evidence-pack-dora",
@@ -1150,8 +1088,7 @@
    ],
    "shows": [
     "h3:has-text(\"Attributes\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "traces-root-span-attributes",
@@ -1166,8 +1103,7 @@
    ],
    "shows": [
     "text=resilience.outcome."
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "trace-waterfall",
@@ -1183,8 +1119,7 @@
    "shows": [
     ".wf",
     "h3:has-text(\"Attributes\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "slo-jobs-availability",
@@ -1198,8 +1133,7 @@
    "shows": [
     "h2:has-text(\"Days of the window\")",
     ".panel:has(h2:has-text(\"Versions\"))"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "slo-activate-versions",
@@ -1218,8 +1152,7 @@
    "height": 620,
    "shows": [
     "th:has-text(\"Test advice\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "slo-no-tests",
@@ -1245,8 +1178,7 @@
    ],
    "shows": [
     "button:has-text(\"Activate\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "slos-new-sli",
@@ -1280,8 +1212,7 @@
    "shows": [
     "th:has-text(\"Proposed target\")",
     "tr:has-text(\"availability\"):has-text(\"/jobs\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "slos-new-target",
@@ -1362,8 +1293,7 @@
    ],
    "made": [
     "id: my-jobs-availability"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "slo-new-review",
@@ -1452,8 +1382,7 @@
     "[data-testid=slo-tests] a.row-link",
     "h2:has-text(\"Days of the window\")",
     ".panel:has(h2:has-text(\"Versions\"))"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "dora-slo-cost",
@@ -1470,8 +1399,7 @@
    ],
    "shows": [
     "[data-testid=slo-cost]"
-   ],
-   "old": "The ring of the gauge names the level and the target, and has a legend"
+   ]
   },
   {
    "name": "oscal-results-observation",
@@ -1533,8 +1461,7 @@
    ],
    "shows": [
     "ol.risks li:has-text(\"lab-0001\")"
-   ],
-   "old": "The list of risks shows the first 15, and the coverage gaps are a new table"
+   ]
   },
   {
    "name": "author-admin-plugin",
@@ -1552,8 +1479,7 @@
    ],
    "shows": [
     "a:text-is(\"write-marker\")"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "run-refused-tool-policy",
@@ -1570,8 +1496,7 @@
    ],
    "depends": [
     "words"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "run-refused-service-function",
@@ -1588,8 +1513,7 @@
    ],
    "depends": [
     "words"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "run-blast-radius",
@@ -1599,8 +1523,7 @@
    "crop": "[data-testid=run-scope]",
    "shows": [
     "[data-testid=map-dependants]"
-   ],
-   "old": "The text of the blast radius is darker"
+   ]
   },
   {
    "name": "starmap-blast-radius",
@@ -1615,8 +1538,7 @@
    ],
    "shows": [
     "[data-testid=starmap-blast]"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "run-rollback-close",
@@ -1637,8 +1559,7 @@
    ],
    "depends": [
     "words"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "lake-archive-folder",
@@ -1683,8 +1604,7 @@
    "shows": [
     "text=Dry run it now",
     "text=registered as"
-   ],
-   "old": "The menu has the page Alerts since 3.1.4"
+   ]
   },
   {
    "name": "own-server-dry-run",
@@ -1713,8 +1633,7 @@
    "shows": [
     "button:has-text(\"Allow this test in\")",
     "h3:has-text(\"Blast radius\")"
-   ],
-   "old": "The text of the blast radius is darker"
+   ]
   },
   {
    "name": "own-server-passed",
@@ -1727,8 +1646,7 @@
    ],
    "may": [
     "empty"
-   ],
-   "old": "The panel Impact is new"
+   ]
   },
   {
    "name": "run-robustness",
@@ -1742,8 +1660,7 @@
     "text=robustness",
     "text=back-after-spike",
     ".page-head:has-text(\"completed\")"
-   ],
-   "old": "The page has the panel Detection when an alert came"
+   ]
   },
   {
    "name": "alerts",
@@ -1754,6 +1671,15 @@
     "[data-testid=connector]",
     "td:has-text(\"PostgresqlDown\")",
     "a:text-is(\"See the test\")"
+   ]
+  },
+  {
+   "name": "posture",
+   "group": "signals",
+   "route": "/resilience",
+   "shows": [
+    "[data-testid=alert-suggestions] a:text-is(\"See the test\")",
+    ".panel:has(h2:has-text(\"Top risks\"))"
    ]
   },
   {
@@ -1971,8 +1897,7 @@
    "name": "starmap-data-declared",
    "group": "mock",
    "by": "mock",
-   "script": "web/docs-shots/star-map-data.spec.ts",
-   "old": "The menu has the page Alerts since 3.1.4"
+   "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "starmap-data-drawer",
@@ -1984,15 +1909,13 @@
    "name": "starmap-data-edge",
    "group": "mock",
    "by": "mock",
-   "script": "web/docs-shots/star-map-data.spec.ts",
-   "old": "The menu has the page Alerts since 3.1.4"
+   "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "starmap-deployments",
    "group": "mock",
    "by": "mock",
-   "script": "web/docs-shots/star-map-data.spec.ts",
-   "old": "The menu has the page Alerts since 3.1.4"
+   "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "starmap-details-database",
@@ -2016,22 +1939,19 @@
    "name": "starmap-entities",
    "group": "mock",
    "by": "mock",
-   "script": "web/docs-shots/star-map-data.spec.ts",
-   "old": "The menu has the page Alerts since 3.1.4"
+   "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "starmap-ext-peer",
    "group": "mock",
    "by": "mock",
-   "script": "web/docs-shots/star-map-data.spec.ts",
-   "old": "The menu has the page Alerts since 3.1.4"
+   "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "starmap-host",
    "group": "mock",
    "by": "mock",
-   "script": "web/docs-shots/star-map-data.spec.ts",
-   "old": "The menu has the page Alerts since 3.1.4"
+   "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "starmap-possibly-same",
@@ -2043,8 +1963,7 @@
    "name": "starmap-register",
    "group": "mock",
    "by": "mock",
-   "script": "web/docs-shots/star-map-data.spec.ts",
-   "old": "The menu has the page Alerts since 3.1.4"
+   "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "demo-reset-terminal",

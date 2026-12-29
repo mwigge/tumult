@@ -109,7 +109,7 @@ Route `/drafts/{id}`, and `?version=` for one version; without it, the one asked
 for last. With the id of a candidate it shows a suggested test that has no draft
 yet. What does this test do, why, and how do I start it?
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/suggested-test.png, the page of a suggested test: when it passes, the button Start this test, why, and what it does step by step. -->
+![The page of a suggested test: when it passes, the button Start this test, why, and what it does step by step](../images/3.1.4/screenshots/suggested-test.png)
 
 | Part | What it shows | Data from |
 |---|---|---|

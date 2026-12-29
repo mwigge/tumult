@@ -12,7 +12,7 @@ The page **Incidents** shows the incidents of
 [PagerDuty](connect-pagerduty.md) and [incident.io](connect-incident-io.md)
 under **From your tools**. Each has the test it leads to, or why there is none.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/incidents-tools.png, the incidents of two tools: one is open and leads to a test, and two are over. -->
+![The incidents of two tools: one is open and leads to a test, and two are over](../images/3.1.4/screenshots/incidents-tools.png)
 
 ## From an incident to a test
 
@@ -38,7 +38,7 @@ flowchart TD
 | An alert told of the same trouble | One suggestion, which counts both |
 | It has a post-mortem | Press **Read the post-mortem**. You confirm what is true, and [the test for that](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem) takes the place of the one from the title |
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/incident-open.png, the page of an open incident of PagerDuty: what the tool says, and the missing test in two lines with the button See the test. -->
+![The page of an open incident of PagerDuty: what the tool says, and the missing test in two lines with the button See the test](../images/3.1.4/screenshots/incident-open.png)
 
 What you can do depends on the state:
 

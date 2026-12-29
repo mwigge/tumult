@@ -34,7 +34,7 @@ incident.io, with made-up incidents. Follow
 [From an alert to a passed test](../guides/alert-to-passed-test.md), or open
 **Alerts**: each connector has a line.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/alerts.png, the page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to. -->
+![The page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to](../images/3.1.4/screenshots/alerts.png)
 
 ## Connect a tool
 

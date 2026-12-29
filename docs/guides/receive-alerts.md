@@ -30,7 +30,7 @@ a link in an alert, never writes a silence and never starts a test. What it does
 > webhook: see [Connect Tumult to your tools](../operate/connect-your-tools.md).
 > An alert that comes both ways is one alert.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/alerts.png, the page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to. -->
+![The page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to](../images/3.1.4/screenshots/alerts.png)
 
 ## 1. Make a token for alerts
 
@@ -45,7 +45,7 @@ curl -X POST "$TUMULT_DAEMON_URL/api/tokens" \
   -d '{"name": "alertmanager", "kind": "alerts", "environment": "staging"}'
 ```
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/users-alert-token.png, the tokens on the page Users: one of them is for alerts, of one environment. -->
+![The tokens on the page Users: one of them is for alerts, of one environment](../images/3.1.4/screenshots/users-alert-token.png)
 
 The answer shows the token once. It opens the route for alerts and nothing
 else, and it does not expire unless you ask for it.
@@ -84,7 +84,7 @@ Put the route first. When one Alertmanager serves more environments, add a
 matcher to the route, such as `matchers: ['environment="staging"']`, and one
 receiver for each environment.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/alerts-connect.png, the page Alerts before the first alert: the lines to copy into alertmanager.yml, with the address of this Tumult. -->
+![The page Alerts before the first alert: the lines to copy into alertmanager.yml, with the address of this Tumult](../images/3.1.4/screenshots/alerts-connect.png)
 
 Mimir sends the same message.
 
@@ -199,7 +199,7 @@ once the run has ended.
 The page of the run then has the panel **Detection** with the time to detect: from
 the fault to the start of the first alert.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/run-detection.png, the panel Detection of a run: the time to detect, and the alert that came. -->
+![The panel Detection of a run: the time to detect, and the alert that came](../images/3.1.4/screenshots/run-detection.png)
 
 It is not a finding, and it changes no score. When no alert came, the panel says
 that too, so you can check the rule.

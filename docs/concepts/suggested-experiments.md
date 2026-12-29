@@ -32,7 +32,7 @@ flowchart LR
     checks -->|fail| kept[Not offered, with the reason]
 ```
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/suggested-test.png, the page of a suggested test: when it passes, the button Start this test, why, and what it does step by step. -->
+![The page of a suggested test: when it passes, the button Start this test, why, and what it does step by step](../images/3.1.4/screenshots/suggested-test.png)
 
 ## A worked example
 

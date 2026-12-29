@@ -48,7 +48,7 @@ that service and its container. So **Resilience** says:
 
 When it passes, the suggestion is gone. When the alert fires again, it returns.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/suggested-test.png, the page of a suggested test: when it passes, the button Start this test, why, and what it does step by step. -->
+![The page of a suggested test: when it passes, the button Start this test, why, and what it does step by step](../images/3.1.4/screenshots/suggested-test.png)
 
 A Viewer reads the same page, without the button.
 

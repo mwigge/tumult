@@ -1141,7 +1141,6 @@ NO_TEST_ALERT = ("HighErrorRate", "demo-app", "One of ten answers is an error")
 NOTICED_ALERT = ("JobsNotReady", "api-worker", "api-worker takes no job")
 NOTICED_RUN = "api-worker jobs SLO"
 SECOND_NS = 10**9
-STAND_INS = ("pagerduty-stand-in", "incident-io-stand-in")
 
 
 def in_words(at_ns: int) -> str:
@@ -1197,6 +1196,10 @@ def until(what: str, look) -> object:
     raise SystemExit(f"{what} did not come")
 
 
+def tool_incidents(stack: Stack) -> list[dict]:
+    return stack.admin.get("/api/incidents")["from_tools"]["incidents"]
+
+
 def group_signals(stack: Stack) -> dict:
     """Alerts of a sender, and the incidents of the stand-ins that stack.py
     connected this daemon to."""
@@ -1218,15 +1221,11 @@ def group_signals(stack: Stack) -> dict:
         ],
     )
     incidents = until(
-        "the incidents of the two stand-ins",
-        lambda: (
-            rows
-            if len(rows := stack.admin.get("/api/incidents")["from_tools"]) >= 3
-            else None
-        ),
+        "the three incidents of the stand-ins",
+        lambda: rows if len(rows := tool_incidents(stack)) >= 3 else None,
     )
-    opened = next(row for row in incidents if row["state"] == "open")
-    log(f"three alerts, and {len(incidents)} incidents of {' and '.join(STAND_INS)}")
+    opened = next(row for row in incidents if row["status"] == "open")
+    log(f"three alerts, and {len(incidents)} incidents of the two stand-ins")
     return {
         "experiment.noticed": noticed["id"],
         "incident.open.tool": opened["lei"],

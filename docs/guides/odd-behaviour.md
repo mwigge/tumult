@@ -35,7 +35,7 @@ flowchart TD
 Start [the demo](../get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
 and open **Performance**. You see three made-up services at once:
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/odd-behaviour.png, the panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up. -->
+![The panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up](../images/3.1.4/screenshots/odd-behaviour.png)
 
 | Service | What the page says |
 |---|---|
@@ -131,7 +131,7 @@ Each value has a range that is made to hold 8 of 10 days.
 Your post-mortem says what happened. Tumult proposes symptoms from its words, you
 say which are true, and it names the test that is missing.
 
-<!-- Screenshot to come: docs/images/3.1.4/screenshots/incident-post-mortem.png, the page of an incident after a read of its post-mortem: a proposed symptom with its sentence and the button Yes, that happened. -->
+![The page of an incident after a read of its post-mortem: a proposed symptom with its sentence and the button Yes, that happened](../images/3.1.4/screenshots/incident-post-mortem.png)
 
 1. Open **Incidents** and choose the incident. Link the **service** it was
    about, if it has no such link.
