@@ -141,6 +141,10 @@ on stderr says so, with the longest it waits:
 come back, the summary says so after the hypothesis line:
 `Recovery: the steady state did not come back in the 30.0 s the run watched`.
 
+A guard with [`back_within_s`](experiment-format.md#guards-and-controls) that
+saw its outage has a line too, counted from the start of the method:
+`Guard orders-db-guard: back after 5.1 s, of 10 s allowed`.
+
 A run that did not complete ends with why, and with one thing to do next.
 It names at most three steps, with the reasons that the journal keeps:
 
@@ -359,7 +363,8 @@ in [What the summary counts](../regulatory-mapping.md#what-the-summary-counts).
 ![The HTML report of one run](../images/3.0/screenshots/report-html.png)
 
 The HTML report is one file with every table and up to five charts, and
-needs no network. Its header names the target system and the environment
+needs no network. In a chart, `✓`, `×` or `–` stands before the name of what
+succeeded, failed or was skipped, and a legend says so. Its header names the target system and the environment
 of the run, when the definition declares them. `pdf` writes the HTML and
 prints how to turn it into a PDF. `junit` has one test case per step, per
 steady-state check and per objective, so a deviated run fails in CI. A
@@ -493,7 +498,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v43, newer than this build supports (v42); restore it with the build that made it, or a later one
+the backup holds a lake at schema v44, newer than this build supports (v43); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and

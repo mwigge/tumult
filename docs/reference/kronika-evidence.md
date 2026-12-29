@@ -49,7 +49,9 @@ Route `/`. How did the runs of the last day or weeks go?
   not checked after the method. So the two rates add up to 100 % when no
   run failed or halted.
 - The small number on a card is a count, percentage points (`pp`) for a
-  rate, or seconds.
+  rate, or seconds. The arrow says up or down, and a word says `better`,
+  `worse` or `no change`: more deviations are worse, more covered targets are
+  better. More or fewer experiments are neither.
 - A run is on the target list when its experiment names its target.
 
 - **API:** `GET /api/overview`.
@@ -188,7 +190,7 @@ shows the data model of the score.
 |---|---|---|
 | Heatmap | DORA articles against **Functions** or **Org units**; `/scores?view=dora&by=org` opens it by org unit | `GET /api/dora`; runs, [`manual_experiments`](../operate/lake-tables.md#manual-records), [`ict_functions`, `incident_versions`, `roi_imports`](../operate/lake-tables.md#the-register-the-score-and-dora), [`slo_definitions`](../operate/lake-tables.md#slos) |
 | Evidence drawer | Expected against actual evidence of one row, with each incident, SLO or import a feed row read; an SLO links its [SLO detail](kronika-recovery.md#slo-detail) | `GET /api/dora/{article}` |
-| Maturity level | The level from 1 to 5, the component that caps it, and four quarters of history | `GET /api/maturity`; [`maturity_daily`](../operate/lake-tables.md#the-register-the-score-and-dora) |
+| Maturity level | The level from 1 to 5 on a ring that names the level and the target, the component that caps it, and four quarters of history | `GET /api/maturity`; [`maturity_daily`](../operate/lake-tables.md#the-register-the-score-and-dora) |
 | Plan scenarios | For each critical or important function, which scenarios of RTS 2024/1774 passed, failed, are overdue or were never tested | `GET /api/dora` |
 | Feeds | Each feed of the score, connected or not, with the reason; the incident feed links [Incidents](kronika-recovery.md#incidents), the SLO feed [SLOs](kronika-recovery.md#slos) | `GET /api/dora` |
 | Downloads | **Download B_06.01**, and links to the DORA exports under `/api/dora/export/` | `GET /api/roi/b_06.01.csv`; `org.yaml`. See [Exports](../guides/dora-exports.md) |

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { DARK, LIGHT } from '../src/lib/chart-theme';
+import { BAND, DARK, LIGHT } from '../src/lib/chart-theme';
 
 const RECORDED = fileURLToPath(
     new URL('../../examples/recorded/api-saturation.journal.toon', import.meta.url),
@@ -114,16 +114,17 @@ test('the charts have the colours the browser asks for', async ({ page }) => {
 
     // Every step of the recorded run succeeded, and its load is drawn too.
     const light = await drawn(page, 'chart-timeline');
-    expect(light).toContain(LIGHT.ok);
+    // Good has one colour in both schemes, 3:1 or more on each.
+    expect(light).toContain(BAND.good);
     expect(light).toContain(LIGHT.accent);
-    expect(light).not.toContain(DARK.ok);
+    expect(light).not.toContain(DARK.accent);
 
     // A reader who changes the setting sees the charts follow it.
     await page.emulateMedia({ colorScheme: 'dark' });
-    await expect.poll(async () => drawn(page, 'chart-timeline')).toContain(DARK.ok);
+    await expect.poll(async () => drawn(page, 'chart-timeline')).toContain(DARK.accent);
     const dark = await drawn(page, 'chart-timeline');
-    expect(dark).toContain(DARK.accent);
-    expect(dark).not.toContain(LIGHT.ok);
+    expect(dark).toContain(BAND.good);
+    expect(dark).not.toContain(LIGHT.accent);
     expect(await drawn(page, 'chart-load-throughput')).toContain(DARK.fail);
 });
 
@@ -151,7 +152,7 @@ test('a bar of the timeline says what it shows when the reader points at it', as
     await page.goto(reportOf(RECORDED));
 
     // The step that ran for the whole run has the longest bar.
-    await (await widestMark(page, 'chart-timeline', LIGHT.ok)).hover();
+    await (await widestMark(page, 'chart-timeline', BAND.good)).hover();
 
     await expect(page.locator('#chart-timeline')).toContainText(
         'cpu-stress: succeeded, began at +8 ms, took 2 min 3 s',
@@ -188,7 +189,7 @@ test('a text of a journal is text in a chart, never markup', async ({ page }) =>
     expect(await drawn(page, 'chart-probes')).toContain('&lt;img src=y');
 
     // The tooltip of a bar names the step, the tooltip of a time the probes.
-    await (await widestMark(page, 'chart-timeline', LIGHT.ok)).hover();
+    await (await widestMark(page, 'chart-timeline', BAND.good)).hover();
     await expect(page.locator('#chart-timeline')).toContainText(`${step}: succeeded`);
     const probes = page.locator('#chart-probes');
     const lines = (await probes.boundingBox())!;

@@ -127,6 +127,7 @@ Set it with `tumult run --baseline-mode`.
 | `load_result` | What the load tool measured. |
 | `objectives` | A verdict per objective: met, breached or inconclusive. |
 | `halt` | The guard that stopped the run, and when. |
+| `planned_outages` | Each guard with [`back_within_s`](experiment-format.md#guards-and-controls): how long it gave the target, and after how many seconds the target was down and back. |
 | `analysis` | Only with an `estimate`: whether your guess was right. See [The estimate](experiment-format.md#the-estimate). |
 
 Read these with care:

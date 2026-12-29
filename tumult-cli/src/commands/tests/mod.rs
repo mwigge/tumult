@@ -15,6 +15,7 @@ mod run;
 mod run_auto_ingest;
 mod store;
 mod store_commands;
+mod summary;
 mod tools;
 mod trend;
 mod validate_extra;

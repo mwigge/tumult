@@ -86,6 +86,8 @@ section, footer {
   border: 1px solid var(--border);
   border-radius: 10px;
 }
+/* A table wider than a phone scrolls in its part of the report. */
+section { overflow-x: auto; }
 section.cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -112,12 +114,11 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; }
 table + h3, table + table { margin-top: 18px; }
 th, td {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   text-align: left;
   vertical-align: top;
 }
 thead th { color: var(--text-dim); font-size: 12px; font-weight: 600; }
-tbody tr:last-child > * { border-bottom: 0; }
 table.facts th { width: 240px; color: var(--text-dim); font-weight: 500; }
 tr.row-failed td:first-child { box-shadow: inset 3px 0 0 var(--fail); }
 .badge {
@@ -147,7 +148,9 @@ a { color: var(--accent); }
 footer { color: var(--text-dim); font-size: 13px; }
 footer p { margin: 0; }
 figure { margin: 0 0 16px; }
+table + figure { margin-top: 18px; }
 .chart { width: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0 0; color: var(--text-dim); font-size: 13px; }
 @media print {
   section, footer, .card { break-inside: avoid; }
 }
@@ -194,7 +197,10 @@ figure { margin: 0 0 16px; }
 <h2>Steps</h2>
 <figure>
 <div class="chart" id="chart-timeline" data-height="216" role="img" aria-label="Timeline of the run: when each step began and how long it took"></div>
-<script type="application/json" data-chart="chart-timeline">{"animation":false,"grid":{"left":12,"right":32,"top":28,"bottom":12},"tooltip":{"trigger":"item","formatter":"{b}"},"xAxis":{"type":"value","min":0,"name":"Time from the start of the run (s)","nameLocation":"middle","nameGap":28},"yAxis":{"type":"category","inverse":true,"data":["health (before)","process-still-up","cpu-stress","health (after)","load (oha)"],"axisLabel":{"width":220,"overflow":"truncate"}},"series":[{"type":"bar","stack":"run","silent":true,"itemStyle":{"color":"transparent"},"data":[0.0,0.008,0.008,122.678,0.008]},{"type":"bar","stack":"run","barMinHeight":2,"data":[{"value":0.006,"name":"health (before): succeeded, began at +0 ms, took 6 ms","itemStyle":{"color":"token:ok"}},{"value":120.023,"name":"process-still-up: succeeded, began at +8 ms, took 2 min 0 s","itemStyle":{"color":"token:ok"}},{"value":122.663,"name":"cpu-stress: succeeded, began at +8 ms, took 2 min 3 s","itemStyle":{"color":"token:ok"}},{"value":0.005,"name":"health (after): succeeded, began at +2 min 3 s, took 5 ms","itemStyle":{"color":"token:ok"}},{"value":122.67,"name":"load (oha): began at +8 ms, took 2 min 3 s","itemStyle":{"color":"token:accent"}}],"markArea":{"silent":true,"itemStyle":{"color":"token:fail","opacity":0.1},"label":{"color":"token:fail"},"data":[[{"name":"fault active","xAxis":0.008},{"xAxis":122.672}]]}}]}</script>
+<script type="application/json" data-chart="chart-timeline">{"animation":false,"grid":{"left":12,"right":32,"top":28,"bottom":12},"tooltip":{"trigger":"item","formatter":"{b}"},"xAxis":{"type":"value","min":0,"name":"Time from the start of the run (s)","nameLocation":"middle","nameGap":28},"yAxis":{"type":"category","inverse":true,"data":["✓ health (before)","✓ process-still-up","✓ cpu-stress","✓ health (after)","load (oha)"],"axisLabel":{"width":220,"overflow":"truncate"}},"series":[{"type":"bar","stack":"run","silent":true,"itemStyle":{"color":"transparent"},"data":[0.0,0.008,0.008,122.678,0.008]},{"type":"bar","stack":"run","barMinHeight":2,"data":[{"value":0.006,"name":"health (before): succeeded, began at +0 ms, took 6 ms","itemStyle":{"color":"#009E73"}},{"value":120.023,"name":"process-still-up: succeeded, began at +8 ms, took 2 min 0 s","itemStyle":{"color":"#009E73"}},{"value":122.663,"name":"cpu-stress: succeeded, began at +8 ms, took 2 min 3 s","itemStyle":{"color":"#009E73"}},{"value":0.005,"name":"health (after): succeeded, began at +2 min 3 s, took 5 ms","itemStyle":{"color":"#009E73"}},{"value":122.67,"name":"load (oha): began at +8 ms, took 2 min 3 s","itemStyle":{"color":"token:accent"}}],"markArea":{"silent":true,"itemStyle":{"color":"token:fail","opacity":0.1},"label":{"color":"token:fail"},"data":[[{"name":"fault active","xAxis":0.008},{"xAxis":122.672}]]}}]}</script>
+<p class="legend">
+<span><b style="color: #009E73">✓</b> succeeded</span>
+</p>
 </figure>
 <table>
 <thead>
@@ -218,7 +224,10 @@ figure { margin: 0 0 16px; }
 </table>
 <figure>
 <div class="chart" id="chart-headroom" data-height="122" role="img" aria-label="Headroom of each objective, in percent of its threshold"></div>
-<script type="application/json" data-chart="chart-headroom">{"animation":false,"grid":{"left":12,"right":32,"top":12,"bottom":12},"tooltip":{"trigger":"item","formatter":"{b}"},"xAxis":{"type":"value","name":"Headroom (% of the threshold)","nameLocation":"middle","nameGap":28},"yAxis":{"type":"category","inverse":true,"data":["health-survives","recovers"],"axisLabel":{"width":220,"overflow":"truncate"}},"series":[{"type":"bar","data":[{"value":5.263,"name":"health-survives: met, 1 against at least 0.95","itemStyle":{"color":"token:ok"}},{"value":0.1,"name":"recovers: met, 1 against at least 0.999","itemStyle":{"color":"token:ok"}}]}]}</script>
+<script type="application/json" data-chart="chart-headroom">{"animation":false,"grid":{"left":12,"right":32,"top":12,"bottom":12},"tooltip":{"trigger":"item","formatter":"{b}"},"xAxis":{"type":"value","name":"Headroom (% of the threshold)","nameLocation":"middle","nameGap":28},"yAxis":{"type":"category","inverse":true,"data":["✓ health-survives","✓ recovers"],"axisLabel":{"width":220,"overflow":"truncate"}},"series":[{"type":"bar","data":[{"value":5.263,"name":"health-survives: met, 1 against at least 0.95","itemStyle":{"color":"#009E73"}},{"value":0.1,"name":"recovers: met, 1 against at least 0.999","itemStyle":{"color":"#009E73"}}]}]}</script>
+<p class="legend">
+<span><b style="color: #009E73">✓</b> met</span>
+</p>
 </figure>
 <table>
 <thead>
@@ -281,10 +290,10 @@ figure { margin: 0 0 16px; }
 </table>
 <table>
 <thead>
-<tr><th>Probe</th><th>Samples</th><th>Mean</th><th>Min</th><th>Max</th><th>Error rate</th><th>Breaches</th><th>First breach</th></tr>
+<tr><th>Probe</th><th>Before</th><th>Samples</th><th>Mean</th><th>Min</th><th>Max</th><th>Error rate</th><th>Breaches</th><th>First breach</th></tr>
 </thead>
 <tbody>
-<tr><td>health</td><td>121</td><td>21.3 ms</td><td>6.0 ms</td><td>97.0 ms</td><td>0.00 %</td><td>0</td><td></td></tr>
+<tr><td>health</td><td>6.0 ms</td><td>121</td><td>21.3 ms</td><td>6.0 ms</td><td>97.0 ms</td><td>0.00 %</td><td>0</td><td></td></tr>
 </tbody>
 </table>
 <h3>After the fault</h3>
@@ -292,9 +301,9 @@ figure { margin: 0 0 16px; }
 <tbody>
 <tr><th>Watched for</th><td>6 ms</td></tr>
 <tr><th>Samples</th><td>1</td></tr>
-<tr><th>Recovery time</th><td>0 ms</td></tr>
+<tr><th>Recovery, from the end of the method</th><td>0 ms</td></tr>
 <tr><th>Full recovery</th><td>yes</td></tr>
-<tr><th>MTTR</th><td>0 ms</td></tr>
+<tr><th>Recovery, from the first failed read</th><td>0 ms</td></tr>
 </tbody>
 </table>
 <table>

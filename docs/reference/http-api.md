@@ -296,7 +296,7 @@ breaks the glass.
 | `GET /api/runs` | viewer | The runs, newest first, each with who asked for it (`requested_by`). Query: `state`, `limit`, `gameday_id`, `registry_id`. |
 | `GET /api/runs/{id}` | viewer | One run with its audit trail, its approval, `cannot_approve` and the `draft` it is a run of. `run.approved_by_requester` is `true` when one person asked for it and approved it. `approval.note` says so in words, or that an admin used break-glass, or that it is not known; it is `null` when another person approved it. |
 | `GET /api/runs/{id}/audit/verify` | viewer | Check the hash chain of the audit trail of a run. |
-| `GET /api/runs/{id}/impact` | viewer | What each probe of a run did, against a forecast without the fault. |
+| `GET /api/runs/{id}/impact` | viewer | How long the target of a run was down and what each check read, with the usual range where there is one. See [Read the impact](../guides/forecasting.md#read-the-impact). |
 | `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. A run that ended, or waits for its rollback, is a 409 with its `state`. |
 | `POST /api/runs/stop-all` | operator | Stop every active run. |
 | `POST /api/runs/{id}/retry-rollback` | admin | Run the stored rollback of a run in `rollback_pending` once more, after you fixed what kept it from running. See [Retry a rollback](#retry-a-rollback). |

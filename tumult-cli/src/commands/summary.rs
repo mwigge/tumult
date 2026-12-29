@@ -1,10 +1,12 @@
 //! What a run says about itself on stdout when it has ended: whether its
-//! steady state held, whether it came back while the run watched, how its
+//! steady state held, how long its target was down of the time its guard gave, whether it came back while the run watched, how its
 //! objectives came out, what it cost the SLOs they name, and what its load
 //! measured.
 
 use tumult_core::slo::SloImpact;
-use tumult_core::types::{HypothesisResult, Journal, LoadResult, NfrState, NfrVerdict, PostResult};
+use tumult_core::types::{
+    HypothesisResult, Journal, LoadResult, NfrState, NfrVerdict, PlannedOutage, PostResult,
+};
 
 use super::report::html::fmt::{latency, number, percent, rate};
 use super::report::html::measures::{must_be, observed, unmeasured};
@@ -18,6 +20,7 @@ pub(super) fn of_run(journal: &Journal) -> String {
             journal.steady_state_before.as_ref(),
             journal.steady_state_after.as_ref(),
         ),
+        journal.planned_outages.iter().map(planned_outage).collect(),
         journal
             .post_result
             .as_ref()
@@ -42,6 +45,17 @@ fn slo_budget(impact: &SloImpact) -> String {
         "SLO {}: {} of {} events bad{burned}\n",
         impact.slo_id, impact.bad_events, impact.valid_events
     )
+}
+
+/// The line of a guard that waited for its target: after how long it was back,
+/// of how long it had.
+fn planned_outage(outage: &PlannedOutage) -> String {
+    let allowed = outage.allowed_s;
+    let measured = outage.back_after_s.map_or_else(
+        || format!("not seen back in the {allowed} s it had"),
+        |back| format!("back after {back:.1} s, of {allowed} s allowed"),
+    );
+    format!("Guard {}: {measured}\n", outage.guard)
 }
 
 /// The line of a watch for recovery that ended without it, with how long

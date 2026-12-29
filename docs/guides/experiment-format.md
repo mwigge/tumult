@@ -217,7 +217,9 @@ halts the run. Such a read may take one and a half times the pause between two
 reads. The outage is over with the first healthy read: from then on
 `min_breaches` counts as in any other guard. When no read saw the outage, the
 run ends `failed`: it shows nothing. It is no recovery target, so
-the run does not become a DR test. For that, set `rto_target_s`.
+the run does not become a DR test. For that, set `rto_target_s`. The journal
+keeps when the target was back in `planned_outages`, and so do the summary of
+the run, its report and its page.
 
 | Control field | Type | What it means |
 |---|---|---|

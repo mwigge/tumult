@@ -102,7 +102,11 @@ tell two colours apart:
   there is none.
 - **Safe colours.** The boxes, the bands of a score and the lines of a chart
   take their colours from the Okabe-Ito set, which was made for this.
-- **Stripes.** The failed part of a bar has stripes, and so has its legend.
+- **Stripes and lines.** The failed part of a bar has stripes. A line that
+  marks a run is solid for a pass, dashed for a fail and dotted for no
+  evidence. The legend shows the same.
+- **Better or worse.** A change has an arrow and the word: up is not always
+  good.
 - **No verdict, no status colour.** A line that only has a name takes a colour
   of `chart.series`, never `ok`, `warn` or `fail`.
 

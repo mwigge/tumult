@@ -17,7 +17,15 @@ once, so the page of each area can link to them.
 ## Colours of a run
 
 Badges, chart bands and legends use one colour for each way a run can end.
-The colours come from `RUN_TONE` in `web/src/lib/tone.ts`.
+The colours come from `RUN_TONE` in `web/src/lib/tone.ts`. No chart rests on
+them: a chart takes a green and an orange that people with colour blindness can
+tell apart, and has a sign of its own for each end.
+
+| Ended as | In the bars of the Overview | At its start in Metrics | In the timeline of a report |
+|---|---|---|---|
+| A pass | Plain | A solid line | `✓` |
+| A fail | Stripes | A dashed line | `×` |
+| No evidence | Plain, grey | A dotted line | `–` for a skipped step |
 
 ```mermaid
 flowchart LR

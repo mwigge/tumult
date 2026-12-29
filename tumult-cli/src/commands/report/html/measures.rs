@@ -2,8 +2,9 @@
 //! and after the fault.
 
 use tumult_core::types::{
-    DuringResult, Journal, LoadExecution, LoadResult, LoadSample, NfrKind, NfrOperator, NfrState,
-    NfrVerdict, ObjectiveOutcome, PostResult, ProbeDuring, ProbePost, RequestCounts,
+    DuringResult, HypothesisResult, Journal, LoadExecution, LoadResult, LoadSample, NfrKind,
+    NfrOperator, NfrState, NfrVerdict, ObjectiveOutcome, PlannedOutage, PostResult, ProbeDuring,
+    ProbePost, RequestCounts,
 };
 
 use super::charts;
@@ -292,12 +293,17 @@ fn percentile(window: &LoadSample, latency_ms: f64) -> String {
     latency(latency_ms)
 }
 
-/// What the probes of the steady state read while the fault was active and
-/// after it.
+/// What the guards measured of the outage they waited for, and what the probes
+/// of the steady state read while the fault was active and after it.
 pub(super) fn measurements(journal: &Journal) -> String {
+    let before = journal.steady_state_before.as_ref();
     let body = [
+        Some(planned_outages(&journal.planned_outages)),
         Some(charts::probes(journal)),
-        journal.during_result.as_ref().map(during),
+        journal
+            .during_result
+            .as_ref()
+            .map(|result| during(result, before)),
         journal.post_result.as_ref().map(post),
     ]
     .into_iter()
@@ -306,7 +312,35 @@ pub(super) fn measurements(journal: &Journal) -> String {
     section("measurements", "Measurements", &body)
 }
 
-fn during(during: &DuringResult) -> String {
+/// How long each target was down, of how long its guard gave it. The times run
+/// from the start of the method.
+fn planned_outages(outages: &[PlannedOutage]) -> String {
+    let rows: String = outages.iter().map(outage_row).collect();
+    let head = [
+        "Guard",
+        "Time allowed",
+        "Down after",
+        "Back after",
+        "In time",
+    ];
+    table(&head, &rows)
+}
+
+fn outage_row(outage: &PlannedOutage) -> String {
+    let back = outage.back_after_s;
+    tr(
+        back.is_none(),
+        &[
+            text(&outage.guard),
+            seconds(outage.allowed_s),
+            seconds(outage.down_after_s),
+            back.map_or_else(|| "not back".to_string(), seconds),
+            yes_no(back.is_some()),
+        ],
+    )
+}
+
+fn during(during: &DuringResult, before: Option<&HypothesisResult>) -> String {
     let rows = [
         fact("Fault active", &seconds(during.fault_active_s)),
         fact("Sample interval", &seconds(during.sample_interval_s)),
@@ -315,10 +349,11 @@ fn during(during: &DuringResult) -> String {
     let probes: String = during
         .probes
         .iter()
-        .map(|probe| during_row(probe, during.started_at_ns))
+        .map(|probe| during_row(probe, during.started_at_ns, before))
         .collect();
     let head = [
         "Probe",
+        "Before",
         "Samples",
         "Mean",
         "Min",
@@ -334,9 +369,28 @@ fn during(during: &DuringResult) -> String {
     )
 }
 
+/// How long the check `name` took before the fault.
+fn time_before(before: Option<&HypothesisResult>, name: &str) -> String {
+    let checks = before.map_or(&[][..], |check| check.probe_results.as_slice());
+    checks
+        .iter()
+        .find(|check| check.name == name)
+        // u64 → f64: millisecond durations are far below 2^53.
+        .map(|check| {
+            #[allow(clippy::cast_precision_loss)]
+            let ms = check.duration_ms as f64;
+            latency(ms)
+        })
+        .unwrap_or_else(|| "not measured".to_string())
+}
+
 /// The row of one probe. Its first breach is given from the start of the
 /// fault.
-fn during_row(probe: &ProbeDuring, fault_started_ns: i64) -> String {
+fn during_row(
+    probe: &ProbeDuring,
+    fault_started_ns: i64,
+    before: Option<&HypothesisResult>,
+) -> String {
     let first_breach = probe
         .breached_at_ns
         .map_or_else(String::new, |at| offset(at, fault_started_ns));
@@ -344,6 +398,7 @@ fn during_row(probe: &ProbeDuring, fault_started_ns: i64) -> String {
         false,
         &[
             text(&probe.name),
+            time_before(before, &probe.name),
             probe.samples.to_string(),
             latency(probe.mean),
             latency(probe.min),
@@ -360,11 +415,15 @@ fn post(post: &PostResult) -> String {
         fact("Watched for", &seconds(post.duration_s)),
         fact("Samples", &post.samples.to_string()),
         fact(
-            "Recovery time",
+            "Recovery, from the end of the method",
             &recovery_time(post.recovery_time_s, post.full_recovery),
         ),
         fact("Full recovery", &yes_no(post.full_recovery)),
-        optional("MTTR", post.mttr_s.map(seconds)),
+        // The recovery time of every page and of the objectives.
+        optional(
+            "Recovery, from the first failed read",
+            post.mttr_s.map(seconds),
+        ),
     ]
     .concat();
     let probes: String = post.probes.iter().map(post_row).collect();
