@@ -396,7 +396,7 @@
     "div.shell > main[main].main > div.grid > section.panel > ul[list] #2 > li[listitem] > p[paragraph] #2 > a[link].btn.primary \"See the test\"": {
       "color": "rgb(255, 255, 255)",
       "font-size": "13px",
-      "display": "inline",
+      "display": "inline-block",
       "background-color": "rgb(74, 123, 164)",
       "border-top": "1px solid rgb(74, 123, 164)",
       "border-right": "1px solid rgb(74, 123, 164)",

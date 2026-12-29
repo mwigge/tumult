@@ -262,15 +262,15 @@ One row per link of an incident to a function, service, workload or test. An imp
 
 ## `incident_causes`
 
-One row per symptom that a person confirmed for an incident. The text it came from, such as a post-mortem, is not kept. A person may take it back.
+One row per symptom that a person confirmed for an incident. It has no text of the incident. The row stays when a tool takes its incident back, and a person may remove it.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
-| `lei` | `VARCHAR` | no | The legal entity of the incident. | `529900T8BM49AURSDO55` |
+| `lei` | `VARCHAR` | no | The legal entity of the incident, or `tool:` and the name of the connector. | `529900T8BM49AURSDO55` |
 | `incident_ref` | `VARCHAR` | no | The incident: field 2.1. Links to `incident_versions.incident_ref`. | `INC-1` |
 | `symptom` | `VARCHAR` | no | The name of the symptom in the table of Tumult. | `connections-full` |
 | `words_json` | `VARCHAR` | no | The words of that table that the text held, as JSON. `[]` when the person named the symptom without a text. | `["too many connections"]` |
-| `text_sha256` | `VARCHAR` | yes | The SHA-256 of the text, in lower-case hex. NULL without a text. | `5d0a...c3f2` |
+| `text_sha256` | `VARCHAR` | yes | The SHA-256 of the text, in lower-case hex. NULL without a text, and for an incident of a tool. | `5d0a...c3f2` |
 | `confirmed_by` | `VARCHAR` | no | Who confirmed it. | `olga` |
 | `confirmed_at_ns` | `BIGINT` | no | When it was confirmed, in nanoseconds since 1970 UTC. | `1772440200000000000` |
 

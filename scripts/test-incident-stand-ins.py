@@ -95,7 +95,9 @@ class StandInsTests(unittest.TestCase):
         path = f"/v1/postmortem_documents/{document}"
         self.assertIn("postmortem_document", self.read(path, INCIDENT_IO))
         text = self.read(f"{path}/content", INCIDENT_IO)["markdown"]
-        self.assertIn("## Cause", text)
+        cause = text.split("## Cause")[1]
+        # Words that Tumult knows, so its page can propose what went wrong.
+        self.assertIn("too many connections", cause)
 
 
 if __name__ == "__main__":

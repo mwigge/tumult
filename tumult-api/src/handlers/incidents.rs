@@ -903,9 +903,10 @@ fn detail_of(
 }
 
 fn no_incident(lei: &str, reference: &str) -> ApiError {
-    not_found(format!(
-        "no incident '{reference}' of the legal entity {lei}"
-    ))
+    not_found(match tumult_lake::connector_of(lei) {
+        Some(connector) => format!("no incident '{reference}' of the connector {connector}"),
+        None => format!("no incident '{reference}' of the legal entity {lei}"),
+    })
 }
 
 /// `GET /api/incidents/{lei}/{ref}`: see the module docs.

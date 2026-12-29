@@ -15,11 +15,11 @@ use crate::common::*;
 use crate::connectors::feed;
 use crate::drafts::redis;
 
-const T0: i64 = 1_795_000_000 * NS;
-const PAGER: &str = "/api/incidents/tool:pager";
+pub(crate) const T0: i64 = 1_795_000_000 * NS;
+pub(crate) const PAGER: &str = "/api/incidents/tool:pager";
 
 /// The incident `reference` with the title `title` on `cache`.
-fn incident(reference: &str, title: &str) -> ToolIncident {
+pub(crate) fn incident(reference: &str, title: &str) -> ToolIncident {
     ToolIncident {
         reference: reference.into(),
         title: title.into(),
@@ -65,7 +65,7 @@ fn as_read(seen: Vec<ToolIncident>) -> (ConnectorFeed, OutsideRead) {
 }
 
 /// Keep `seen` as the connector `pager` of staging read them.
-async fn read(srv: &TestServer, seen: Vec<ToolIncident>) {
+pub(crate) async fn read(srv: &TestServer, seen: Vec<ToolIncident>) {
     let (feed, read) = as_read(seen);
     exec_write(srv, move |writer| {
         writer
@@ -88,12 +88,12 @@ fn pager(environment: &str, feeds: Vec<&'static str>) -> ConnectorsFile {
 /// A server that knows the Redis server `cache` of staging, with a token of
 /// an admin, an operator and a viewer. Its connector `pager` reads the
 /// incidents of staging.
-async fn lab() -> (TestServer, String, String, String) {
+pub(crate) async fn lab() -> (TestServer, String, String, String) {
     lab_with(pager("staging", vec!["incidents"])).await
 }
 
 /// [`lab`] with another connectors file.
-async fn lab_with(file: ConnectorsFile) -> (TestServer, String, String, String) {
+pub(crate) async fn lab_with(file: ConnectorsFile) -> (TestServer, String, String, String) {
     let srv = spawn_server_with_connectors(file).await;
     let toon = redis("staging");
     let hash = tumult_lake::definition_hash(&toon);
@@ -348,7 +348,7 @@ async fn the_list_has_the_two_hundred_newest_incidents_of_tools() {
 }
 
 /// An incident that somebody still works on.
-fn open(reference: &str, title: &str) -> ToolIncident {
+pub(crate) fn open(reference: &str, title: &str) -> ToolIncident {
     ToolIncident {
         status: IncidentStatus::Open,
         ended_at_ns: None,

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import type { IncidentCauses, OddBehaviour } from '../src/lib/types';
 import { LEI, REFERENCE, detail } from './incidents-data';
-import { CAUSES, NOTHING_ODD, NO_CAUSES, ODD } from './odd-data';
+import { CAUSES, NOTHING_ODD, NO_CAUSES, ODD, READ } from './odd-data';
 
 // The API is mocked. The tests of the daemon prove what it answers.
 
@@ -103,15 +103,7 @@ async function openIncident(
         const [method, path] = [request.method(), url.pathname];
         if (path.endsWith('/causes/read')) {
             sent.push(`read ${request.postDataJSON().text}`);
-            const proposal = {
-                symptom: 'connections-full',
-                says: 'it has too many connections',
-                words: ['too many connections'],
-                sentence: 'The <img src=x> database had too many connections.',
-                under_a_cause: true,
-                sentences: 1,
-            };
-            await route.fulfill({ json: { text_sha256: 'abc', proposals: [proposal] } });
+            await route.fulfill({ json: READ });
             return;
         }
         if (path.endsWith('/causes') && method !== 'GET') {

@@ -1,7 +1,7 @@
 <script lang="ts">
-    // One incident of an incident tool: how it is, the test it leads to, its
-    // links and its post-mortem. The post-mortem is text of others: it is
-    // shown as it is, with no link and no markup of it.
+    // One incident of an incident tool: how it is, its links, what went wrong
+    // with the missing test, and its post-mortem. The post-mortem is text of
+    // others: it is shown as it is, with no link and no markup of it.
     import { when } from '#lib/incidents.js';
     import {
         TOOL_OUTLINE_NOTE,
@@ -12,9 +12,9 @@
     } from '#lib/tool-incidents.js';
     import type { IncidentView, ToolIncident } from '#lib/types.js';
     import { webLink } from '#lib/web-link.js';
+    import IncidentCauses from '#lib/components/IncidentCauses.svelte';
     import IncidentLinksPanel from '#lib/components/IncidentLinksPanel.svelte';
     import Panel from '#lib/components/Panel.svelte';
-    import ToolIncidentTest from '#lib/components/ToolIncidentTest.svelte';
 
     let {
         incident,
@@ -67,17 +67,21 @@
                 {/if}
             </dl>
         </Panel>
-        <Panel title="The missing test" tag="section">
-            <ToolIncidentTest test={incident.test} />
-        </Panel>
+        <IncidentLinksPanel
+            lei={incident.lei}
+            reference={incident.reference}
+            links={incident.links}
+            first="service"
+            {canLink}
+            {onchange}
+        />
     </div>
-    <IncidentLinksPanel
+    <IncidentCauses
         lei={incident.lei}
         reference={incident.reference}
         links={incident.links}
-        first="service"
-        {canLink}
-        {onchange}
+        canChange={canLink}
+        ofATool={incident}
     />
     {#if view === 'full'}
         <Panel title="Post-mortem" tag="section">

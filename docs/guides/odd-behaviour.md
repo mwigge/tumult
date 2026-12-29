@@ -128,8 +128,10 @@ Each value has a range that is made to hold 8 of 10 days.
 
 1. Open **Incidents** and choose the incident. Link the **service** it was
    about, if it has no such link.
-2. Paste the post-mortem under **What went wrong, and the missing test**, and
-   press **Read the text**.
+2. Go to **What went wrong, and the missing test**. For an incident of
+   [PagerDuty or incident.io](../operate/connect-your-tools.md#from-an-incident-to-a-test)
+   press **Read the post-mortem**: Tumult has it already. For any other one paste
+   the text and press **Read the text**.
 3. Tumult proposes up to five symptoms, each with its sentence. Press **Yes,
    that happened** where it is true. Nothing counts before that.
 4. For each confirmed symptom the page says whether a run tested it since the
@@ -148,8 +150,9 @@ You can also name a symptom without a text.
 - The part under a title such as **Root cause** or **Trigger** comes first.
 - "The disk was full" and "disk full" are the same to it. "Did not go down" is no
   proposal.
-- The text is not stored and not logged. Tumult keeps the symptom, the words
-  of its own table, the SHA-256 of the text, who confirmed it and when.
+- A text that you paste is not stored, and no text is logged. Tumult keeps the
+  symptom, the words of its own table, who confirmed it and when. For a report to
+  an authority it also keeps the SHA-256 of the text.
 
 Words can mislead: a proposal is a question, and you answer it.
 

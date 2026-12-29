@@ -5,7 +5,9 @@
 import type { Page } from '@playwright/test';
 
 import type {
+    CausesRead,
     Incident,
+    IncidentCauses,
     IncidentDetail,
     IncidentFeed,
     IncidentLinkAdded,
@@ -217,10 +219,20 @@ const me = (role: 'viewer' | 'operator') => ({
 export async function serveIncidents(
     page: Page,
     role: 'viewer' | 'operator',
-    answers: { list?: IncidentList; detail?: IncidentDetail; added?: IncidentLinkAdded } = {},
+    answers: {
+        list?: IncidentList;
+        detail?: IncidentDetail;
+        added?: IncidentLinkAdded;
+        /** The causes until one is confirmed. */
+        causes?: IncidentCauses;
+        /** The causes after that. */
+        confirmed?: IncidentCauses;
+        read?: CausesRead;
+    } = {},
 ): Promise<string[]> {
     const view = role === 'viewer' ? 'outline' : 'full';
     const asked: string[] = [];
+    let causes = answers.causes ?? NO_CAUSES;
     await page.route('**/api/**', async (route) => {
         const url = new URL(route.request().url());
         const method = route.request().method();
@@ -228,9 +240,15 @@ export async function serveIncidents(
         let body: unknown = {};
         if (url.pathname === '/api/me') body = me(role);
         else if (url.pathname === '/api/incidents') body = answers.list ?? list(view);
-        else if (method === 'POST') body = answers.added ?? { added: true, warnings: [] };
+        else if (url.pathname.endsWith('/causes/read')) {
+            asked.push(`body ${route.request().postData()}`);
+            body = answers.read;
+        } else if (method === 'POST' && url.pathname.endsWith('/causes')) {
+            causes = answers.confirmed ?? causes;
+            body = { confirmed: true };
+        } else if (method === 'POST') body = answers.added ?? { added: true, warnings: [] };
         else if (method === 'DELETE') body = { removed: true };
-        else if (url.pathname.endsWith('/causes')) body = NO_CAUSES;
+        else if (url.pathname.endsWith('/causes')) body = causes;
         else if (url.pathname.startsWith('/api/incidents/')) body = answers.detail ?? detail(view);
         await route.fulfill({ status: 200, json: body });
     });
