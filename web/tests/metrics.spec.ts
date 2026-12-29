@@ -50,6 +50,47 @@ interface Chart {
     lines: number;
 }
 
+test('metrics on a phone: the names of the runs keep apart, under a legend of one line', async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await installChartHooks(page);
+    // Four hours between runs is room for a name on a desktop, and none on a phone.
+    const apart = runs.map((run, i) => ({
+        ...run,
+        start_ns: NOW_NS - (20 - 4 * i) * HOUR_MS * 1_000_000,
+        end_ns: NOW_NS - (19 - 4 * i) * HOUR_MS * 1_000_000,
+    }));
+    await page.route('**/api/**', async (route) => {
+        const path = new URL(route.request().url()).pathname;
+        const windows = { count: apart.length, runs: apart };
+        const body = path === '/api/experiments/windows' ? windows : bodies[path];
+        await route.fulfill(body ? { json: body } : { status: 404, json: { error: 'no' } });
+    });
+    await page.goto('/metrics?name=requests');
+    const drawn = () =>
+        page.evaluate(() => {
+            const charts = (window as Window & { __tumultCharts?: Record<string, unknown> })
+                .__tumultCharts;
+            const option = charts?.['metric'] as
+                | {
+                      legend?: { type?: string }[];
+                      series?: { markLine?: { data?: { label?: { show?: boolean } }[] } }[];
+                  }
+                | undefined;
+            const lines = option?.series?.find((s) => s.markLine)?.markLine?.data ?? [];
+            return {
+                lines: lines.length,
+                named: lines.filter((line) => line.label?.show !== false).length,
+                legend: option?.legend?.[0]?.type,
+            };
+        });
+    await expect.poll(drawn).toEqual({ lines: 3, named: 1, legend: 'scroll' });
+
+    await page.setViewportSize({ width: 1440, height: 844 });
+    await expect.poll(async () => (await drawn()).named).toBe(3);
+});
+
 test('metrics: one bucket still shows the whole range and names runs apart', async ({ page }) => {
     await installChartHooks(page);
     await page.route('**/api/**', async (route) => {

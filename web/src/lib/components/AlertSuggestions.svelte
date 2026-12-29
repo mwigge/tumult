@@ -212,9 +212,8 @@
             {/if}
         {/if}
         <p class="dim">
-            Tumult never starts one by itself. <a href={ALERT_TESTS_GUIDE_URL}>
-                From an alert to a test
-            </a>
+            A suggestion never starts by itself. A person starts the test, or makes a schedule for
+            it. <a href={ALERT_TESTS_GUIDE_URL}> From an alert to a test </a>
         </p>
     {/if}
 </Panel>

@@ -190,7 +190,7 @@
     }
     .facts {
         display: grid;
-        grid-template-columns: max-content 1fr;
+        grid-template-columns: max-content minmax(0, 1fr);
         gap: var(--space-1) var(--space-4);
         margin: 0;
         font-size: var(--font-size-xs);
@@ -200,6 +200,7 @@
     }
     .facts dd {
         margin: 0;
+        overflow-wrap: anywhere;
     }
     h3 {
         margin: var(--space-4) 0 0;

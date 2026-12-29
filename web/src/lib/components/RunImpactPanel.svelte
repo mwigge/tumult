@@ -10,7 +10,14 @@
     import type { ProbeImpact, RunImpact } from '#lib/types.js';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { LegendItem } from '#lib/legend.js';
-    import { guardLook, guardText, recoveryText, valueText, worstText } from '#lib/run-impact.js';
+    import {
+        guardLook,
+        guardText,
+        recoveryText,
+        shadeOf,
+        valueText,
+        worstText,
+    } from '#lib/run-impact.js';
     import ChartLegend from './ChartLegend.svelte';
     import FanChart from './FanChart.svelte';
     import Panel from './Panel.svelte';
@@ -73,10 +80,10 @@
     /** When the readings of one check were back in their usual range. */
     function backInRange(p: ProbeImpact): string {
         const time = p.recovery?.recovery_time_s;
-        if (time != null) return `back in the usual range ${time.toFixed(1)} s after the fault`;
+        if (time != null) return `back in the usual range ${time.toFixed(1)} s after the last step`;
         return p.recovery?.status === 'unrecovered'
             ? 'not back in the usual range while the run watched'
-            : 'too few readings after the fault to tell when it was back in the usual range';
+            : 'too few readings after the last step to tell when it was back in the usual range';
     }
 
     /** The failed reads of a check, or none for a number of the load. */
@@ -88,8 +95,9 @@
     onMount(() => followTheme((next) => (theme = next)));
     const legend = $derived.by(() => {
         const t = chartTokens(theme);
-        return (range: boolean): LegendItem[] => [
+        return (shade: string, range: boolean): LegendItem[] => [
             { label: 'what the check read', color: t.text, mark: 'line' },
+            { label: shade, color: t.warn },
             ...(range
                 ? [
                       { label: 'the usual value', color: t.accent, mark: 'dashed' as const },
@@ -112,8 +120,8 @@
 
     function referenceLabel(p: ProbeImpact): string {
         return p.reference === 'post_backcast'
-            ? 'the usual range is made from the readings after the fault'
-            : 'the usual range is made from the readings before the fault';
+            ? 'the usual range is made from the readings after the last step'
+            : 'the usual range is made from the readings before the first step';
     }
 </script>
 
@@ -170,21 +178,22 @@
                 {#if p.error || !p.series || !p.fault}
                     <State kind="empty">{p.error ?? 'no comparable samples'}</State>
                 {:else}
+                    {@const shade = shadeOf(impact, p.fault)}
                     <FanChart
                         id="impact-{i}"
                         series={p.series}
                         name={p.probe}
                         unit={p.values.unit}
                         label="{p.probe}: what the check read, and its usual range where there is one"
-                        windows={[{ from: p.fault.start_ms, to: p.fault.end_ms, label: 'fault' }]}
+                        windows={shade.windows}
                         marks={marks(p)}
                     />
-                    <ChartLegend id="impact-{i}" items={legend(hasRange(p))} />
+                    <ChartLegend id="impact-{i}" items={legend(shade.label, hasRange(p))} />
                     <div class="facts" data-testid="impact-probe-{p.probe}">
                         {#if p.comparison === 'usable'}
                             <span>
-                                {pct(p.impact?.during_outside_ratio)} of the readings during the fault
-                                were outside the usual range
+                                {pct(p.impact?.during_outside_ratio)} of the readings while the steps
+                                ran were outside the usual range
                             </span>
                             <span>{backInRange(p)}</span>
                             <span>{referenceLabel(p)}</span>

@@ -73,6 +73,26 @@ export function sameText(
     );
 }
 
+/**
+ * The nodes of one target as one list, each system once and by its shortest
+ * way. They stay apart when a list is cut: what is not in it can not be told
+ * from what is in another.
+ */
+export function oneList(nodes: TargetNode[]): TargetNode[] {
+    const [first] = nodes;
+    if (!first || nodes.some((n) => n.total > n.dependants.length)) return nodes;
+    const nearest = new Map<string, MapDependant>();
+    for (const one of nodes.flatMap((n) => n.dependants)) {
+        const known = nearest.get(one.id);
+        if (!known || one.hops < known.hops) nearest.set(one.id, one);
+    }
+    const dependants = [...nearest.values()].sort(
+        (a, b) => a.hops - b.hops || a.label.localeCompare(b.label),
+    );
+    const direct = dependants.filter((one) => one.hops === 1).length;
+    return [{ ...first, total: dependants.length, direct, dependants }];
+}
+
 /** The Star Map with the blast radius of `node`, as the plan for `env` names it. */
 export function mapHref(node: Pick<TargetNode, 'id'>, env: string | null): string {
     const params = new URLSearchParams({ view: 'blast', focus: node.id });

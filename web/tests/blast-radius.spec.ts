@@ -216,6 +216,30 @@ test('a long answer says how many it leaves out', async ({ page }) => {
     await expect(map).toContainText('And 10 more.');
 });
 
+test('two nodes of one name are one list, with the note once', async ({ page }) => {
+    const outside = {
+        ...SERVICE,
+        id: 'ext:demo-postgres',
+        kind: 'ext',
+        total: 2,
+        direct: 1,
+        dependants: [service('demo-app'), service('demo-traffic', 'demo-app')],
+    };
+    await mock(page, nodes([SERVICE, outside, SYSTEM]));
+    await page.goto('/runs/run-1');
+    const map = page.getByTestId('map-dependants');
+    await expect(map.getByText('systems depend on')).toHaveText(
+        '3 systems depend on demo-postgres, 2 of them directly.',
+    );
+    await expect(map.getByRole('listitem')).toHaveCount(3);
+    await expect(map.getByText('possibly the same')).toHaveCount(1);
+    // Each node keeps its link: the map shows the way to one at a time.
+    await expect(map.getByRole('link')).toHaveText([
+        'Open the blast radius of svc:demo-postgres on the Star Map',
+        'Open the blast radius of ext:demo-postgres on the Star Map',
+    ]);
+});
+
 test('a target with no known dependant says so and promises nothing', async ({ page }) => {
     await mock(page, nodes([SYSTEM]));
     await page.goto('/runs/run-1');

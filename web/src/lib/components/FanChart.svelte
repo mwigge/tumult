@@ -36,7 +36,7 @@
         label = 'Observed series with its forecast and quantile band',
     }: {
         series: FanSeries;
-        windows?: { from: number; to: number; label?: string; color?: string }[];
+        windows?: { from: number; to: number; color?: string }[];
         thresholds?: { value: number; label?: string }[];
         marks?: { at: number; label?: string }[];
         /** What the observed line is called in the tooltip. */
@@ -52,6 +52,10 @@
     let theme = $state(chartTheme());
     onMount(() => followTheme((next) => (theme = next)));
     const t = $derived(chartTokens(theme));
+
+    // Each mark has its name on a line of its own above the plot, and the unit
+    // is above them all: on a phone they are too close to stand side by side.
+    const MARK_LINE = 14;
 
     function pairs(values: (number | null)[]): [number, number | null][] {
         return series.ts.map((x, i) => [x, values[i] ?? null]);
@@ -132,7 +136,6 @@
                           silent: true,
                           data: windows.map((w) => [
                               {
-                                  name: w.label ?? '',
                                   xAxis: w.from,
                                   itemStyle: { color: w.color ?? t.warn, opacity: 0.12 },
                               },
@@ -146,15 +149,20 @@
                           silent: true,
                           symbol: 'none',
                           lineStyle: { color: t.fail, type: 'dashed' },
-                          label: { formatter: (p: { name?: string }) => p.name ?? '' },
+                          // With no colour of its own a label gets an outline.
+                          label: {
+                              color: t.text,
+                              formatter: (p: { name?: string }) => p.name ?? '',
+                          },
                           data: [
                               ...thresholds.map((th) => ({
                                   name: th.label ?? '',
                                   yAxis: th.value,
                               })),
-                              ...marks.map((m) => ({
+                              ...marks.map((m, i) => ({
                                   name: m.label ?? '',
                                   xAxis: m.at,
+                                  label: { distance: 5 + i * MARK_LINE },
                                   lineStyle: { color: t.accent, type: 'dotted' },
                               })),
                           ],
@@ -174,10 +182,15 @@
               ]
             : [];
         return {
-            grid: { left: 48, right: 16, top: 24, bottom: 28 },
+            grid: { left: 48, right: 16, top: 24 + marks.length * MARK_LINE, bottom: 28 },
             tooltip: { trigger: 'axis', formatter: tipFormatter(pointTip) },
-            xAxis: { type: 'time' },
-            yAxis: { type: 'value', name: unit, scale: true },
+            xAxis: { type: 'time', axisLabel: { hideOverlap: true } },
+            yAxis: {
+                type: 'value',
+                name: unit,
+                nameGap: 10 + marks.length * MARK_LINE,
+                scale: true,
+            },
             series: [...bandSeries, observed, ...median],
         };
     });

@@ -53,6 +53,16 @@ async function serve(page: Page, served: Served): Promise<Record<string, unknown
     return sent;
 }
 
+test('the list says who starts a suggested test, and does not deny schedules', async ({ page }) => {
+    await serve(page, {});
+    await page.goto('/resilience');
+    const list = page.getByTestId('alert-suggestions');
+    await expect(list).toContainText(
+        'A suggestion never starts by itself. A person starts the test, or makes a schedule for it.',
+    );
+    await expect(list).not.toContainText('Tumult never starts');
+});
+
 test('a suggestion is two lines and one link to the test', async ({ page }) => {
     const sent = await serve(page, {});
     await page.goto('/resilience');
