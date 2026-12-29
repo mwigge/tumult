@@ -193,6 +193,7 @@ column experiments 25 dora_scenarios VARCHAR NULL
 column experiments 26 requested_by VARCHAR NULL
 column experiments 27 approved_by VARCHAR NULL
 column experiments 28 break_glass_by VARCHAR NULL
+column experiments 29 planned_outages VARCHAR NULL
 table forecasts
 column forecasts 1 series_key VARCHAR NOT NULL
 column forecasts 2 model VARCHAR NOT NULL
@@ -1017,4 +1018,4 @@ view column run_roots 25 span_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 26 resource_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 27 events JSON
 view column run_roots 28 journal_only BOOLEAN
-schema_meta version 42
+schema_meta version 43

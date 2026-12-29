@@ -325,7 +325,7 @@ fn assert_an_upgrade_keeps_the_runs(version: i64) {
 
     let experiments = columns_of(&store, "experiments");
     assert_eq!(
-        experiments[experiments.len() - 9..],
+        experiments[experiments.len() - 10..],
         [
             "version_shares",
             "impact_observed",
@@ -335,7 +335,8 @@ fn assert_an_upgrade_keeps_the_runs(version: i64) {
             "dora_scenarios",
             "requested_by",
             "approved_by",
-            "break_glass_by"
+            "break_glass_by",
+            "planned_outages"
         ]
     );
     let verdicts = columns_of(&store, "nfr_verdicts");

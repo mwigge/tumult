@@ -2287,6 +2287,15 @@ CREATE TABLE IF NOT EXISTS incident_texts (
     post_mortem VARCHAR
 );
 
+-- tumult-lake/migrations/V43__planned_outages.sql
+-- Step 43: a run keeps what each guard with back_within_s measured of the
+-- outage it waited for. experiments.planned_outages is a JSON list of
+-- {guard, allowed_s, down_after_s, back_after_s}, in seconds from the start of
+-- the method; back_after_s is left out for a target that was not seen back.
+-- NULL on a run without such an outage and on the rows stored before this step.
+-- Like the DDL of step 26, the statement is IF NOT EXISTS.
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS planned_outages VARCHAR;
+
 -- tumult-lake/src/sql/alerts.rs:NOTE_ALERT
 UPDATE alert_events SET
     resolved_at_ns = $1,
@@ -5812,7 +5821,7 @@ INSERT INTO experiments (experiment_id, status)
                  WHERE NOT EXISTS (SELECT 1 FROM experiments cur WHERE cur.experiment_id IS NOT DISTINCT FROM src.experiment_id);
 
 -- tumult-lake/src/duckdb_store/maintenance.rs:select_of(&experiments_schema(), "experiments")
-SELECT experiment_id, title, status, started_at_ns, ended_at_ns, duration_ms, method_step_count, rollback_count, hypothesis_before_met, hypothesis_after_met, estimate_accuracy, resilience_score, test_kind, rto_target_s, rpo_target_s, rto_measured_s, rpo_measured_s, target_version, version_source, version_shares, impact_observed, outage_started_at_ns, recovered_at_ns, mttr_s, dora_scenarios, requested_by, approved_by, break_glass_by FROM experiments;
+SELECT experiment_id, title, status, started_at_ns, ended_at_ns, duration_ms, method_step_count, rollback_count, hypothesis_before_met, hypothesis_after_met, estimate_accuracy, resilience_score, test_kind, rto_target_s, rpo_target_s, rto_measured_s, rpo_measured_s, target_version, version_source, version_shares, impact_observed, outage_started_at_ns, recovered_at_ns, mttr_s, dora_scenarios, requested_by, approved_by, break_glass_by, planned_outages FROM experiments;
 
 -- tumult-lake/src/duckdb_store/maintenance.rs:select_of(&load_results_schema(), "load_results")
 SELECT experiment_id, tool, started_at_ns, ended_at_ns, duration_s, vus, throughput_rps, latency_p50_ms, latency_p95_ms, latency_p99_ms, error_rate, total_requests, thresholds_met, aborted, truncated, planned_windows, completed_windows, unanswered_windows, lost_to_unanswered, sampled_duration_s, requests_sent, requests_ok, requests_timed_out, requests_transport, requests_http_4xx, requests_http_5xx, requests_http_other, requests_unclassified, censored_windows FROM load_results;
