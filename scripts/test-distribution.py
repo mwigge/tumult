@@ -642,9 +642,7 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(len(rule), 3, "no rule for the number of parts")
         script = "\n".join(["lines=$1", *rule, "echo $parts"])
         parts = {
-            lines: int(
-                subprocess.check_output(["bash", "-c", script, "_", str(lines)])
-            )
+            lines: int(subprocess.check_output(["bash", "-c", script, "_", str(lines)]))
             for lines in (0, 1, 3000, 21820, 200000)
         }
         self.assertEqual(parts, {0: 2, 1: 2, 3000: 6, 21820: 40, 200000: 60})

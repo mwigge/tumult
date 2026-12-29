@@ -290,9 +290,7 @@ def check_no_token_is_no_admin(stack):
         "exec", "-T", "tumult-mcp", "sh", "-c", 'echo "token=[$TUMULT_DAEMON_TOKEN]"'
     ).stdout.strip()
     stack.line(shown == "token=[]", "tumult-mcp holds no token of the daemon")
-    refused_run(
-        stack, "no-token", "TUMULT_DAEMON_TOKEN is not set", "with no token"
-    )
+    refused_run(stack, "no-token", "TUMULT_DAEMON_TOKEN is not set", "with no token")
 
 
 def check_a_wrong_token_is_refused(stack):
