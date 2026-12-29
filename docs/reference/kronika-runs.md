@@ -109,6 +109,8 @@ Route `/drafts/{id}`, and `?version=` for one version; without it, the one asked
 for last. With the id of a candidate it shows a suggested test that has no draft
 yet. What does this test do, why, and how do I start it?
 
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/suggested-test.png, the page of a suggested test: when it passes, the button Start this test, why, and what it does step by step. -->
+
 | Part | What it shows | Data from |
 |---|---|---|
 | The top | What the test does and when it passes. **Start this test** asks for the run once the dry run says that it may start (Operator). Of a suggested test it makes the draft first. Else the page says why it can not start | `GET /api/drafts/{id}` or `GET /api/candidates/{id}`; `POST /api/drafts`, `POST /api/runs`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
@@ -130,6 +132,8 @@ nothing: a run that it asks for waits for its approval, as one of New run does.
 Route `/runs/{id}`. How is one daemon run going, and who approved it?
 
 ![A stopped run: aborted in grey, rollback completed](../images/3.0/screenshots/run-stopped.png)
+
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/story-impact.png, the panel Impact: the database was back in time, and what each check read before the fault, at its highest and at the end. -->
 
 | Part | What it shows | Data from |
 |---|---|---|

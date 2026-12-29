@@ -34,6 +34,8 @@ whom to ask. An agent can not allow a test, also not for its user.
 | Allow a test for a schedule | **Schedules**: when the runs would wait, the page says so before it makes the schedule |
 | See or remove what is allowed | **Approvals**, **Allowed tests**: the test, its environment and target, who allowed it and when |
 
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/approvals-allowed.png, the list of allowed tests: each with its values, its environment and target, and who allowed it. -->
+
 ## What it changes
 
 It depends on the test and on the place. The dry run says it for your plan.

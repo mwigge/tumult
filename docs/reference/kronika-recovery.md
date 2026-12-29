@@ -111,6 +111,8 @@ loop closed?
 | Viewer | The ids, stages, dates and links. The page says the rest is hidden |
 | Operator and up | Also the text of the reports and the records of activities, and adds or removes links |
 
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/incident-open.png, the page of an open incident of PagerDuty: what the tool says, and the missing test in two lines with the button See the test. -->
+
 An incident of a tool has the route `/incidents/tool:<connector>/{ref}`. It shows
 the test it leads to, or why there is none, its links and its post-mortem. The
 post-mortem is text of the tool, for an Operator and up.
@@ -127,6 +129,8 @@ post-mortem is text of the tool, for an Operator and up.
 
 Route `/alerts`. Which alerts did my monitoring send, which came during a
 test, and which test do they lead to?
+
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/alerts.png, the page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to. -->
 
 | Part | What it shows | Data from |
 |---|---|---|

@@ -114,8 +114,7 @@ def stand_ins() -> str:
         file = folder / name
         file.touch(mode=0o600)
         file.write_text(f"{key}\n", encoding="utf-8")
-        entries.append(
-            f"""[[connector]]
+        entries.append(f"""[[connector]]
 name = "{name}"
 kind = "{kind}"
 url = "http://127.0.0.1:{server.server_port}"
@@ -124,8 +123,7 @@ environment = "demo"
 key_file = "{file}"
 read = ["incidents"]
 every_minutes = 1
-"""
-        )
+""")
     return "\n".join(entries)
 
 
