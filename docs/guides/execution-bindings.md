@@ -12,7 +12,7 @@ these **allowed tests**. The API and the files call the same thing an
 execution binding.
 
 You need none to ask for a run. Without one, an admin approves each run of the
-test, and a user who may use only some environments can not start it. Outside
+test, and a user who may use only some environments cannot start it. Outside
 production, a run of an allowed test starts at once.
 
 ## Allow a test
@@ -26,7 +26,7 @@ production, a run of an allowed test starts at once.
 4. The dry run comes back and says that the test is allowed.
 
 Only an admin who may use every environment has the button. Anyone else reads
-whom to ask. An agent can not allow a test, also not for its user.
+whom to ask. An agent cannot allow a test, also not for its user.
 
 | You want to | Go to |
 |---|---|
@@ -98,7 +98,7 @@ Any other action in the method counts as a fault of its own, and a person
 approves each run. Production and the runs of an agent do not change.
 
 Tumult takes what a step does from the manifest of its plugin, and not from
-what the file says. You can not allow a test that calls a fault a `probe`, or
+what the file says. You cannot allow a test that calls a fault a `probe`, or
 one that names another environment under `target`: the page says what to
 change.
 

@@ -77,7 +77,7 @@ a connectors file. See [Connect Tumult to your tools](../operate/connect-your-to
 
 | What changes | Who it touches | What to do |
 |---|---|---|
-| SigNoz moves from 0.87 to 0.157.2, and starts new: it can not read its old data. Krönika keeps all its data | The demo, and the observe bundle | Nothing. `make demo` names the old volumes. See [how to delete them](https://github.com/mwigge/tumult/blob/main/docker/signoz/README.md#upgrade-from-tumult-313) |
+| SigNoz moves from 0.87 to 0.157.2, and starts new: it cannot read its old data. Krönika keeps all its data | The demo, and the observe bundle | Nothing. `make demo` names the old volumes. See [how to delete them](https://github.com/mwigge/tumult/blob/main/docker/signoz/README.md#upgrade-from-tumult-313) |
 | SigNoz has an account from the start: `admin@tumult.local` with the password `Tumult-local-1` | Who made an account of their own in SigNoz | Sign in with that one, or set `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` in `.env`. Values that are there stay |
 | `make demo` stops when `SIGNOZ_PASSWORD` of `.env` is one that SigNoz refuses | A password under 12 characters, or without an upper case letter, a lower case letter, a digit or a sign | Correct it, or delete the line |
 | The profile `classic` and `make up-classic` are gone | Who runs Jaeger, Prometheus and Grafana from `docker/docker-compose.observability.yml` | Use `docker/docker-compose.grafana-full.yml`. See [the Grafana stack](../guides/grafana-stack.md) |

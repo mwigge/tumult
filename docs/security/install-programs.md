@@ -62,7 +62,7 @@ install_in[1]: test
 |---|---|
 | Off without the list | Nothing is installed by surprise |
 | A name that [counts as production](../architecture/runs-and-approvals.md#which-names-count-as-production) is refused with the file | The risk tiers use the same rule |
-| Nothing is installed when the target of the experiment, or `TUMULT_ENVIRONMENT` of Tumult itself, counts as production | A run can not call a production host a test |
+| Nothing is installed when the target of the experiment, or `TUMULT_ENVIRONMENT` of Tumult itself, counts as production | A run cannot call a production host a test |
 | The shared load of a GameDay follows its experiments: with one target in production, nothing is installed for the load | The load runs against that target |
 | The daemon takes the environment of the request, and `dev` when it names none | The dry run answers the same, and the approval binds it |
 | The CLI takes `TUMULT_ENVIRONMENT` | The `target.environment` of a file decides nothing |
@@ -78,7 +78,7 @@ program that goes missing after the approval refuses the run.
 
 The journal keeps the name, the version, the package manager and who asked,
 under `tool_policy.packages`. The audit trail of a daemon run gets
-`packages_installed`, also when the run then can not start or is stopped
+`packages_installed`, also when the run then cannot start or is stopped
 half way. The error names the packages too.
 
 ## What it can never do

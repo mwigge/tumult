@@ -126,7 +126,7 @@ and then says who put it away and why.
 `tumult_suggest_experiments` lists these tests with the others, under the rule
 `alerted-without-test`. The field `summary` has the words of the page. The names of the alerts are in one field,
 `alert_names_from_outside`: cut, without hidden characters, and in no sentence
-of Tumult. A draft holds none of them. An agent can not put a suggestion away.
+of Tumult. A draft holds none of them. An agent cannot put a suggestion away.
 
 ## Read them with the API
 

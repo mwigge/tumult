@@ -144,7 +144,7 @@ The daemon then takes the steps above:
    may still be active", and its audit trail has `rollback_failed` with the
    reason.
 
-A start of the daemon never says that a rollback is complete when it can not
+A start of the daemon never says that a rollback is complete when it cannot
 tell. It tries again at each start for every run in `rollback_pending`.
 
 ### Finish a run that waits
@@ -160,26 +160,26 @@ The retry looks again, runs the rollback steps, and ends the run when it can.
 | What you see in the error of the run | Why | What to do |
 |---|---|---|
 | "a process that a step of the run started still runs" | A process of the run lives, and no claim lets the daemon end it. The claims are gone, for example with the temp folder, or the process belongs to no claimed session | End the process. The log line `run.left_behind` gives its pid. Then retry |
-| "the service can not tell whether a process ... still runs" | One of these: the run ran on the host or in a container that may still live; the folder of the run has another owner or mode; a process in a claimed session does not show that it comes from the run; the environment of a process can not be read; this system has no `/proc` | Look for the process on the host where the run ran. The log line `run.left_behind` names the processes in doubt. Then retry: the retry ends the run |
-| "the stored traces of the run can not be read" | The recovery plan is damaged | Look for a k6, an oha or a script of the run. Then retry: the retry ends the run |
+| "the service cannot tell whether a process ... still runs" | One of these: the run ran on the host or in a container that may still live; the folder of the run has another owner or mode; a process in a claimed session does not show that it comes from the run; the environment of a process cannot be read; this system has no `/proc` | Look for the process on the host where the run ran. The log line `run.left_behind` names the processes in doubt. Then retry: the retry ends the run |
+| "the stored traces of the run cannot be read" | The recovery plan is damaged | Look for a k6, an oha or a script of the run. Then retry: the retry ends the run |
 | "an earlier version of Tumult started the run" | A run of 3.1.1 or older was active during the upgrade. It stored nothing to find its processes by | The same |
-| "the stored rollback can not run", with a step and a rule | The tool policy refuses the step, or can not be taken | Allow the step with the command in the log, then retry |
-| "the stored rollback can not run", with a variable or "configuration changed" | A listed variable is unset, or its value changed since the run | Set the variable again as it was, then retry |
-| "the stored rollback can not run", with "definition unparseable" or "invalid persisted recovery plan" | The stored plan or definition can not be read | Undo the fault by hand, then retry with `--close` |
+| "the stored rollback cannot run", with a step and a rule | The tool policy refuses the step, or cannot be taken | Allow the step with the command in the log, then retry |
+| "the stored rollback cannot run", with a variable or "configuration changed" | A listed variable is unset, or its value changed since the run | Set the variable again as it was, then retry |
+| "the stored rollback cannot run", with "definition unparseable" or "invalid persisted recovery plan" | The stored plan or definition cannot be read | Undo the fault by hand, then retry with `--close` |
 | "rollback activities failed", with the steps | A rollback step ran and failed | Fix what it needs, then retry |
 
 When nobody can tell, the retry of a person ends the run. The run and its
 audit then say that the rollback steps ran, that nobody could check for
 processes left behind, and who asked.
 
-No run waits for good. When the cause can not be fixed, undo the fault by
+No run waits for good. When the cause cannot be fixed, undo the fault by
 hand and close the run:
 
 ```bash
 tumult rollback retry <run-id> --close
 ```
 
-This tries once more. When the rollback still can not complete, the run ends
+This tries once more. When the rollback still cannot complete, the run ends
 `aborted` with the rollback status `failed`. Its error and the audit event
 `rollback_closed` say who closed it and what may still be active.
 
@@ -204,13 +204,13 @@ daemon. Its name starts with `tumult-run-plugins-`.
 | The run ends and nothing is left | It is removed |
 | The run waits | Its claims stay: at most 1025 files of 32 bytes for the run, and as many for each retry that left something. All else is removed |
 | A later look finds nothing, or a person closes the run | It is removed |
-| It, or one of its claims, is gone while the run waits | "Can not tell": the run waits for a person. Keep a cleaner of the temp folder away from it |
+| It, or one of its claims, is gone while the run waits | "Cannot tell": the run waits for a person. Keep a cleaner of the temp folder away from it |
 | It is gone after a crash, as with `PrivateTmp` under systemd | No reason to wait by itself. The daemon looks for a process with that folder in its environment, which every program of a step inherits. When it finds none, the run ends |
-| A step mounted something in it, or left a part that can not be removed | That part stays, and all else goes. Tumult never enters a mount. The event `run.folder.not_removed` in the log of the daemon names the folder and says why. Unmount it, then remove the folder by hand |
-| The daemon starts with another `TMPDIR` | "Can not tell": it reads and removes only folders in its own temp folder. Start it with the old one, then retry the rollback |
+| A step mounted something in it, or left a part that cannot be removed | That part stays, and all else goes. Tumult never enters a mount. The event `run.folder.not_removed` in the log of the daemon names the folder and says why. Unmount it, then remove the folder by hand |
+| The daemon starts with another `TMPDIR` | "Cannot tell": it reads and removes only folders in its own temp folder. Start it with the old one, then retry the rollback |
 
 A lake on a shared disk can move to another host. When both hosts have an
-`/etc/machine-id` and the two differ, the daemon can not tell what still runs
+`/etc/machine-id` and the two differ, the daemon cannot tell what still runs
 on the first host, and the run waits for a person.
 
 Both commands call `POST /api/runs/{id}/retry-rollback`. An operator, a
@@ -342,7 +342,7 @@ neither. When one part is production, the name is. A name in
 
 - One approval starts a run. An admin can approve every tier, and an approver
   can reject every tier.
-- In production you can not approve a run you asked for. Elsewhere you may:
+- In production you cannot approve a run you asked for. Elsewhere you may:
   see [who may approve a run](#who-may-approve-a-run).
 - An approval is used once, and it binds what the approver saw. See
   [what an approval binds](#what-an-approval-binds).
@@ -406,7 +406,7 @@ This rule is stricter than the one for the tiers. A part that holds `prod`,
 `production`, `prd` or `live` counts as production, as in `devprod` and also in
 `delivery`. After `non` or `pre` it does not: `nonprod`, `pre-prod`.
 
-**Tumult can not know every name.** A name such as `customer-a` counts as not
+**Tumult cannot know every name.** A name such as `customer-a` counts as not
 production. When it is production, the operator lists it:
 
 ```bash
@@ -444,7 +444,7 @@ The page of the run, its audit trail, the evidence pack, the DORA view and the
 OSCAL results use the same words.
 
 **A run that waits while you turn sign-in on.** Nobody knows who asked for it.
-For production it can not be approved any more: ask for it again, signed in.
+For production it cannot be approved any more: ask for it again, signed in.
 
 The sign-off of a [manual record](../reference/kronika-manual.md) and the
 activation of an SLO still need another person everywhere: they review
@@ -508,7 +508,7 @@ page showed, and says when the request changed and what changed.
 #### A file that keeps changing
 
 An approval holds what runs to what was approved, so a `process` step that
-names a growing log or a state file can not be approved: the 409 names the
+names a growing log or a state file cannot be approved: the 409 names the
 step and the argument each time. Do one of these:
 
 - let the program open the file itself, and leave it out of the arguments
@@ -601,7 +601,7 @@ and the answer.
 | `definition` | A check of `tumult validate` |
 | `tool.not_ready` | A step or the load needs a program that is not on the machine of the daemon, or the tool policy could not be taken |
 | `tool.docker_socket_needed` | A step gives the Docker socket to a container, as a Pumba fault does, and the steps of the daemon reach Docker another way |
-| `tool.docker_context_unknown` | Such a step, and the Docker context of the steps can not be read |
+| `tool.docker_context_unknown` | Such a step, and the Docker context of the steps cannot be read |
 | Any other `tool.<name>` | A rule of the [tool policy](../security/what-an-experiment-may-run.md) |
 | `agent.guard`, `agent.rollback`, `agent.environment`, `agent.blast_radius` | An agent asks, and the fault [lacks it](#what-an-agent-has-to-give-a-fault) |
 | `slo.not_in_use` | An objective names an SLO that is retired or not in the lake |
@@ -637,7 +637,7 @@ asked.
 - A guard looks each second. The most patient guard that ships with Tumult
   waits for 10 failed looks, so a guard that waits longer does not count.
 
-**Tumult can not judge a tolerance.** A guard whose tolerance takes every
+**Tumult cannot judge a tolerance.** A guard whose tolerance takes every
 answer passes these rules and stops nothing. Nor can it know that a rollback
 undoes this fault. The person who approves reads both.
 
@@ -654,7 +654,7 @@ is no tool that Tumult provides. Krönika says which steps are:
 | Before the run | **New run**, the page of the run, and an open row of **Approvals** | The dry run |
 | Once it started | The page of the run | The audit trail: the event `under_operator_entries`, written before the first step. Its detail is `none` for a run with no such step |
 
-The page says so when it does not know: when the plan can not be read, and
+The page says so when it does not know: when the plan cannot be read, and
 for a run of an earlier version, which keeps no such record.
 
 #### The blast radius of a plan

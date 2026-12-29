@@ -155,7 +155,7 @@ answer:
 ```
 
 The prompts `design-experiment` and `run-and-follow` walk an agent through
-this. What an agent can not do: set a path, an address or a program, change
+this. What an agent cannot do: set a path, an address or a program, change
 the text, bind, approve, or stop a run.
 
 ## Ask your agent

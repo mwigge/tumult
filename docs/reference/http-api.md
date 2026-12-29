@@ -300,7 +300,7 @@ breaks the glass.
 | `POST /api/runs/{id}/stop` | operator | Stop a run. Its rollbacks run. A run that ended, or waits for its rollback, is a 409 with its `state`. |
 | `POST /api/runs/stop-all` | operator | Stop every active run. |
 | `POST /api/runs/{id}/retry-rollback` | admin | Run the stored rollback of a run in `rollback_pending` once more, after you fixed what kept it from running. See [Retry a rollback](#retry-a-rollback). |
-| `GET /api/approvals` | viewer | The runs that wait for approval, and `daemon_environment`. `environment_notes` tells an admin of names that do not say whether they are production. In each row, `asked_by_you` says that you asked, and `needs_another_person` why the one who asked can not approve it, or `null`. |
+| `GET /api/approvals` | viewer | The runs that wait for approval, and `daemon_environment`. `environment_notes` tells an admin of names that do not say whether they are production. In each row, `asked_by_you` says that you asked, and `needs_another_person` why the one who asked cannot approve it, or `null`. |
 | `POST /api/runs/{id}/approve` | approver | Approve a run, and start it: one approval is enough. Tier T3 needs the admin role. In production you cannot approve your own run: see [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run). A plan or a tool that changed since the request, or since you read it, is a 409. |
 | `POST /api/runs/{id}/reject` | approver | Reject a run. |
 | `POST /api/runs/{id}/break-glass` | admin | Start a waiting run without an approval. The answer lists in `changed` the files that changed since the request, which the run takes as they are. A run that an approval on record can start already is a 409. |
@@ -458,8 +458,8 @@ field.
 | Field of `test` | What it says |
 |---|---|
 | `can_make` | Whether `POST /api/risks/{id}/recommend` can make the test |
-| `why_not` | Only when it can not: what is missing |
-| `what_to_do` | Only when it can not: what a person does about that, in one short line. The error of `recommend` has both |
+| `why_not` | Only when it cannot: what is missing |
+| `what_to_do` | Only when it cannot: what a person does about that, in one short line. The error of `recommend` has both |
 
 The list drafts and keeps nothing. So `recommend` can still refuse a test for a
 reason that only a draft shows, such as a program that is missing.

@@ -167,7 +167,7 @@ Before you set it:
 | SigNoz, the collectors, Grafana | Set `SIGNOZ_PASSWORD` before the first start: without it SigNoz has a password that everyone can read here. The collectors take data from anyone who reaches them. Open them only on a network you trust |
 
 Containers of the lab reach each other by name, on the `tumult-e2e` network.
-A container outside it can not reach a port on 127.0.0.1 through the address
+A container outside it cannot reach a port on 127.0.0.1 through the address
 of the host: let it join `tumult-e2e`. Kafka gives its clients the address
 `localhost:19092`, so from another machine it does not work.
 
@@ -197,7 +197,7 @@ of the host: let it join `tumult-e2e`. Kafka gives its clients the address
 | Problem | Fix |
 |---|---|
 | A port is taken | Change the port in the compose file |
-| Another machine can not reach a port | See [who can reach the ports](#who-can-reach-the-ports) |
+| Another machine cannot reach a port | See [who can reach the ports](#who-can-reach-the-ports) |
 | The build is slow | Pull the published images: `docker compose pull` |
 | Kafka is slow to start | KRaft needs about 30 seconds: `docker compose logs kafka` |
 | SigNoz takes minutes at its first start | It makes its tables. The next start takes seconds |

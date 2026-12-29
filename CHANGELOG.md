@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [3.1.4] - 2026-12-29
+
+Tumult reads the alerts and incidents of the tools you have, and suggests the test for each one. From this release on it is for Linux only.
+
 ### Breaking changes
 
 - Tumult is for Linux only. 3.1.3 is the last release for macOS: this one has no programs for it, and `install.sh` ends on a Mac before it changes anything and says what to do. A Mac user stays on 3.1.3, uses the container images, or uses a Linux machine. See [Tumult on macOS](docs/security/upgrade-to-3-1-4.md#tumult-on-macos).
@@ -14,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `tumult topology suggest` writes what one source declares, `file` by default, and no longer what other sources declare.
 - The MCP server does not start over HTTP with a shared token: `TUMULT_MCP_TOKEN`, `--token`, `TUMULT_MCP_AUTH_CONFIG`, `--auth-config` or the file `~/.tumult/mcp-auth.toml`. The message says which one is set and what to do: set `TUMULT_DAEMON_URL`, and give each user a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents). Over stdio nothing changes. See [Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md).
 - `./start.sh tumult` needs `TUMULT_MCP_DAEMON_URL`, and `./start.sh all` leaves the MCP server out without it. The fixed token `tumult-dev` is gone.
-- The SigNoz of the demo and of the observe bundle starts new. It moves from version 0.87, in an image of a third party, to the official images of version 0.157.2, and the new version can not read the old data. Krönika keeps all its data. `make demo` says so and names the old volumes, which stay until you delete them. See [Upgrade from Tumult 3.1.3](docker/signoz/README.md#upgrade-from-tumult-313).
+- The SigNoz of the demo and of the observe bundle starts new. It moves from version 0.87, in an image of a third party, to the official images of version 0.157.2, and the new version cannot read the old data. Krönika keeps all its data. `make demo` says so and names the old volumes, which stay until you delete them. See [Upgrade from Tumult 3.1.3](docker/signoz/README.md#upgrade-from-tumult-313).
 - The profile `classic` of `docker/docker-compose.observability.yml` and `make up-classic` are gone: Jaeger 1, Prometheus 2.51 and Grafana 10 get no fixes any more. Use `docker/docker-compose.grafana-full.yml`.
 - The dashboards in `docker/signoz/dashboards` need SigNoz 0.157 or newer.
 
@@ -60,7 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - A test that Tumult writes is named by what it does, such as "Freeze demo-app for 4 seconds", from the suggestion to the finished run. Its description and its blast radius are in plain words too. The steps keep the names of their functions. A draft of an older version keeps its title until you ask for the test again: see [Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md#the-daemon).
 - The page of a suggested test is short. What a reviewer needs, and the whole file, is closed at first and opens with a click or with Enter.
 - An open row of the page Approvals starts with what the test does.
-- When Tumult can not write a test, it says one thing that is missing and what to do about that, such as "Name the selector in a step of its experiment". `why_not` of a finding in `GET /api/risks` holds only what is missing, and the error of `recommend` has both.
+- When Tumult cannot write a test, it says one thing that is missing and what to do about that, such as "Name the selector in a step of its experiment". `why_not` of a finding in `GET /api/risks` holds only what is missing, and the error of `recommend` has both.
 - `GET /api/candidates/{id}` shows a suggested test as its draft would be and keeps nothing. `POST /api/runs/dry-run` takes a `candidate` in place of a `registry_id`.
 - A person can put such a suggestion away with a reason. It comes back when the alert fires again.
 - `GET /api/alerts/suggestions` and `POST /api/alerts/suggestions/{id}/put-away` do the same. Each alert in `GET /api/alerts` has `test`. `tumult recommend`, `GET /api/candidates` and `tumult_suggest_experiments` have the rule `alerted-without-test`.
@@ -91,6 +95,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - Metrics marks the start of a run with a solid, dashed or dotted line by how it ended, with a legend under the chart.
 - The charts of the HTML report have a sign before each name and a legend, and its tables have borders.
 - The green and red of these charts are now a green and an orange that people with colour blindness can tell apart.
+- The chart of a check on the panel Impact shades the time its target was away, as the guard measured it. It shaded all the steps of the run and called them "fault". Without such a guard it still shades the steps, and says so. The legend names the shade.
+- A target that the Star Map knows as two nodes of one name, such as a service and an external system, has one list of what may feel it. Each system stands there once, by its shortest way.
+- Messages say "cannot" and no longer "cannot": in Krönika, the API, the command line, the plugins and the tools for agents.
 
 ### Fixed
 
@@ -107,6 +114,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - The request history that the demo makes up for its SLOs says so, with `tumult.synthetic=true`, and never reaches SigNoz: the collector drops such spans, and `scripts/signoz-bulk-import.sh` leaves them out.
 - `scripts/signoz-bulk-import.sh` works with a new ClickHouse, which refused the events of the spans.
 - A run that passed could read "peak impact 6268x band half-width" and "recovery undetermined". The usual range was made from a single reading, so it had next to no width. A range now takes 8 readings that differ. Without one, no number is compared with it, and the panel says why.
+- The panel Impact said "No check failed" right after a target that was away for four seconds. It now adds how long the slowest check took to answer.
+- The names in that chart had a light outline that was hard to read in the dark theme. They have the colour of the other words now.
+- On a phone the times under that chart ran into each other, and so did the names of the runs in Metrics. A name with no room is left out, and its line stays. The legend of Metrics is one line that you can page through.
+- The page of an incident was a few pixels wider than a phone.
+- The page Resilience said that Tumult never starts a suggested test by itself. A schedule can start an allowed test, so it now says who starts it: a person, or the schedule that a person makes.
 
 ## [3.1.3] - 2026-12-28
 

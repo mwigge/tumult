@@ -870,7 +870,7 @@ the service files are in [Production deployment](production-deployment.md).
 | `--token <TOKEN>` | none | Over stdio only: require this bearer token, with the `operator` role. Over HTTP the server does not start with it |
 | `--auth-config <AUTH_CONFIG>` | none | Over stdio only: TOML file that gives each token a role (`viewer`, `operator`, `approver` or `admin`); wins over `--token`. Over HTTP the server does not start with it |
 | `--workspace <WORKSPACE>` | `TUMULT_MCP_WORKSPACE`, else the start folder | Folder the tools read and write files in, links included. A path that is not a folder stops the start |
-| `--tool-policy <TOOL_POLICY>` | `TUMULT_TOOL_POLICY` | Tool policy file of the operator, read when `/etc/tumult/tools.toon` is not there. When both are there, the server does not start. A run, a game day and an autopilot playbook use only the tools Tumult provides and the entries of these files. A tool call can not name a file |
+| `--tool-policy <TOOL_POLICY>` | `TUMULT_TOOL_POLICY` | Tool policy file of the operator, read when `/etc/tumult/tools.toon` is not there. When both are there, the server does not start. A run, a game day and an autopilot playbook use only the tools Tumult provides and the entries of these files. A tool call cannot name a file |
 
 ## tumult-mcp
 
@@ -947,7 +947,7 @@ describes the file and how to keep the key.
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
 | `list` | `--file <FILE>` (the file `TUMULT_CONNECTORS_FILE` names, else `~/.tumult/connectors.toml`) | Show each connector: its address, its environment, what it reads and whether it may write back. Sends nothing |
-| `check <NAME>` | `--file <FILE>` (as `list`) | Reach the tool, sign in, and say what the key may do and which role is enough. Changes nothing in the tool. Exits `1` when the tool can not be used as the file says |
+| `check <NAME>` | `--file <FILE>` (as `list`) | Reach the tool, sign in, and say what the key may do and which role is enough. Changes nothing in the tool. Exits `1` when the tool cannot be used as the file says |
 
 ## tumult org
 

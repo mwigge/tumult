@@ -147,7 +147,7 @@ which. A fault that ends by itself must also end when its step is
 killed midway, and the table says why it does. A Pumba fault stays in
 place when its step is killed, so it is never offered. A container stop
 or restart is never offered either: it may finish after its step was
-killed, and the undo can not tell.
+killed, and the undo cannot tell.
 
 A draft runs its rollbacks only once its method started. When the steady
 state fails before the fault, the target was down already, and the run
@@ -325,7 +325,7 @@ ranks every fault first, then writes drafts until the limit is full.
 A test builds a node for each shipped example with one fault, asks the
 generator, and checks that one suggestion has the same function, aims at
 the same target and probes with the same plugin. Today 6 of 36 match.
-Each miss has a kept reason, and the score can not drop below its floor.
+Each miss has a kept reason, and the score cannot drop below its floor.
 
 ## Next
 

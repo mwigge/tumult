@@ -50,7 +50,7 @@ file.
 
 The file is judged as the [tool policy file](../security/tool-policy-file.md#who-must-own-it)
 is: it and each folder above it belong to root or to the user that runs
-Tumult, and nobody else may write them. When `tumultd` can not take the file,
+Tumult, and nobody else may write them. When `tumultd` cannot take the file,
 it logs `connectors.not_taken` with the reason and runs with no connector.
 
 ## Keep the key safe

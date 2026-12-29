@@ -117,7 +117,7 @@ again within one step costs nothing.
 ## Add the sidecar
 
 `tumult-forecastd` runs a larger model beside the daemon. Start with the built-in
-one. Try the sidecar when your series have patterns it can not follow:
+one. Try the sidecar when your series have patterns it cannot follow:
 [The forecast sidecar](forecast-sidecar.md).
 
 ## Limits

@@ -102,7 +102,7 @@ shown to the key. The incident stays with its id and its times, as **taken back*
 
 - An incident that did not change for 30 days is looked for once a day.
 - Tumult needs the whole list for this. With more than 1,000 incidents in it, it
-  can not tell what is missing, and the page Alerts has a note.
+  cannot tell what is missing, and the page Alerts has a note.
 - What a person confirmed stays: it is what that person said, in the words of
   Tumult. It has no word of the post-mortem that is not in the table of Tumult, and
   no digest of it. A person can take it back.

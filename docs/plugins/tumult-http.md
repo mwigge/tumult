@@ -253,7 +253,7 @@ it judged. One refused address refuses the request.
 An address in any form counts as that address: decimal, hex, octal, or
 an IPv6 address that holds an IPv4 address (mapped, compatible, SIIT,
 NAT64 at `64:ff9b::/96` and `64:ff9b:1::/48`, 6to4 and the two addresses
-of Teredo). An operator's own NAT64 prefix can not be recognised: an address under
+of Teredo). An operator's own NAT64 prefix cannot be recognised: an address under
 it is judged as the IPv6 address it is. Private ranges such as `10.0.0.0/8`
 and `fc00::/7` have no rule of their own. Tumult knows which steps carry a
 secret from where each value of the run comes from, not by a search for

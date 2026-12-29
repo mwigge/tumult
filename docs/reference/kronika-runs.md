@@ -113,7 +113,7 @@ yet. What does this test do, why, and how do I start it?
 
 | Part | What it shows | Data from |
 |---|---|---|
-| The top | What the test does and when it passes. **Start this test** asks for the run once the dry run says that it may start (Operator). Of a suggested test it makes the draft first. Else the page says why it can not start | `GET /api/drafts/{id}` or `GET /api/candidates/{id}`; `POST /api/drafts`, `POST /api/runs`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
+| The top | What the test does and when it passes. **Start this test** asks for the run once the dry run says that it may start (Operator). Of a suggested test it makes the draft first. Else the page says why it cannot start | `GET /api/drafts/{id}` or `GET /api/candidates/{id}`; `POST /api/drafts`, `POST /api/runs`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
 | What came of it | One sentence, each run of each version, and the open risks that rest on them. Only once a run was asked for | `GET /api/drafts/{id}`; `runs` |
 | Why this test | The reasons, in words | The same |
 | What it does, step by step | What a run does, from the first check to the undo | The same |
@@ -282,7 +282,7 @@ Route `/approvals`. Which runs wait for an approval?
 | Part | What it shows | Data from |
 |---|---|---|
 | Pending requests | Each request, pinned to the hash of its plan and its tools, with each tool and its digest in short form. An open row starts with what the test does. **Approver** says who gives it: one approver, or one admin for tier T3 | `GET /api/approvals`; [`approval_requests`, `approval_decisions`, `runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
-| Approve, Reject | One approval starts the run (Approver). The person who asked for it may give it [outside production](../architecture/runs-and-approvals.md#who-may-approve-a-run). In production the page says why they can not, with no button. The line at the top says where the daemon runs | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject` |
+| Approve, Reject | One approval starts the run (Approver). The person who asked for it may give it [outside production](../architecture/runs-and-approvals.md#who-may-approve-a-run). In production the page says why they cannot, with no button. The line at the top says where the daemon runs | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject` |
 | A request that changed | That it changed, and a link to what changed. When it changed while the page was open, **Approve** waits for **I read the change** | `GET /api/approvals` |
 | No approval can release it | Why and what to do, with no **Approve** button. **Reject** stays. The run page says the same | `GET /api/approvals` |
 | Allowed tests | The [tests an admin allowed](../guides/execution-bindings.md), each with its environment, its target, who and when. **Remove** (Admin) | `GET /api/bindings`, `POST /api/bindings/{id}/delete` |

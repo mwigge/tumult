@@ -144,7 +144,7 @@ so.
 | A user makes a token for MCP only for themselves. An admin with no environments set makes any token. A token for MCP lives 90 days at most | `tumult-api/src/auth/tokens.rs` | Pass |
 | A token for MCP opens a short list of routes. None of them approves, rejects or stops a run, or breaks the glass | `tumult-api/src/auth/middleware.rs`, `tumult-api/src/mcp_reads.rs` | Pass |
 | The MCP server asks the daemon about the token on each request, so a revoked token stops at once. The token goes to the daemon only: no proxy, no redirect | `tumult-mcp/src/server/identity.rs` | Pass |
-| A caller can not use up the memory of the MCP server with sessions | `tumult-mcp/src/server/sessions.rs` | Found in this pass and fixed: one user holds at most 64 sessions, and the server 1024. One more is refused with what to do |
+| A caller cannot use up the memory of the MCP server with sessions | `tumult-mcp/src/server/sessions.rs` | Found in this pass and fixed: one user holds at most 64 sessions, and the server 1024. One more is refused with what to do |
 | An approval binds the plan, its values, the environment, the target and the digest of each tool. They are read again before the run starts | `tumult-ingest/src/runs/binding.rs` | Pass |
 | Who may approve a run in production, and outside it | `tumult-api/src/release.rs` | Pass. In production another person approves. Outside it the one who asked may approve, so there one admin can start a T3 run alone. The records say so. An environment name that Tumult does not know counts as not production, and the daemon warns of it |
 | A tool policy is read only when no other user may write the file or a folder on its way | `tumult-core/src/tool_policy/file.rs` | Found in this pass and fixed: a link that takes the place of the file while it is read is not followed |
@@ -180,7 +180,7 @@ alerts stay in the Security tab of the repository.
   `scripts/test-distribution.py` holds both rules.
 - No checkout keeps its credential, except in the job that pushes the
   recorded journals.
-- A release restores no cache: what another run wrote to a cache can not
+- A release restores no cache: what another run wrote to a cache cannot
   reach a release binary or image.
 - A release ships a CycloneDX SBOM of the source and of each image and
   platform. `SHA256SUMS.txt` holds their checksums too.
@@ -334,7 +334,7 @@ So:
 | The code of the dependencies | The 884 packages in `Cargo.lock`, unsafe code included, beyond what `cargo deny` and `cargo audit` report |
 | The images of the labs, by any tool | `labs`, `shop`, `chaos-target`, `dr-orders` and `lab-pg`. Each install builds them from the Dockerfiles below, and no release publishes them. The Labs workflow has no pinned trivy to scan them with |
 | CodeQL and zizmor, by hand | Their results come from CI |
-| PyTorch in forecastd | Its CPU build is not on PyPI, so pip-audit can not look it up |
+| PyTorch in forecastd | Its CPU build is not on PyPI, so pip-audit cannot look it up |
 | SQL | Not every statement was read to check that it binds its values |
 | The web UI code | Such as cross-site scripting, beyond CodeQL and the headers above |
 | Plugins and stores | The cloud, Kubernetes and Windows plugins, ClickHouse, and the scripts in `plugins/`, beyond CodeQL |

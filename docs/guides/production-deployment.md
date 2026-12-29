@@ -341,7 +341,7 @@ Kubernetes. When you upgrade:
 
 Each image runs as a fixed user that is not root. The compose files of the
 repository give each service a read-only root and name the paths it may
-write. The files of the image belong to root, so a step can not change
+write. The files of the image belong to root, so a step cannot change
 them, and no step can install a program.
 
 | Image | User | Writable in compose | Docker socket |
@@ -353,7 +353,7 @@ them, and no step can install a program.
 | Part | What to know |
 |---|---|
 | `/tmp` | A tmpfs: each run keeps the private copy of its plugins there. It may be mounted with `noexec`. A step then starts its programs through links to where they are installed. A program that is a script and looks for its files beside itself, such as the Kafka tools, needs a `/tmp` without `noexec`, or a `TMPDIR` on such a mount |
-| The policy files in an image | Such as `/etc/tumult/policies/demo.toon`. They belong to root with mode 0644. The service reads them and can not change them, as the tool policy asks |
+| The policy files in an image | Such as `/etc/tumult/policies/demo.toon`. They belong to root with mode 0644. The service reads them and cannot change them, as the tool policy asks |
 | The Docker socket | A service that holds it joins the group of the socket (`DOCKER_SOCKET_GID`; `make demo` sets it). Access to the socket is root on the host. Where a tool needs Docker, put a proxy before the socket, as the demo does, and never give either to the MCP server that agents talk to. List only the containers of your tests under [`targets`](../security/tool-policy-file.md): a step on any other container of that host is refused |
 | A read-only root | Set `TUMULT_FILES_DIR` to a folder the daemon may write, such as `/data/files`. A backup or a ledger of a step goes there |
 | `tumult-mcp-volumes` | A one-shot job that gives the volumes of `tumult-mcp` to its user at each start. A stack from before 3.1.2 wrote them as root |
@@ -387,7 +387,7 @@ What it does not stop:
 - It holds the socket itself, so a flaw in the proxy or in Docker is still a
   way to the host.
 
-The tool policy still judges each step first. An experiment can not set
+The tool policy still judges each step first. An experiment cannot set
 `DOCKER_HOST`: the policy file passes it to the steps under `step_env`. Pumba
 makes containers of its own, so the daemon refuses a plan with a Pumba fault
 before anyone approves it. Run those with the CLI on your machine.

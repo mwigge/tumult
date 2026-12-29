@@ -373,8 +373,8 @@ sequenceDiagram
 | Another run is refused | The `execution_hash` is good for the plan, the environment and the target of its dry run. When one of them, a value or a secret changed, or the daemon restarted, make the dry run again |
 | One key asks once | A second call with the same `request_key` gives the first run back, with `already_asked: true`, before the daemon compares the `execution_hash`. A client that got no answer calls again with the same key |
 | A key names one run for good | With another file, value, environment or target it is refused, and the refusal names the first run and its state. After a run expired, was rejected or ended, choose a new key to ask again |
-| Your agent can not approve it | You may, in Krönika, when you have the role and the run is [not for production](../architecture/runs-and-approvals.md#who-may-approve-a-run). `approval.who` says so. The daemon refuses the decision of every client that says it is an agent, as this server does for its clients |
-| Give an agent a token for MCP, not one for the API | With a token for the API, or the one a server over stdio holds, an agent has the rights of its user. The daemon refuses an agent that says what it is. It can not tell one that does not, for example a script that calls the API itself |
+| Your agent cannot approve it | You may, in Krönika, when you have the role and the run is [not for production](../architecture/runs-and-approvals.md#who-may-approve-a-run). `approval.who` says so. The daemon refuses the decision of every client that says it is an agent, as this server does for its clients |
+| Give an agent a token for MCP, not one for the API | With a token for the API, or the one a server over stdio holds, an agent has the rights of its user. The daemon refuses an agent that says what it is. It cannot tell one that does not, for example a script that calls the API itself |
 | Approved is not for good | A run can go from `queued` back to `pending_approval`, when the plan, a tool or a file changed after the approval. `trail` says what changed |
 | `approval.pin` and `approval.binding` | They say which state of the request waits: the page in Krönika shows the same |
 | `page` | The page of the run. Set `TUMULT_MCP_KRONIKA_URL` to the address of Krönika in a browser, and it is a whole link. Every caller sees it, so the server does not start when the address holds a user, a password or a query |
@@ -606,7 +606,7 @@ draft belongs to one, and shows only there.
 ## Prompts
 
 Pick a prompt in your client to start a job. The text is fixed and has a
-version in `_meta`. Each says that a model can not run or approve. Only
+version in `_meta`. Each says that a model cannot run or approve. Only
 `run-and-follow` asks for a run, once you said yes.
 
 | Prompt | Arguments | The job |
@@ -669,7 +669,7 @@ A disabled user, an expired or revoked token, or a token for the API gets a
 401.
 
 A run goes to the daemon with the token of the caller, within the role and
-environments of its user. That user is the requester, and in production can not
+environments of its user. That user is the requester, and in production cannot
 approve the run. No token for MCP approves one. The trail of the run has the event `through_agent` with the client name
 the caller stated, marked `(as stated)`, and the daemon writes the log line
 `api.run.through_agent`. Over HTTP the server has no token of its own.
@@ -737,10 +737,10 @@ and with a token for MCP your user and environments.
 
 The limits make three promises, and no more:
 
-1. Callers without a good token can not hold back a caller who is already
+1. Callers without a good token cannot hold back a caller who is already
    in, whatever they send and from however many addresses.
 2. One account that misbehaves, with any number of tokens and connections,
-   can not hold back other accounts.
+   cannot hold back other accounts.
 3. Several accounts acting together can slow the server or fill it. These
    limits do not stop that. Every call is in the audit trail under its user,
    and an admin disables the accounts.
@@ -776,7 +776,7 @@ also when the caller has gone. The second counts only the short question
 about the token, before the call starts.
 
 All users share the 10 calls that run at once. With the default of 8, one
-user can not fill them. `TUMULT_MCP_CALLS_AT_ONCE` at `0`, or at 10 or more,
+user cannot fill them. `TUMULT_MCP_CALLS_AT_ONCE` at `0`, or at 10 or more,
 lets one user fill them, and then the tools of every other user wait.
 
 | Subject | What holds |

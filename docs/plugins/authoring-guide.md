@@ -135,7 +135,7 @@ Keep `TUMULT_RUN_DIR` in the environment of the process: Tumult signals only a
 process that shows it. Always claim the session of a program that sets its
 title, such as `sshd`, nginx, PostgreSQL or Redis: the title writes over the
 environment, and without a claim nothing shows that it comes from the run. With
-the claim the run waits for a person, and its stop function must end it. A run with a process that Tumult can not end waits in
+the claim the run waits for a person, and its stop function must end it. A run with a process that Tumult cannot end waits in
 `rollback_pending`: see
 [When a run says that it is done](../architecture/runs-and-approvals.md#when-a-run-says-that-it-is-done).
 

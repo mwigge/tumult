@@ -28,7 +28,7 @@
   {
    "name": "mock",
    "stack": "mock",
-   "data": "A mocked API: states that a fresh lake can not have."
+   "data": "A mocked API: states that a fresh lake cannot have."
   },
   {
    "name": "reset",

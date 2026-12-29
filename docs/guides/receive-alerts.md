@@ -153,8 +153,8 @@ to its end.
 | The alert repeats | One more notice of the same row |
 | It fires again | A new start, so a new row |
 | Alertmanager lost it and found it again | It has the start it had, and its row is open again |
-| `max_alerts` cut the group | Tumult counts the alerts that are missing, and can not name them |
-| Its time can not be right: before the year 2000, or more than 5 minutes ahead of the clock of Tumult | It is left out |
+| `max_alerts` cut the group | Tumult counts the alerts that are missing, and cannot name them |
+| Its time cannot be right: before the year 2000, or more than 5 minutes ahead of the clock of Tumult | It is left out |
 
 ### Set the labels
 
