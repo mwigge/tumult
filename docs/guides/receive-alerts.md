@@ -8,10 +8,8 @@ summary: "Take the alerts of Alertmanager or Grafana, and see how fast your moni
 
 # Receive alerts
 
-Your alerts say what is unwell now. Send those of Alertmanager or Grafana to
-Tumult too, and it shows
-which of them came during a test, and how many seconds after the fault they
-fired.
+Send the alerts of Alertmanager or Grafana to Tumult too. It suggests a test for
+them, and says how many seconds after a fault your monitoring saw it.
 
 ```mermaid
 flowchart TD
@@ -32,6 +30,8 @@ a link in an alert, never writes a silence and never starts a test. What it does
 > webhook: see [Connect Tumult to your tools](../operate/connect-your-tools.md).
 > An alert that comes both ways is one alert.
 
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/alerts.png, the page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to. -->
+
 ## 1. Make a token for alerts
 
 Sign in to Krönika as an admin, open **Users**, and make a token. Choose
@@ -44,6 +44,8 @@ curl -X POST "$TUMULT_DAEMON_URL/api/tokens" \
   -H "Content-Type: application/json" \
   -d '{"name": "alertmanager", "kind": "alerts", "environment": "staging"}'
 ```
+
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/users-alert-token.png, the tokens on the page Users: one of them is for alerts, of one environment. -->
 
 The answer shows the token once. It opens the route for alerts and nothing
 else, and it does not expire unless you ask for it.
@@ -81,6 +83,8 @@ receivers:
 Put the route first. When one Alertmanager serves more environments, add a
 matcher to the route, such as `matchers: ['environment="staging"']`, and one
 receiver for each environment.
+
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/alerts-connect.png, the page Alerts before the first alert: the lines to copy into alertmanager.yml, with the address of this Tumult. -->
 
 Mimir sends the same message.
 
@@ -144,14 +148,13 @@ to its end.
 | First and last notice, and how many | When the messages reached Tumult |
 | What the source sent | At most 40 labels, the annotations `description` and `runbook_url`, and the link to the rule |
 
-- **A repeat** is one more notice of the same row.
-- **An alert that fires again** has a new start, so it is a new row.
-- **An alert that Alertmanager lost and found again** has the start it had, and
-  its row is open again.
-- **A group that was cut** by `max_alerts` says how many alerts are missing.
-  Tumult counts them, and can not name them.
-- **A time that can not be right**, before the year 2000 or more than 5 minutes
-  ahead of the clock of Tumult, means the alert is left out.
+| What happens | In Tumult |
+|---|---|
+| The alert repeats | One more notice of the same row |
+| It fires again | A new start, so a new row |
+| Alertmanager lost it and found it again | It has the start it had, and its row is open again |
+| `max_alerts` cut the group | Tumult counts the alerts that are missing, and can not name them |
+| Its time can not be right: before the year 2000, or more than 5 minutes ahead of the clock of Tumult | It is left out |
 
 ### Set the labels
 
@@ -168,12 +171,15 @@ Set the second one to an empty value, and the token alone decides.
 ### Text from outside
 
 The text of an alert is data of another tool. Tumult cuts it to a length, takes
-out hidden characters, and shows it as text. The value of a label whose name
-holds `password`, `secret`, `token` or `apikey` is not kept. A Viewer reads the
-name, the service, the summary and the times; the labels and the description
-are for an Operator and up. An agent reads over MCP only the names of the alerts
-that led to a suggested test, in a field for text from outside. The page **Ask**
-reads none.
+out hidden characters, and shows it as text.
+
+| Who | Reads |
+|---|---|
+| Viewer | The name, the service, the summary and the times |
+| Operator and up | The labels and the description too |
+| An agent over MCP | Only the names of the alerts that led to a suggested test, in a field for text from outside |
+| The page **Ask** | None |
+| Nobody | The value of a label whose name holds `password`, `secret`, `token` or `apikey`: it is not kept |
 
 ## Alerts during a test
 
@@ -190,10 +196,13 @@ The fault is the first action of the method. When two runs fit, the one whose
 fault came last counts. The run must be in the lake, so an alert shows its run
 once the run has ended.
 
-The page of the run then has a panel **Detection** with the time to detect:
-from the fault to the start of the first alert. It is not a finding, and it
-changes no score. When no alert came, the panel says that too, so you can check
-the rule.
+The page of the run then has the panel **Detection** with the time to detect: from
+the fault to the start of the first alert.
+
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/run-detection.png, the panel Detection of a run: the time to detect, and the alert that came. -->
+
+It is not a finding, and it changes no score. When no alert came, the panel says
+that too, so you can check the rule.
 
 The service and the time are all that link an alert to a run. An alert with
 another cause can fire in the same minutes. Check that the alert is about the

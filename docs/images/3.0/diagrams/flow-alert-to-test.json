@@ -1,0 +1,159 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "From an alert to a passed test",
+    "output": "flow-alert-to-test.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "legend": {
+      "entries": {
+        "external": {
+          "label": "Your tool"
+        },
+        "backend": {
+          "label": "Tumult step"
+        },
+        "security": {
+          "label": "A person decides"
+        },
+        "frontend": {
+          "label": "Page you open"
+        }
+      }
+    }
+  },
+  "lanes": [
+    {
+      "id": "tool",
+      "label": "Your tools"
+    },
+    {
+      "id": "tumult",
+      "label": "Tumult"
+    },
+    {
+      "id": "person",
+      "label": "You"
+    }
+  ],
+  "mainPath": [
+    "alert",
+    "table",
+    "suggest",
+    "read",
+    "approve",
+    "run",
+    "passed"
+  ],
+  "nodes": [
+    {
+      "id": "alert",
+      "lane": "tool",
+      "col": 0,
+      "type": "external",
+      "label": "Alert or incident",
+      "sublabel": "database is down"
+    },
+    {
+      "id": "table",
+      "lane": "tumult",
+      "col": 0,
+      "type": "backend",
+      "label": "Fixed table",
+      "sublabel": "symptom to test"
+    },
+    {
+      "id": "suggest",
+      "lane": "tumult",
+      "col": 1,
+      "type": "frontend",
+      "label": "Suggested test",
+      "sublabel": "in plain words"
+    },
+    {
+      "id": "read",
+      "lane": "person",
+      "col": 1,
+      "type": "security",
+      "label": "Read, start",
+      "sublabel": "nothing runs yet"
+    },
+    {
+      "id": "approve",
+      "lane": "person",
+      "col": 2,
+      "type": "security",
+      "label": "Approve",
+      "sublabel": "one person"
+    },
+    {
+      "id": "run",
+      "lane": "tumult",
+      "col": 2,
+      "type": "backend",
+      "label": "Run",
+      "sublabel": "fault, then undo"
+    },
+    {
+      "id": "passed",
+      "lane": "tumult",
+      "col": 3,
+      "type": "frontend",
+      "label": "Passed",
+      "sublabel": "back in time"
+    },
+    {
+      "id": "again",
+      "lane": "tool",
+      "col": 3,
+      "type": "external",
+      "label": "It fires again",
+      "sublabel": "the test returns"
+    }
+  ],
+  "edges": [
+    {
+      "id": "alert-table",
+      "from": "alert",
+      "to": "table",
+      "variant": "emphasis"
+    },
+    {
+      "id": "table-suggest",
+      "from": "table",
+      "to": "suggest",
+      "variant": "emphasis"
+    },
+    {
+      "id": "suggest-read",
+      "from": "suggest",
+      "to": "read",
+      "variant": "emphasis"
+    },
+    {
+      "id": "read-approve",
+      "from": "read",
+      "to": "approve",
+      "variant": "emphasis"
+    },
+    {
+      "id": "approve-run",
+      "from": "approve",
+      "to": "run",
+      "variant": "emphasis"
+    },
+    {
+      "id": "run-passed",
+      "from": "run",
+      "to": "passed",
+      "variant": "emphasis"
+    },
+    {
+      "id": "passed-again",
+      "from": "passed",
+      "to": "again",
+      "variant": "dashed"
+    }
+  ]
+}

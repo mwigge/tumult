@@ -24,48 +24,42 @@ flowchart TD
     F -->|a person| X[Run, by the normal rules]
 ```
 
-An incident of [PagerDuty or incident.io](../operate/connect-your-tools.md#from-an-incident-to-a-test)
-leads to a test the same way, by its title.
-
 A fixed table decides, and no model. A suggestion never starts by itself. It
 repeats the **symptom**. It does not say what caused the alert.
 
+> New here? [From an alert to a passed test](alert-to-passed-test.md) shows it in
+> six pictures, in the demo.
+
 ## An example
 
-1. **Connect your alerts.** A tool sends them, see
-   [Receive alerts](receive-alerts.md). Or Tumult reads them from SigNoz, see
-   [Connect Tumult to your tools](../operate/connect-your-tools.md).
-2. **Register an experiment for the service.** It tells Tumult how to reach
-   `orders-db`: here its container.
-3. **An alert comes.** `PostgresqlDown` fires on `orders-db` in `staging`.
-4. **Open Resilience.** The suggestion is two lines:
+`PostgresqlDown` fires on `orders-db` in `staging`. A registered experiment names
+that service and its container. So **Resilience** says:
 
-   > **Stop orders-db without warning, and start it again after 2 seconds**<br/>
-   > It must be back within 10 seconds. Suggested by 3 alerts in staging, the
-   > last 5m ago.
+> **Stop orders-db without warning, and start it again after 2 seconds**<br/>
+> It must be back within 10 seconds. Suggested by 3 alerts in staging, the
+> last 5m ago.
 
-5. **Press See the test.** The page says what the test does step by step, why,
-   and what may feel it. A look keeps nothing and starts nothing. The page
-   **Alerts** has the same link in the row of the alert.
-6. **Press Start this test.** Tumult keeps the test as a draft in your name and
-   asks for its run.
-7. **Approve the run.** Outside production you may approve your own run. In
-   production another person does.
+| Step | What you do | What happens |
+|---|---|---|
+| 1 | Press **See the test** | You read what it does, why, and what may feel it. A look keeps nothing. **Alerts** has the same link |
+| 2 | Press **Start this test** | Tumult keeps it as a draft in your name and asks for the run |
+| 3 | Approve the run | Outside production you may approve your own. In production another person does |
+| 4 | Read the run | The container stops, starts again, and is back in time, or not |
 
-The run stops the container, starts it again and checks that the database is
-back in time. When it passes, the suggestion is gone. When the alert fires
-again, it returns.
+When it passes, the suggestion is gone. When the alert fires again, it returns.
 
-The page of the test says why:
-
-> 3 alerts came, the first on 2026-11-18 11:06 UTC and the last on 2026-11-20
-> 09:14 UTC. What it says of orders-db: it went down, or restarts again and
-> again. This test repeats the symptom. It does not show what caused the alert.
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/suggested-test.png, the page of a suggested test: when it passes, the button Start this test, why, and what it does step by step. -->
 
 A Viewer reads the same page, without the button.
 
-The page of an incident links to such a test too, once you confirm
-[what went wrong](odd-behaviour.md#read-the-cause-from-a-post-mortem).
+## Where a suggestion comes from
+
+| Source | How |
+|---|---|
+| An alert that a tool sent | [Receive alerts](receive-alerts.md) |
+| An alert that Tumult read | [Connect Tumult to your tools](../operate/connect-your-tools.md) |
+| An incident of PagerDuty or incident.io | [By its title](../operate/incidents-of-your-tools.md#from-an-incident-to-a-test) |
+| A post-mortem, once you confirm what went wrong | [Read the cause from a post-mortem](odd-behaviour.md#read-the-cause-from-a-post-mortem) |
 
 ## When an alert leads to a test
 

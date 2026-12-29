@@ -30,6 +30,9 @@ The steps of group_docs, in order:
                   reports, with the HTML of the last three for the report
                   pictures
 
+group_signals sends alerts, and waits for the incidents of the two stand-ins
+that stack.py connects the daemon to.
+
 group_late adds what would change the pictures before it: a run that names
 an SLO, runs that the daemon refuses, a run whose rollback fails, a plugin of
 an admin, a change that asks for a re-test, calls to external peers, a
@@ -1126,4 +1129,106 @@ def group_late(stack: Stack) -> dict:
         "run.rollback": failed_rollback(stack),
         "experiment.spike": spike(stack),
         **starter(stack),
+    }
+
+
+# --- The group signals ------------------------------------------------------
+
+# An alert with the name that leads to the same test as the open incident of the
+# stand-in for PagerDuty, and one that leads to no test.
+OPEN_ALERT = ("PostgresqlDown", "demo-postgres", "demo-postgres does not answer")
+NO_TEST_ALERT = ("HighErrorRate", "demo-app", "One of ten answers is an error")
+NOTICED_ALERT = ("JobsNotReady", "api-worker", "api-worker takes no job")
+NOTICED_RUN = "api-worker jobs SLO"
+SECOND_NS = 10**9
+STAND_INS = ("pagerduty-stand-in", "incident-io-stand-in")
+
+
+def in_words(at_ns: int) -> str:
+    """A time as Alertmanager writes it."""
+    whole = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(at_ns // SECOND_NS))
+    return f"{whole}.{at_ns % SECOND_NS // 10**6:03d}Z"
+
+
+def alert(what: tuple[str, str, str], start_ns: int, end_ns: int = 0) -> dict:
+    """One alert as Alertmanager sends it. With no end it is open."""
+    name, service, summary = what
+    return {
+        "status": "resolved" if end_ns else "firing",
+        "labels": {"alertname": name, "service": service, "severity": "critical"},
+        "annotations": {"summary": summary},
+        "startsAt": in_words(start_ns),
+        "endsAt": in_words(end_ns) if end_ns else "0001-01-01T00:00:00Z",
+        "generatorURL": "",
+        "fingerprint": name.encode().hex()[:16],
+    }
+
+
+def send_alerts(stack: Stack, alerts: list[dict]) -> None:
+    """One message of Alertmanager, with a token that is for alerts."""
+    made = stack.admin.post(
+        "/api/tokens",
+        {"name": "alertmanager", "kind": "alerts", "environment": "demo"},
+    )
+    Api(stack.url, made["token"]).post(
+        "/api/alerts/alertmanager",
+        {
+            "version": "4",
+            "groupKey": "docs",
+            "truncatedAlerts": 0,
+            "status": "firing",
+            "receiver": "tumult",
+            "groupLabels": {},
+            "commonLabels": {},
+            "commonAnnotations": {},
+            "externalURL": "",
+            "alerts": alerts,
+        },
+    )
+
+
+def until(what: str, look) -> object:
+    """What `look` finds, once it is there."""
+    for _ in range(150):
+        found = look()
+        if found:
+            return found
+        time.sleep(1)
+    raise SystemExit(f"{what} did not come")
+
+
+def group_signals(stack: Stack) -> dict:
+    """Alerts of a sender, and the incidents of the stand-ins that stack.py
+    connected this daemon to."""
+    now = time.time_ns()
+    noticed = newest_run(stack, NOTICED_RUN)
+    fault = noticed["started_ns"] + 3 * SECOND_NS
+    send_alerts(
+        stack,
+        [
+            alert(OPEN_ALERT, now - 2 * MINUTE_NS),
+            alert(NO_TEST_ALERT, now - 200 * MINUTE_NS, now - 190 * MINUTE_NS),
+            alert(NOTICED_ALERT, fault, fault + 20 * SECOND_NS),
+        ],
+    )
+    until(
+        "the alert during a run",
+        lambda: [
+            row for row in stack.admin.get("/api/alerts")["alerts"] if row.get("run")
+        ],
+    )
+    incidents = until(
+        "the incidents of the two stand-ins",
+        lambda: (
+            rows
+            if len(rows := stack.admin.get("/api/incidents")["from_tools"]) >= 3
+            else None
+        ),
+    )
+    opened = next(row for row in incidents if row["state"] == "open")
+    log(f"three alerts, and {len(incidents)} incidents of {' and '.join(STAND_INS)}")
+    return {
+        "experiment.noticed": noticed["id"],
+        "incident.open.tool": opened["lei"],
+        "incident.open": opened["reference"],
     }

@@ -287,7 +287,7 @@ as a failure, so use an exec probe that sends the token, as
 | `tumultd_score_snapshots_skipped_total` | counter | Daily score snapshots not stored because the org file was refused. |
 | `tumultd_alert_messages_total` | counter | Messages of [alerts](../guides/receive-alerts.md#watch-the-receiver) from other tools, by `result`: `stored`, `refused`, `busy` or `failed`. |
 | `tumultd_alerts_not_kept_total` | counter | Alerts left out of a message by Tumult or by the sender. |
-| `tumultd_connector_tries_total` | counter | Tries of a [connector](connect-your-tools.md#watch-a-connector) to do one thing, by `connector`, `feed` and `result`: `good` or `failed`. Only there with a connector. |
+| `tumultd_connector_tries_total` | counter | Tries of a [connector](what-connectors-read.md#watch-a-connector) to do one thing, by `connector`, `feed` and `result`: `good` or `failed`. Only there with a connector. |
 | `tumultd_connector_last_good_ns` | gauge | The last good try since the start, by `connector` and `feed`, in epoch nanoseconds. |
 | `tumultd_active_campaigns` | gauge | GameDay campaigns in progress. |
 | `tumultd_supervisor_last_tick_ns` | gauge | The last supervisor heartbeat, in epoch nanoseconds. |

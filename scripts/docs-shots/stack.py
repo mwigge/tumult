@@ -18,6 +18,7 @@ Usage: stack.py pictures [name ...]
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -25,6 +26,7 @@ import secrets
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -38,6 +40,9 @@ WORK = Path(os.environ.get("DOCS_SHOTS_WORK", "docs-shots-work"))
 COMPOSE = ROOT / "docker/docker-compose.kronika.yml"
 DEMO = ROOT / "demo/kronika"
 STOPPED = "stopped"
+# The group whose daemon reads the stand-ins for two incident tools.
+SIGNALS = "signals"
+STAND_INS = ROOT / "docker/incident-stand-ins/server.py"
 # What the peers of reconcile() belong to: a provider of the register of
 # information that the pictures import, one peer of our own, and one peer
 # (ledger-api) that nothing covers. See docs/guides/dora-register.md.
@@ -90,6 +95,40 @@ def on_this_host(script: str, url: str) -> str:
     return script
 
 
+def stand_ins() -> str:
+    """Serve the incident stand-ins of the demo on a loopback port of this
+    process, and give their address."""
+    spec = importlib.util.spec_from_file_location("stand_ins", STAND_INS)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    server = module.StandIns(("127.0.0.1", 0))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    keys = {
+        ("pagerduty-stand-in", "pagerduty"): module.PAGERDUTY_KEY,
+        ("incident-io-stand-in", "incident_io"): module.INCIDENT_IO_KEY,
+    }
+    folder = WORK / "keys"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    entries = []
+    for (name, kind), key in keys.items():
+        file = folder / name
+        file.touch(mode=0o600)
+        file.write_text(f"{key}\n", encoding="utf-8")
+        entries.append(
+            f"""[[connector]]
+name = "{name}"
+kind = "{kind}"
+url = "http://127.0.0.1:{server.server_port}"
+private_address = true
+environment = "demo"
+key_file = "{file}"
+read = ["incidents"]
+every_minutes = 1
+"""
+        )
+    return "\n".join(entries)
+
+
 class Daemon:
     """One tumultd of the work dir."""
 
@@ -99,6 +138,7 @@ class Daemon:
         self.process: subprocess.Popen | None = None
         self.lake = WORK / "lake.duckdb"
         self.policy = WORK / "tools.toon"
+        self.connectors = WORK / "connectors.toml"
         # The password of every person of a new demo.
         self.password = "admin"
         self.token = f"kro_docs_seed_{secrets.token_hex(24)}"
@@ -131,7 +171,9 @@ class Daemon:
 
     def env(self) -> dict:
         """The settings of tumultd in the demo, on the paths of the work dir."""
+        connected = self.connectors.is_file()
         return {
+            **({"TUMULT_CONNECTORS_FILE": str(self.connectors)} if connected else {}),
             "PATH": os.environ["PATH"],
             "HOME": str(WORK / "daemon-home"),
             "DOCKER_HOST": f"unix://{WORK / 'no-docker.sock'}",
@@ -178,6 +220,13 @@ class Daemon:
                 time.sleep(0.5)
         log_text = (WORK / "tumultd.log").read_text(errors="replace")
         raise SystemExit(f"tumultd did not start:\n{log_text[-3000:]}")
+
+    def connect(self) -> None:
+        """Start again as `COMPOSE_PROFILES=incident-stand-ins make demo` does."""
+        self.stop()
+        self.connectors.touch(mode=0o600)
+        self.connectors.write_text(stand_ins(), encoding="utf-8")
+        self.start()
 
     def stop(self) -> None:
         if self.process is None or self.process.poll() is not None:
@@ -241,6 +290,8 @@ def pictures(daemon: Daemon, names: list[str]) -> int:
         entries = [shot for shot in wanted if shot["group"] == group["name"]]
         if group["name"] == STOPPED:
             daemon.stop()
+        if group["name"] == SIGNALS:
+            daemon.connect()
         # The data of a later group stands on the data of the ones before it.
         build = getattr(data, f"group_{group['name'].replace('-', '_')}", None)
         if build:

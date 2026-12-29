@@ -15,6 +15,7 @@ machine.
 
 | You want to | Tumult gives you | Read |
 |---|---|---|
+| Test what went wrong last night | A test for each alert and incident of the tools you have | [From an alert to a tested fix](#from-an-alert-to-a-tested-fix) |
 | Learn to test for failure | A tour and four labs in your browser, on small systems made to be broken | [Learn labs](#learn-labs) |
 | Show evidence for DORA, the EU law on digital resilience in finance | One path from a number your users feel to the file your supervisor reads | [From SLI to DORA](#from-sli-to-dora) |
 | Break things without fear | Only listed tools run, one person approves, and every run can be stopped | [How Tumult stays safe](#how-tumult-stays-safe) |
@@ -51,6 +52,37 @@ result, with the telemetry, in one DuckDB file, the lake. The web UI Krönika
 shows what the result means and what to test next. The
 [platform walkthrough](https://tumult.rs/guides/platform-walkthrough.html)
 shows every page.
+
+## From an alert to a tested fix
+
+New in 3.1.4. Something went wrong. Tumult suggests a test that repeats it, in
+words that need no manual. You start it, approve it, and see if you cope next
+time.
+
+![From an alert to a passed test: an alert or an incident leads to a suggested test, you read it, start it and approve it, and the run passes](docs/images/3.0/diagrams/flow-alert-to-test.svg)
+
+| <!-- Screenshot to come: docs/images/3.1.4/screenshots/suggested-tests.png, the suggested test at the top of Resilience: stop demo-postgres without warning, and start it again after 2 seconds. --> | <!-- Screenshot to come: docs/images/3.1.4/screenshots/incidents-tools.png, the incidents of two tools: one is open and leads to a test, and two are over. --> |
+|---|---|
+| **What to test.** Two lines: what it does, and when it passes. | **Why.** The incidents and alerts of your own tools. |
+| <!-- Screenshot to come: docs/images/3.1.4/screenshots/odd-behaviour.png, the panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up. --> | <!-- Screenshot to come: docs/images/3.1.4/screenshots/run-detection.png, the panel Detection of a run: the time to detect, and the alert that came. --> |
+| **[Odd behaviour](https://tumult.rs/guides/odd-behaviour.html).** What is not as usual, and what will reach its limit. | **[Time to detect](https://tumult.rs/guides/receive-alerts.html).** How fast your monitoring saw the test. |
+
+Try it in the demo, with made-up incidents, and follow
+[six steps with a picture each](https://tumult.rs/guides/alert-to-passed-test.html):
+
+```bash
+COMPOSE_PROFILES=incident-stand-ins make demo
+```
+
+| Connect | It brings | Tested with |
+|---|---|---|
+| [SigNoz](https://tumult.rs/operate/connect-signoz.html) | Alerts, services, calls, metrics | A real SigNoz |
+| [Grafana](https://tumult.rs/operate/connect-grafana.html) | Alerts. With a Tempo the rest too | A real Grafana, not Grafana Cloud |
+| [Dynatrace](https://tumult.rs/operate/connect-dynatrace.html) | Problems, services, calls, metrics | Our own stand-in only |
+| [PagerDuty](https://tumult.rs/operate/connect-pagerduty.html), [incident.io](https://tumult.rs/operate/connect-incident-io.html) | Incidents and post-mortems | Our own stand-ins only |
+
+A connector reads with a key that can change nothing. Alertmanager and Grafana
+can also [send their alerts](https://tumult.rs/guides/receive-alerts.html).
 
 ## Learn labs
 
@@ -196,10 +228,10 @@ Go deeper: [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 ## Upgrading
 
-From 3.1.1, read
-[Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md): one row for
-each change that asks something of you. 3.1.2 moves the lake from v34 to v37.
-Back up the lake first: a 3.1.1 build refuses a v37 lake.
+From 3.1.3, read
+[Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md): one row for
+each change that asks something of you. 3.1.4 moves the lake from v37 to v43.
+Back up the lake first: a 3.1.3 build refuses a v43 lake.
 
 From an older version, read the
 [release notes](https://tumult.rs/releases/) of each version on the way, and

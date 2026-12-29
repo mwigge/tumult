@@ -48,12 +48,22 @@ evidence. More in the [Star Map guide](star-map.md).
 
 ![How the Star Map is built](../images/3.0/diagrams/flow-star-map.svg)
 
+### Alerts and incidents
+
+What went wrong in the tools you already have, and the test each of them leads
+to. In the demo, add `COMPOSE_PROFILES=incident-stand-ins` to see made-up
+incidents. [From an alert to a passed test](alert-to-passed-test.md) walks it in
+six steps.
+
+<!-- Screenshot to come: docs/images/3.1.4/screenshots/alerts.png, the page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to. -->
+
 ### Resilience
 
-A ranked list of risks, found without running any fault: the last run
-failed, a service was never tested, a workload has one replica. Below it, a
-grid shows which kinds of test each target has had. You can accept a risk
-for a while; the acceptance is recorded and ends by itself.
+| Part | What it says |
+|---|---|
+| Suggested tests | What to test after an alert or an incident |
+| Top risks | Found without running any fault: the last run failed, a service was never tested, a workload has one replica. You can accept one for a while |
+| Coverage gaps | Which kinds of test each target has had, with a word and a sign |
 
 ![Resilience page with ranked risks and coverage](../images/3.0/screenshots/posture.png)
 
@@ -123,9 +133,9 @@ the page New run has a button, and says what it changes for that test. More in
 ![The approver reviews the request](../images/3.0/screenshots/approvals.png)
 
 **4. Read the result.** Each step on a timeline, who approved, and an audit
-trail that cannot be changed quietly. The Impact panel shows how far the
-fault pushed each probe from its normal range, and how long it took to come
-back. More: [forecasting and run impact](forecasting.md).
+trail that cannot be changed quietly. The panel Impact says after how many seconds
+the target was back, and what each check read. More:
+[forecasting and run impact](forecasting.md).
 
 ![Run detail with the timeline](../images/3.0/screenshots/run-detail.png)
 

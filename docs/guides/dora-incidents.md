@@ -25,11 +25,11 @@ and how it reads each report.
 | `incident_causes` | One cause a person [confirmed](odd-behaviour.md#read-the-cause-from-a-post-mortem) | `incident_ref`, `symptom`, `confirmed_by` |
 
 An incident that Tumult read from [PagerDuty or
-incident.io](../operate/connect-your-tools.md#from-an-incident-to-a-test) is in
+incident.io](../operate/incidents-of-your-tools.md#from-an-incident-to-a-test) is in
 these tables too, under the name of its connector. No DORA row and no pillar reads
 it, since your authority got no report of it. Its title and its post-mortem are in
 `incident_texts`, which [no SQL of a user
-reads](../operate/connect-your-tools.md#who-reads-the-text).
+reads](../operate/incidents-of-your-tools.md#who-reads-the-text).
 
 SQL that a Viewer or the agent of a Viewer sends to `tumult_analyze_store` reads
 every column of `incident_versions` but `fields_json` and `records_json`: they are

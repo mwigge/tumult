@@ -83,7 +83,7 @@ the [incident file format](../schemas/incidents.md).
 
 | Part | What it shows | Data from |
 |---|---|---|
-| From your tools | One row per incident that a [connector](../operate/connect-your-tools.md#from-an-incident-to-a-test) read: its state (`unknown` when [no connector reads it any more](../operate/connect-your-tools.md#what-tumult-reads)), service, start, how long it lasted and the test it leads to | `GET /api/incidents`, `from_tools` |
+| From your tools | One row per incident that a [connector](../operate/incidents-of-your-tools.md#from-an-incident-to-a-test) read: its state (`unknown` when [no connector reads it any more](../operate/what-connectors-read.md#when-an-alert-ends)), service, start, how long it lasted and the test it leads to | `GET /api/incidents`, `from_tools` |
 | Feed | Whether the DORA score reads the incidents, and the last import | `GET /api/incidents`; [`incident_imports`](../operate/lake-tables.md#the-register-the-score-and-dora) |
 | Incident list | One row per incident: reference, stage, when it occurred, when its last report was sent, its loop (`closed`, `open` or `not scored`), late reports and links | `GET /api/incidents`; the view [`incident_latest`](../operate/lake-tables.md#the-views), [`incident_versions`, `incident_links`](../operate/lake-tables.md#the-register-the-score-and-dora) |
 | Empty list | Whether no file was imported yet, or the last import said there was no incident in its period | `GET /api/incidents` |
@@ -132,7 +132,7 @@ test, and which test do they lead to?
 |---|---|---|
 | Receiver | Whether alerts come in, and when the last one came | `GET /api/alerts`; [`tokens`](../operate/lake-tables.md#access-and-the-schema), [`alert_events`](../operate/lake-tables.md#telemetry) |
 | Connector | One line for each tool that Tumult reads: how it is, what it does, when it last worked, and why something fails (Operator) | `GET /api/connectors`; [`connector_feeds`](../operate/lake-tables.md#telemetry) |
-| Alerts | One row per alert: open, past, or unknown when [no connector reads it any more](../operate/connect-your-tools.md#what-tumult-reads), severity, service, environment, start, how long, and its source. Open a row for its notices and, as an Operator, its labels, description and links | `GET /api/alerts`; `alert_events` |
+| Alerts | One row per alert: open, past, or unknown when [no connector reads it any more](../operate/what-connectors-read.md#when-an-alert-ends), severity, service, environment, start, how long, and its source. Open a row for its notices and, as an Operator, its labels, description and links | `GET /api/alerts`; `alert_events` |
 | During the run | The run on the same service whose fault came before it, with the time from the fault to the alert | `GET /api/alerts`; `alert_events`, [`run_roots`](../operate/lake-tables.md#the-views) |
 | Suggested test | **See the test** opens the [test that repeats the alert](../guides/alert-to-test.md) on [its page](kronika-runs.md#draft). Open the row to read what the test does, or why there is none and what to do | `GET /api/alerts`; [`run_registry`](../operate/lake-tables.md#runs-the-daemon-starts), `alert_events` |
 | Filters | Open or past (every alert that is not open), source, time, service and environment, kept in the URL. An open alert shows whenever it started | `GET /api/alerts` |

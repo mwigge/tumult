@@ -7,7 +7,7 @@ summary: "The tables of the lake, what one row is, and how the tables link, with
 
 # What the lake holds
 
-The lake is one DuckDB file with 81 tables and 6 views. Read this before
+The lake is one DuckDB file with 82 tables and 6 views. Read this before
 you write a query, an export job or a report.
 
 ## How the tables link

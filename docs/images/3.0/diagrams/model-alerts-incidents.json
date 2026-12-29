@@ -1,0 +1,249 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Alerts, incidents, causes and suggested tests",
+    "output": "model-alerts-incidents.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "legend": {
+      "entries": {
+        "external": {
+          "label": "Your tool"
+        },
+        "database": {
+          "label": "Lake table"
+        },
+        "backend": {
+          "label": "Worked out, not stored"
+        },
+        "frontend": {
+          "label": "Page"
+        }
+      }
+    }
+  },
+  "components": [
+    {
+      "id": "alert_tool",
+      "type": "external",
+      "label": "Alert tool",
+      "sublabel": "a message, or a read",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "incident_tool",
+      "type": "external",
+      "label": "Incident tool",
+      "sublabel": "PagerDuty, incident.io",
+      "pos": [
+        40,
+        360
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "ae",
+      "type": "database",
+      "label": "alert_events",
+      "sublabel": "one row per alert",
+      "pos": [
+        330,
+        40
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "er",
+      "type": "database",
+      "label": "experiments",
+      "sublabel": "the run it came during",
+      "pos": [
+        620,
+        40
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "iv",
+      "type": "database",
+      "label": "incident_versions",
+      "sublabel": "one row per incident",
+      "pos": [
+        330,
+        360
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "it",
+      "type": "database",
+      "label": "incident_texts",
+      "sublabel": "title and post-mortem",
+      "pos": [
+        330,
+        520
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "il",
+      "type": "database",
+      "label": "incident_links",
+      "sublabel": "the service, in Tumult",
+      "pos": [
+        620,
+        360
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "ic",
+      "type": "database",
+      "label": "incident_causes",
+      "sublabel": "what a person confirmed",
+      "pos": [
+        620,
+        520
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "st",
+      "type": "backend",
+      "label": "Suggested test",
+      "sublabel": "one per service and symptom",
+      "pos": [
+        620,
+        200
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "dr",
+      "type": "database",
+      "label": "experiment_drafts",
+      "sublabel": "once you start it",
+      "pos": [
+        910,
+        200
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "ru",
+      "type": "database",
+      "label": "runs",
+      "sublabel": "asked for, approved",
+      "pos": [
+        910,
+        360
+      ],
+      "size": [
+        190,
+        64
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "alert_tool-ae",
+      "from": "alert_tool",
+      "to": "ae",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ae-er",
+      "from": "ae",
+      "to": "er",
+      "label": "noticed in"
+    },
+    {
+      "id": "ae-st",
+      "from": "ae",
+      "to": "st",
+      "variant": "emphasis"
+    },
+    {
+      "id": "incident_tool-iv",
+      "from": "incident_tool",
+      "to": "iv",
+      "variant": "emphasis"
+    },
+    {
+      "id": "incident_tool-it",
+      "from": "incident_tool",
+      "to": "it"
+    },
+    {
+      "id": "iv-il",
+      "from": "iv",
+      "to": "il"
+    },
+    {
+      "id": "it-ic",
+      "from": "it",
+      "to": "ic",
+      "label": "you confirm"
+    },
+    {
+      "id": "il-st",
+      "from": "il",
+      "to": "st",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ic-st",
+      "from": "ic",
+      "to": "st",
+      "fromSide": "right",
+      "toSide": "right"
+    },
+    {
+      "id": "st-dr",
+      "from": "st",
+      "to": "dr",
+      "variant": "emphasis"
+    },
+    {
+      "id": "dr-ru",
+      "from": "dr",
+      "to": "ru",
+      "variant": "emphasis"
+    }
+  ]
+}

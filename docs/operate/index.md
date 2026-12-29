@@ -20,6 +20,7 @@ Run Tumult for real.
 | Know what is in the lake before you query it | [What the lake holds](lake-tables.md) |
 | Allow a test in an environment, so that its runs start at once outside production | [Execution bindings](../guides/execution-bindings.md) |
 | Let Tumult read SigNoz, Grafana, Dynatrace, PagerDuty or incident.io, and tell it of your runs | [Connect Tumult to your tools](connect-your-tools.md) |
+| Get a test from an incident of PagerDuty or incident.io | [Incidents of your tools](incidents-of-your-tools.md) |
 | Back up, restore, export or move the lake | [Data portability and recovery](../guides/data-portability.md) |
 | Read the logs | [Logging](../guides/logging.md) |
 | Upgrade from 3.1.3 | [Upgrade from 3.1.3 to 3.1.4](../security/upgrade-to-3-1-4.md) |

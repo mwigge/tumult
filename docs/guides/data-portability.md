@@ -169,7 +169,7 @@ What the archive holds (71 tables) and leaves out (11):
 | Runs, their steps, load results, probe samples, verdicts, forecasts | Webhook settings |
 | Manual records, their audit trails, plans, sign-offs and files | Recovery plans and execution pins of runs |
 | Approvals, schedules, drafts of experiments, the graph, the declared topology by source, autopilot and agentic runs | The schema tables and the sightings backfill cursor |
-| The function register, daily DORA history, SLOs, incidents, imported registers | The titles and post-mortems of the incidents of your [incident tools](../operate/connect-your-tools.md#who-reads-the-text) |
+| The function register, daily DORA history, SLOs, incidents, imported registers | The titles and post-mortems of the incidents of your [incident tools](../operate/incidents-of-your-tools.md#who-reads-the-text) |
 
 ![The folder of a portable archive after POST /api/lake/export on the demo: _meta.json, snapshots and attachments](../images/3.1.2/screenshots/lake-archive-folder.png)
 
