@@ -170,3 +170,20 @@ pub(crate) async fn list(
         "connectors": connectors,
     })))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_feed_is_late_only_after_the_whole_wait() {
+        let feed = ConnectorFeed {
+            next_try_ns: 1_000,
+            ..ConnectorFeed::default()
+        };
+        let state = |now_ns| state_of(Some(&feed), now_ns);
+
+        assert_eq!(state(1_000 + LATE_AFTER_NS), "up");
+        assert_eq!(state(1_001 + LATE_AFTER_NS), "degraded");
+    }
+}
