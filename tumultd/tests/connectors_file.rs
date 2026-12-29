@@ -157,6 +157,19 @@ async fn an_alert_that_grafana_sends_and_that_is_read_there_is_one_and_the_job_c
     let mut daemon = Daemon::spawn_with(dir.path(), &settings);
     daemon.serves(dir.path()).await;
 
+    // A list that was asked for before the message came says nothing of it, and
+    // the next one is a minute away. So the message comes after the list.
+    for _ in 0..200 {
+        let shown = daemon.get("/api/connectors", &admin).await;
+        let feeds = shown["connectors"][0]["feeds"].as_array().cloned();
+        let stored = |feed: &Value| feed["feed"] == "alerts" && feed["last_good_ns"].is_i64();
+        if feeds.unwrap_or_default().iter().any(stored) {
+            break;
+        }
+        // sleep: the daemon has no signal for a read that ended.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+
     let wanted = serde_json::json!({"name": "grafana", "kind": "alerts", "environment": "test"});
     let (status, made) = daemon.post("/api/tokens", &admin, &wanted).await;
     assert!(status < 300, "{status}: {made}");
@@ -169,16 +182,7 @@ async fn an_alert_that_grafana_sends_and_that_is_read_there_is_one_and_the_job_c
         .await;
     assert_eq!(status, 200, "{kept}");
 
-    let mut alerts = Value::Null;
-    for _ in 0..200 {
-        alerts = daemon.get("/api/alerts?source=grafana", &admin).await;
-        if alerts["alerts"][0]["connector"] == "grafana-lab" {
-            break;
-        }
-        // sleep: the daemon has no signal for a read that ended.
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-
+    let alerts = daemon.get("/api/alerts?source=grafana", &admin).await;
     assert_eq!(alerts["count"], 1, "{alerts}");
     assert_eq!(alerts["alerts"][0]["connector"], "grafana-lab", "{alerts}");
     assert_eq!(alerts["alerts"][0]["notices"], 1, "{alerts}");
