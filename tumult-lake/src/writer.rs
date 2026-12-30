@@ -331,16 +331,43 @@ impl Writer {
             .map_err(|e| StoreError::Internal(e.to_string()))
     }
 
-    /// Replace the declared topology with `delta`, in one transaction: the
-    /// services and `depends_on` edges of a topology file, as
-    /// `tumult topology import` stores them. A second import of the same
-    /// file changes nothing.
+    /// Put `doc`, a topology file, in place of what `source` declared, in
+    /// one transaction, as `tumult topology import` stores it. What the other
+    /// sources declared stays. A second import of the same file changes only
+    /// the time of the import.
     ///
     /// # Errors
     /// Returns an error if a statement fails. Nothing is changed then.
-    pub fn refresh_topology(&self, delta: &tumult_graph::GraphDelta) -> Result<(), StoreError> {
-        crate::duckdb_store::refresh_topology(&self.conn, delta)
+    pub fn import_topology(
+        &self,
+        source: &tumult_graph::topology::TopologySource,
+        doc: &tumult_graph::TopologyDoc,
+    ) -> Result<(), StoreError> {
+        crate::duckdb_store::import_topology(&self.conn, source, doc, (self.clock)())
             .map_err(|e| StoreError::Internal(e.to_string()))
+    }
+
+    /// Take away what `source` declared, in one transaction. Gives what that
+    /// was, or `None` when the source declares nothing.
+    ///
+    /// # Errors
+    /// Returns an error if a statement fails. Nothing is changed then.
+    pub fn remove_topology(
+        &self,
+        source: &tumult_graph::topology::TopologySource,
+    ) -> Result<Option<tumult_graph::topology::SourceSummary>, StoreError> {
+        crate::duckdb_store::remove_topology(&self.conn, source)
+            .map_err(|e| StoreError::Internal(e.to_string()))
+    }
+
+    /// What each source of the declared topology declares.
+    ///
+    /// # Errors
+    /// Returns an error if a table cannot be read.
+    pub fn topology_declarations(
+        &self,
+    ) -> Result<tumult_graph::topology::Declarations, StoreError> {
+        Ok(crate::duckdb_store::read_declarations(&self.conn)?)
     }
 
     /// Raw parameterized statement returning affected-row count — internal

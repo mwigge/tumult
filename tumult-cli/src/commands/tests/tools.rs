@@ -28,7 +28,7 @@ fn a_failed_rename_leaves_no_temp_file() {
 
     let error = replace_file(&target, "text", 0o600, None).unwrap_err();
 
-    assert!(format!("{error:#}").contains("can not write"), "{error:#}");
+    assert!(format!("{error:#}").contains("cannot write"), "{error:#}");
     assert!(!temp_beside(&target).exists());
     assert!(target.join("kept").exists());
 }
@@ -46,7 +46,7 @@ fn a_file_at_the_temp_name_is_not_followed_or_removed() {
 
     let error = replace_file(&target, "new", 0o600, None).unwrap_err();
 
-    assert!(format!("{error:#}").contains("can not make"), "{error:#}");
+    assert!(format!("{error:#}").contains("cannot make"), "{error:#}");
     assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "old");
     assert!(std::fs::symlink_metadata(temp_beside(&target))
@@ -154,6 +154,6 @@ fn a_folder_that_can_not_be_put_on_the_disk_is_an_error() {
     let gone = dir.path().join("gone");
     let error = sync_folder_of(&gone.join("tools.toon")).unwrap_err();
 
-    let wanted = format!("can not write the folder {}", gone.display());
+    let wanted = format!("cannot write the folder {}", gone.display());
     assert_eq!(error.to_string(), wanted);
 }

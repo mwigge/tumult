@@ -37,9 +37,10 @@ a whole number above 0 falls back to its default.
 | `TUMULTD_RUN_RETENTION_DAYS` | `0` | Must stay `0`: automatic deletion is off. Any other value stops the start. |
 | `TUMULTD_RUN_RETENTION_TICK_S` | `3600` | Seconds between retention sweeps. |
 | `TUMULT_ENVIRONMENT` | unset | Where this daemon runs, such as `demo`, `dev` or `production`. In production another person than the one who asked approves a run; so it is when this is unset, unless a line in the bindings file names the environment of the plan. A production name also stops the [install of packages](../security/install-programs.md) by a run. It goes on each [log line](../guides/logging.md) of the daemon. It does not say where a run belongs: a run is filed under the environment of its plan, else under the one it was asked for in. The daemon logs the name at the start, in `daemon.starting`, and warns with `environment.not_clear` when it does not say whether it is production. See [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run). |
-| `TUMULT_PRODUCTION_ENVIRONMENTS` | unset | Names of environments that count as production although nothing in them says so, with commas between them: `customer-a,customer-b`. In any case, and exact otherwise. It counts for the risk tier, for who may approve and for package installs. A list that can not be read stops the start. |
+| `TUMULT_PRODUCTION_ENVIRONMENTS` | unset | Names of environments that count as production although nothing in them says so, with commas between them: `customer-a,customer-b`. In any case, and exact otherwise. It counts for the risk tier, for who may approve and for package installs. A list that cannot be read stops the start. |
 | `TUMULTD_EXECUTION_BINDINGS` | next to the database | The bindings file. When it is set, the daemon never writes the file, and nobody can allow a test in Krönika; see [Execution bindings](../guides/execution-bindings.md). |
 | `TUMULT_TOOL_POLICY` | unset | The tool policy file of the operator: what a run may start besides the tools Tumult provides. The flag `--tool-policy <FILE>` of `tumultd serve` names it too, and wins. It is read when `/etc/tumult/tools.toon` is not there. With both there, or with a named file that is missing, the daemon does not start. See [The tool policy file](../security/tool-policy-file.md). |
+| `TUMULT_CONNECTORS_FILE` | unset | The file that names the tools Tumult connects to, such as SigNoz and Grafana. `tumult connector` reads it too. A file that cannot be taken gives no connector, and the daemon still starts. See [Connect Tumult to your tools](connect-your-tools.md). |
 | `TUMULTD_FORECAST_URL` | unset | The forecast sidecar, an `http` or `https` URL; another value stops the start before the daemon binds an address. Unset uses the built-in model. See [Forecasting](../guides/forecasting.md). |
 | `TUMULTD_FORECAST_COOLDOWN_S` | `30` | Seconds the daemon skips a failing sidecar. An invalid value keeps the default. |
 
@@ -89,6 +90,13 @@ The `KRONIKA_ENTITY_*` settings are on
 | `KRONIKA_SCORE_PROOF_DAYS` | off | `1` or `true` counts the past days that the proof tool of the DORA score stored. For proofs only, never in production: every score answer then says that proof days are in use. |
 | `KRONIKA_MANIFESTS_DIR` | unset | A folder of Kubernetes manifests for the [Star Map](../guides/star-map-files.md#workloads) and the score. |
 | `KRONIKA_AUTOPILOT_POLICY` | unset | The [autopilot](../guides/autopilot.md) policy file. Its limits also hold the approval of a tier T3 run. When it is unset, one admin approves a T3 run. When the file does not load, no approval can release a T3 run. See [Runs and approvals](../architecture/runs-and-approvals.md#what-can-still-hold-a-t3-approval). |
+
+### Alerts of other tools
+
+| Setting | Default | What it does |
+|---|---|---|
+| `KRONIKA_ALERT_SERVICE_LABELS` | `service_name,service,deployment,container,job` | The labels that name the service of an alert, the first one that is there counts. See [Receive alerts](../guides/receive-alerts.md#set-the-labels). |
+| `KRONIKA_ALERT_ENVIRONMENT_LABELS` | `environment,env,deployment_environment,deployment_environment_name` | The labels that name its environment. An alert of another environment than its token is left out. Empty turns this check off. |
 
 ### Reports and questions
 
@@ -256,7 +264,7 @@ of the lake file. `v2.0.0+` is a file that needs DuckDB 2.0.0 or later. A lake
 created by an older engine keeps its older format.
 
 ```json
-{"status": "ready", "schema": 37, "engine": "v2.0.0", "storage": "v2.0.0+"}
+{"status": "ready", "schema": 38, "engine": "v2.0.0", "storage": "v2.0.0+"}
 ```
 
 A failing check answers 503 with the reason. Kubernetes HTTP probes count 401
@@ -277,6 +285,10 @@ as a failure, so use an exec probe that sends the token, as
 | `tumultd_schedule_fires_total` | counter | Schedule fires. |
 | `tumultd_malformed_entity_ids_total` | counter | Resources that came in with a malformed `ict.entity.id`. |
 | `tumultd_score_snapshots_skipped_total` | counter | Daily score snapshots not stored because the org file was refused. |
+| `tumultd_alert_messages_total` | counter | Messages of [alerts](../guides/receive-alerts.md#watch-the-receiver) from other tools, by `result`: `stored`, `refused`, `busy` or `failed`. |
+| `tumultd_alerts_not_kept_total` | counter | Alerts left out of a message by Tumult or by the sender. |
+| `tumultd_connector_tries_total` | counter | Tries of a [connector](what-connectors-read.md#watch-a-connector) to do one thing, by `connector`, `feed` and `result`: `good` or `failed`. Only there with a connector. |
+| `tumultd_connector_last_good_ns` | gauge | The last good try since the start, by `connector` and `feed`, in epoch nanoseconds. |
 | `tumultd_active_campaigns` | gauge | GameDay campaigns in progress. |
 | `tumultd_supervisor_last_tick_ns` | gauge | The last supervisor heartbeat, in epoch nanoseconds. |
 
@@ -303,6 +315,7 @@ Chaos runs fail on purpose, so alert on rates, not on one failure.
 | Webhook events lost | `increase(tumultd_webhook_dead_letters_total[15m]) > 0` | page |
 | Webhook failures | failed over all deliveries above 0.1 for 30 minutes | warn |
 | Run failures | `rate(tumultd_runs_failed_total[1h]) / rate(tumultd_runs_started_total[1h]) > 0.25` for an hour | warn |
+| A connector is behind | `time() - tumultd_connector_last_good_ns{feed!="metrics"} / 1e9 > 3600` | warn |
 | Schedules stalled | `rate(tumultd_schedule_fires_total[1h]) == 0` while schedules are enabled | warn |
 
 After webhook loss, replay the events from `run_audit` once the receiver is

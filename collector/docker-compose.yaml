@@ -12,7 +12,7 @@
 
 services:
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.114.0
+    image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     volumes:
       - ./otel-collector-dev.yaml:/etc/otelcol-contrib/config.yaml:ro
@@ -23,8 +23,6 @@ services:
       - jaeger
 
   jaeger:
-    image: jaegertracing/all-in-one:1.56
+    image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
     ports:
       - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:16686:16686"  # Jaeger UI
-    environment:
-      - COLLECTOR_OTLP_ENABLED=true

@@ -137,6 +137,7 @@ fn token_lifecycle() {
             revoked: false,
             expires_at_ns: None,
             kind: tumult_lake::TOKEN_FOR_API.into(),
+            environment: None,
         })
         .unwrap();
 
@@ -182,6 +183,7 @@ fn list_tokens_returns_all_newest_first_including_revoked() {
         revoked: false,
         expires_at_ns: None,
         kind: tumult_lake::TOKEN_FOR_API.into(),
+        environment: None,
     };
     writer.create_token(&token("t-old", 1)).unwrap();
     writer.create_token(&token("t-new", 3)).unwrap();
@@ -210,6 +212,7 @@ fn token_expiry_is_enforced() {
         revoked: false,
         expires_at_ns,
         kind: tumult_lake::TOKEN_FOR_API.into(),
+        environment: None,
     };
     writer
         .create_token(&token("t-exp", "hexp", Some(10)))
@@ -389,6 +392,7 @@ fn mcp_token(id: &str, user_id: &str, expires_at_ns: Option<i64>) -> TokenRow {
         revoked: false,
         expires_at_ns,
         kind: tumult_lake::TOKEN_FOR_MCP.into(),
+        environment: None,
     }
 }
 
@@ -473,4 +477,46 @@ fn a_user_revokes_only_an_own_token_of_the_kind_asked() {
         revoked.iter().all(|(id, gone)| *gone == (id == "own")),
         "{revoked:?}"
     );
+}
+
+#[test]
+fn a_token_for_alerts_keeps_its_environment_and_counts_while_it_may_send() {
+    let (_d, store) = fixture();
+    let writer = store.writer().unwrap();
+    writer.create_user(&user("u-1", "alice")).unwrap();
+    writer.create_user(&user("u-2", "bob")).unwrap();
+    let for_alerts = |id: &str, user_id: &str, environment: &str, expires| TokenRow {
+        kind: tumult_lake::TOKEN_FOR_ALERTS.into(),
+        environment: Some(environment.into()),
+        ..mcp_token(id, user_id, expires)
+    };
+    for token in [
+        mcp_token("agent", "u-1", None),
+        for_alerts("staging", "u-1", "staging", None),
+        for_alerts("prod", "u-1", "prod", Some(100)),
+        for_alerts("revoked", "u-1", "prod", None),
+        for_alerts("of-bob", "u-2", "dev", None),
+    ] {
+        writer.create_token(&token).unwrap();
+    }
+    writer.revoke_token("revoked").unwrap();
+    let live = |envs: &[&str], now_ns| {
+        let envs: Vec<String> = envs.iter().map(|e| (*e).to_string()).collect();
+        let reader = store.read_only().unwrap();
+        reader.live_alert_tokens(&envs, now_ns).unwrap()
+    };
+
+    assert_eq!(live(&[], 99), 3);
+    assert_eq!(live(&[], 100), 2, "one has expired");
+    assert_eq!(live(&["prod"], 99), 1);
+    assert_eq!(live(&["staging", "dev"], 99), 2);
+    assert_eq!(live(&["test"], 99), 0);
+    writer.set_user_disabled("u-2", true).unwrap();
+    assert_eq!(live(&["dev"], 99), 0, "its user is disabled");
+
+    let reader = store.read_only().unwrap();
+    let (token, _) = reader.token_with_user("hash-staging", 1).unwrap().unwrap();
+    assert_eq!(token.environment.as_deref(), Some("staging"));
+    let (token, _) = reader.token_with_user("hash-agent", 1).unwrap().unwrap();
+    assert_eq!(token.environment, None);
 }

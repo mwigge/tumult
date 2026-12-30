@@ -1,6 +1,7 @@
 // Experiment-run chart overlays (research pattern 2): runs overlapping the
 // visible window render as outcome-coloured markArea bands plus a markLine
-// at each run's start; clicking a band/line navigates to the run.
+// at each run's start, solid, dashed or dotted by outcome; clicking a
+// band/line navigates to the run.
 //
 // One helper, used by the Metrics page. Attach the returned series to any
 // chart with a time x-axis (for a category axis, pass `toX` mapping ms →
@@ -9,21 +10,22 @@
 // width, so the Overview draws its runs per day as bars split by outcome
 // (`outcomeBars`), under the same legend.
 
+import { BAND, STRIPES } from '#lib/chart-theme.js';
 import type { chartTokens, EChartsCoreOption } from '#lib/echarts.js';
-import type { LegendItem } from '#lib/legend.js';
+import type { LegendItem, LegendMark } from '#lib/legend.js';
 import { RUN_TONE, runTone, type Tone } from '#lib/tone.js';
 import type { DayRuns, ExperimentWindow } from '#lib/types.js';
 
 type Series = EChartsCoreOption['series'] extends Array<infer S> ? S : Record<string, unknown>;
 
 /** The tokens an overlay is drawn with. */
-export type OverlayTokens = Pick<
-    ReturnType<typeof chartTokens>,
-    'ok' | 'warn' | 'fail' | 'text' | 'font'
->;
+export type OverlayTokens = Pick<ReturnType<typeof chartTokens>, 'text' | 'font'>;
+
+/** The colour of each tone: one that people with colour blindness can tell apart. */
+const TONE_COLOR = { ok: BAND.good, warn: BAND.fair, fail: BAND.poor } as const;
 
 function toneColor(tone: Tone, t: OverlayTokens): string {
-    return tone === 'neutral' ? t.text : t[tone];
+    return tone === 'neutral' ? t.text : TONE_COLOR[tone];
 }
 
 /** Outcome → band color in the tokens `t`, in the tone of its verdict. */
@@ -52,6 +54,29 @@ export function outcomeLegend(t: OverlayTokens): LegendItem[] {
     });
 }
 
+/** The legend of `outcomeBars`: the failed part has stripes, there as in the bar. */
+export const outcomeBarLegend = (t: OverlayTokens): LegendItem[] =>
+    outcomeLegend(t).map((item) =>
+        item.color === BAND.poor ? { ...item, mark: 'stripes' } : item,
+    );
+
+/** How the line at the start of a run is drawn, by its outcome. */
+const LINES = {
+    ok: { type: 'solid', mark: 'line' },
+    warn: { type: 'dashed', mark: 'dashed' },
+    fail: { type: 'dashed', mark: 'dashed' },
+    neutral: { type: 'dotted', mark: 'dotted' },
+} as const satisfies Record<Tone, { type: string; mark: LegendMark }>;
+
+const lineOf = (outcome: string | null) => LINES[runTone(outcome) ?? 'neutral'];
+
+/** The legend of `experimentOverlay`: each line with the statuses it is drawn for. */
+export const outcomeLineLegend = (t: OverlayTokens): LegendItem[] =>
+    outcomeLegend(t).map((item) => ({
+        ...item,
+        mark: lineOf(item.label.split(', ')[0] ?? null).mark,
+    }));
+
 /** The parts of a bar of runs, bottom up: each count of `DayRuns` and its tone. */
 const PARTS: { key: 'pass' | 'fail' | 'no_evidence'; tone: Tone }[] = [
     { key: 'pass', tone: 'ok' },
@@ -62,7 +87,7 @@ const PARTS: { key: 'pass' | 'fail' | 'no_evidence'; tone: Tone }[] = [
 /**
  * The runs of each day as one bar, split by outcome: the runs that passed,
  * failed, or prove nothing. Each part has the colour and the words of its
- * item of `outcomeLegend`, in the tokens `t`.
+ * item of `outcomeBarLegend`, in the tokens `t`.
  */
 export function outcomeBars(days: DayRuns[], t: OverlayTokens): Series[] {
     return PARTS.map(
@@ -72,7 +97,10 @@ export function outcomeBars(days: DayRuns[], t: OverlayTokens): Series[] {
                 name: toneWords(tone).join(', '),
                 stack: 'runs',
                 data: days.map((day) => day[key]),
-                itemStyle: { color: toneColor(tone, t) },
+                itemStyle: {
+                    color: toneColor(tone, t),
+                    ...(tone === 'fail' ? { decal: STRIPES } : {}),
+                },
                 barMaxWidth: 44,
             }) as Series,
     );
@@ -95,24 +123,30 @@ function groupByX(runs: ExperimentWindow[], toX: (ms: number) => X): Map<X, Expe
 /** One start marker per x: a lone run is named, a group is counted. */
 function startMarker(x: X, group: ExperimentWindow[], t: OverlayTokens): Record<string, unknown> {
     const colors = new Set(group.map((r) => outcomeColor(r.outcome, t)));
-    const color = colors.size === 1 ? [...colors][0] : t.text;
-    const base = { xAxis: x, lineStyle: { color, type: 'dashed', width: 1 } };
     const [only] = group;
+    // Runs that ended in more than one way have a plain line: their label counts them.
+    const mixed = colors.size !== 1 || only === undefined;
+    const color = mixed ? t.text : [...colors][0];
+    const type = mixed ? 'solid' : lineOf(only.outcome).type;
+    const base = { xAxis: x, lineStyle: { color, type, width: 1.5 } };
     if (group.length !== 1 || only === undefined) {
         return { ...base, name: `${group.length} runs`, runId: null };
     }
     return { ...base, name: `${shortName(only)} — ${only.outcome ?? 'unknown'}`, runId: only.id };
 }
 
-/** Share of the plot width that one run label needs (160px, truncated). */
-const LABEL_SHARE = 0.15;
+/** The width of one run label in pixels. A longer name is cut. */
+const LABEL_PX = 160;
 
-/** The smallest distance on a time axis at which two run labels do not touch. */
-export function labelGap(xs: number[]): number {
-    if (xs.length === 0) return 0;
-    const min = xs.reduce((a, b) => Math.min(a, b));
-    const max = xs.reduce((a, b) => Math.max(a, b));
-    return (max - min) * LABEL_SHARE;
+/** The ends of a time axis, in epoch ms. */
+export interface TimeAxis {
+    min: number;
+    max: number;
+}
+
+/** The time that one run label covers on `axis`, drawn `plotPx` pixels wide. */
+export function labelGap(axis: TimeAxis, plotPx: number): number {
+    return (axis.max - axis.min) * (LABEL_PX / Math.max(plotPx, LABEL_PX));
 }
 
 /**
@@ -132,12 +166,6 @@ export function spacedLabels(xs: number[], minGap: number): boolean[] {
     return shown;
 }
 
-/** The ends of a time axis, in epoch ms. */
-export interface TimeAxis {
-    min: number;
-    max: number;
-}
-
 /**
  * How to anchor a label so it stays inside the chart: a label is centred
  * on its line, so closer than half a label to an end it would be cut off.
@@ -147,6 +175,12 @@ function edgeAlign(x: number, minGap: number, axis: TimeAxis | undefined): 'left
     if (axis.max - x < minGap / 2) return 'right';
     if (x - axis.min < minGap / 2) return 'left';
     return null;
+}
+
+/** Where a label begins that is anchored at `x` as `align` says. */
+function labelStart(x: number, width: number, align: 'left' | 'right' | null): number {
+    if (align === 'left') return x;
+    return align === 'right' ? x - width : x - width / 2;
 }
 
 /**
@@ -160,10 +194,14 @@ function thinLabels(
 ): Record<string, unknown>[] {
     const xs = markers.map((m) => m.xAxis);
     if (!xs.every((x) => typeof x === 'number')) return markers;
-    const shown = spacedLabels(xs, minGap);
+    const aligns = xs.map((x) => edgeAlign(x, minGap, axis));
+    const shown = spacedLabels(
+        xs.map((x, i) => labelStart(x, minGap, aligns[i] ?? null)),
+        minGap,
+    );
     return markers.map((m, i) => {
         if (!shown[i]) return { ...m, label: { show: false } };
-        const align = edgeAlign(xs[i] ?? 0, minGap, axis);
+        const align = aligns[i] ?? null;
         return align === null ? m : { ...m, label: { align } };
     });
 }
@@ -210,7 +248,7 @@ export function experimentOverlay(
                 position: 'end',
                 fontSize: t.font.size.xs,
                 color: t.text,
-                width: 160,
+                width: LABEL_PX,
                 overflow: 'truncate',
                 formatter: (p: { name?: string }) => p.name ?? '',
             },

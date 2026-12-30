@@ -41,6 +41,7 @@
     } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import EChart from '#lib/components/EChart.svelte';
+    import OddBehaviour from '#lib/components/OddBehaviour.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
@@ -239,6 +240,8 @@
     <span class="sub" role="status" aria-live="polite">{loading ? 'Loading…' : ''}</span>
 </PageHeader>
 
+<OddBehaviour />
+
 <div class="controls">
     {#if targetOptions.length > 0}
         <div class="field">
@@ -357,7 +360,7 @@
 {:else if !answer}
     <State kind="loading">Loading evidence…</State>
 {:else}
-    {@const cmp = answer.comparison}
+    {const cmp = $derived(answer.comparison)}
     <div class="grid cols-2" aria-busy={loading}>
         <Panel tag="section" data-testid="verdict" aria-labelledby="perf-verdict-h">
             <h2 id="perf-verdict-h">Verdict</h2>

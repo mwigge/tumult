@@ -9,8 +9,8 @@
 # beside the folder of the areas, so no name a step takes reaches it. The
 # size is the size the files say they have (du -sb), not the blocks they
 # take: a file system that compresses keeps a file of zeros in few blocks.
-# macOS has no flock and no du -b: a folder stands in for the lock there,
-# and the sizes are added up file by file.
+# A small system may have no flock, and no du -b as busybox: a folder stands
+# in for the lock there, and the sizes are added up file by file.
 
 # Take the lock of the totals of the run, held until the step ends or
 # calls rehearsal_unlock. A program the step leaves running must close it.

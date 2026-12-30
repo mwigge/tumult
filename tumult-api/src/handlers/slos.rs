@@ -362,7 +362,7 @@ impl NotDone {
         match self {
             Self::Missing(id) => not_found(format!("no SLO {id}")),
             Self::OutOfScope(id) => forbidden(format!(
-                "You can not change the SLO {id}: it is for an environment that you may not act in. \
+                "You cannot change the SLO {id}: it is for an environment that you may not act in. \
                  Ask an admin for access to it."
             )),
             Self::Store(error) => store_error(error),

@@ -168,7 +168,7 @@ pub(crate) fn planned(
             }
         }
     }
-    match system.lacks_rights(manager) {
+    match system.lacks_rights() {
         Some(why) => Err(but(why)),
         None => Ok(Some((manager, planned))),
     }
@@ -330,8 +330,8 @@ fn failed(error: &InstallError, policy: &ToolPolicy) -> String {
 /// Why a step or the load can not start: `lack`, with `path`, where Tumult
 /// looked, and how to get what is missing. The CLI, the daemon and MCP say
 /// the same. The CLI adds the folders, and those it left out with the
-/// reason; on a service the caller learns no folder of the host, and the log
-/// names them.
+/// reason; on a service the caller learns that one was left out and no folder
+/// of the host, and the log names them.
 pub(crate) fn in_words(lack: &Lack, path: &OsStr, policy: &ToolPolicy) -> String {
     let listed = !policy.step_path().is_empty();
     let (programs, it) = match lack.missing.as_slice() {
@@ -397,6 +397,12 @@ pub(crate) fn in_words(lack: &Lack, path: &OsStr, policy: &ToolPolicy) -> String
         left_out = %left_out,
         "a run needs programs that are not in the folders of the steps"
     );
+    if !left_out.is_empty() {
+        words.push_str(
+            ". Tumult skipped at least one of those folders, because others than its owner may \
+             write it: the log of the server names it",
+        );
+    }
     words
 }
 

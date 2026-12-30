@@ -57,7 +57,8 @@ FROM debian:trixie-slim AS runtime
 #
 # psql, pg_dump and pg_restore are for the runs of the demo that fail a
 # database over and restore it. The client is the major of the demo server
-# (PostgreSQL 16), from the PostgreSQL apt repository: see Dockerfile.tumult.
+# (PostgreSQL 16), from the PostgreSQL apt repository: see Dockerfile.tumult,
+# also for the test certificate that goes.
 COPY --from=rust:1.92.0-trixie /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 RUN --mount=type=bind,from=stress-ng,source=/deb,target=/deb \
     printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' \
@@ -71,6 +72,8 @@ RUN --mount=type=bind,from=stress-ng,source=/deb,target=/deb \
     && apt-get install -y --no-install-recommends curl \
         docker-cli openssh-client psmisc procps /deb/stress-ng_*.deb tini \
         openssl postgresql-client-16 \
+    && rm -f /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem \
+    && find /etc/ssl/certs -xtype l -delete \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --user-group --uid 10001 kronika \
     && install -d -m 0755 /etc/tumult /etc/tumult/policies

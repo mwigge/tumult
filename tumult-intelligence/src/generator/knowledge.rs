@@ -8,7 +8,9 @@
 use std::collections::BTreeSet;
 
 use serde::Serialize;
-use tumult_lake::{AnalyticsError, AnalyticsStore, QueryRow};
+use tumult_lake::{AlertsOfAName, AnalyticsError, AnalyticsStore, IncidentOnService, QueryRow};
+
+use super::alerts::PutAway;
 
 /// Each fault a run injected, with the target of the run, how the run
 /// ended and when it started. A run names its target by the system of its
@@ -131,14 +133,17 @@ QUALIFY
     ) = 1
 ORDER BY environment, service";
 
-/// Each target a run put a load on, with the environment of the run.
+/// Each target a run put a load on, with the environment of the run and when
+/// the last load on it started.
 const LOADED: &str = "\
-SELECT DISTINCT
+SELECT
     run.attrs ->> 'target_environment' AS environment,
-    run.attrs ->> 'target_system' AS target
+    run.attrs ->> 'target_system' AS target,
+    max(l.started_at_ns) AS last_at_ns
 FROM load_results AS l
 INNER JOIN graph_nodes AS run ON run.id = concat('run:', l.experiment_id)
 WHERE run.attrs ->> 'target_system' IS NOT NULL
+GROUP BY environment, target
 ORDER BY environment, target";
 
 /// Each declared dependency, by the names of its two services. The declared
@@ -203,6 +208,8 @@ pub struct Peak {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Loaded {
     pub target: String,
+    /// When the last load on it started.
+    pub last_at_ns: i64,
     /// The environment of the run, when it names one.
     pub environment: Option<String>,
 }
@@ -220,6 +227,14 @@ pub struct Knowledge {
     pub peaks: Vec<Peak>,
     /// The targets a run put a load on.
     pub loaded: Vec<Loaded>,
+    /// The alerts of other tools that no run was near. [`Self::read_in`]
+    /// leaves them out: [`super::Lake::read`] adds them.
+    pub alerts: Vec<AlertsOfAName>,
+    /// The incidents of incident tools that no run was near, for each service
+    /// they are linked to. [`super::Lake::read`] adds them too.
+    pub incidents: Vec<IncidentOnService>,
+    /// The suggestions from alerts that a person put away.
+    pub put_away: Vec<PutAway>,
 }
 
 impl Knowledge {
@@ -252,6 +267,18 @@ impl Knowledge {
             clean(&mut loaded.target);
             loaded.environment.iter_mut().for_each(clean);
         }
+        for alerts in &mut self.alerts {
+            clean(&mut alerts.name);
+            clean(&mut alerts.service);
+            clean(&mut alerts.environment);
+        }
+        self.alerts.sort();
+        for incident in &mut self.incidents {
+            incident.title.iter_mut().for_each(clean);
+            clean(&mut incident.service);
+            clean(&mut incident.environment);
+        }
+        self.incidents.sort();
         // Two services that read the same once they are clean: the busiest.
         self.peaks.sort_by(|a, b| {
             (&a.service, &a.environment, b.requests, a.at_ns).cmp(&(
@@ -329,11 +356,14 @@ impl Knowledge {
             .collect::<Result<_, _>>()?;
         let loaded = rows_in(store, LOADED, envs)?
             .into_iter()
-            .map(|[environment, target]: [String; 2]| Loaded {
-                target,
-                environment: named(environment),
+            .map(|[environment, target, last_at]: [String; 3]| {
+                Ok(Loaded {
+                    target,
+                    last_at_ns: number(&last_at)?,
+                    environment: named(environment),
+                })
             })
-            .collect();
+            .collect::<Result<_, AnalyticsError>>()?;
         let newest: Vec<i64> = rows_in(store, NEWEST_RUNS, envs)?
             .into_iter()
             .map(|[_, newest]: [String; 2]| number(&newest))
@@ -346,6 +376,9 @@ impl Knowledge {
             depends_on,
             peaks,
             loaded,
+            alerts: Vec::new(),
+            incidents: Vec::new(),
+            put_away: Vec::new(),
         }
         .sorted())
     }

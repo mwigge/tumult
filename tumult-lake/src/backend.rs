@@ -192,6 +192,7 @@ mod tests {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         };
 
         assert!(backend.ingest_journal(&journal).unwrap());
@@ -244,6 +245,7 @@ mod tests {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         };
         // First pass: all three are new. Second pass: all duplicates.
         let batch = [journal("bj-1"), journal("bj-2"), journal("bj-3")];

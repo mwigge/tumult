@@ -39,7 +39,6 @@ These jobs run on every pull request to `main`.
 |---|---|
 | Format | `cargo fmt --all -- --check` |
 | Test | Clippy with the workspace lints, the lake without default features, `cargo machete`, `cargo nextest run --all-features`, the HTML report and the run page in a browser, the [MCP conformance suite](#the-mcp-conformance-suite), the OTel-Arrow code against its proto |
-| Test (macOS) | `cargo test --workspace --all-features` |
 | Demo crates | `make demo-test`: format, Clippy and tests of `demo/app` and `demo/traffic` |
 | Cargo Deny | Advisories, licences and sources, with the exceptions in `deny.toml` |
 | Documentation | `cargo doc` with warnings as errors |
@@ -59,7 +58,8 @@ each lab package, ESLint and Prettier on the lab pages, and the tests of the
 lab scripts. The Chaos Lab workflow starts the standalone chaos lab, checks
 that it runs the pinned Tumult, and runs it in a browser and through a crash.
 Coverage runs on `main` and every night, with a floor
-of 90 %.
+of 90 %. Each part of the crates has a runner of its own, and
+`scripts/coverage-parts.py` merges their reports.
 
 `make precommit` runs the checks of Format, Test, Demo crates, Cargo Deny and
 Documentation checks and the SQL lint, then the mutation tests of the
@@ -180,7 +180,7 @@ make mutants ARGS="-p tumult-core"    # one crate
 ```
 
 - The `Mutation tests` workflow does the same on each pull request, in
-  sixteen parts. Its check must pass before a merge. A pull request that
+  parts: two for a small change, up to 120 for a large one. Its check must pass before a merge. A pull request that
   changes no Rust skips the parts.
 - `MISSED` means no test failed: add a test that fails for that change, or
   remove the code if nothing needs it.
@@ -253,7 +253,13 @@ that can stop a release runs before the tag, and a tag is never moved.
    reads the whole history, and its image scan reads the published images.
 5. Write the security pass of the release in `docs/security-assessment.md`.
 6. Only then tag the commit: `git tag v<version>` and push the tag. The
-   release workflow scans each image again before it tags the image.
+   release workflow scans each image again before it tags the image. It
+   also starts the chaos lab of its bundle, and publishes nothing when that lab
+   does not start.
+
+The release publishes the site with the docs of its tag. A merge of docs to
+`main` does not. To publish them before the next release, run the workflow
+`Deploy GitHub Pages` by hand on `main`.
 
 ## What the checks do not prove
 

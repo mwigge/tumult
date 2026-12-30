@@ -142,7 +142,7 @@ pub(crate) fn ask_for_the_turn(lake: &Path) -> Option<File> {
             tracing::debug!(
                 name: "lake.turn.not_asked",
                 { error.message = %error },
-                "a writer waits for a reader and can not ask for its turn"
+                "a writer waits for a reader and cannot ask for its turn"
             );
             None
         }

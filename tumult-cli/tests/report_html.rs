@@ -400,7 +400,7 @@ fn the_report_shows_what_the_run_measured_and_what_it_was_planned_with() {
     for fact in [
         row(&["Sample interval", "1.0 s"]),
         row(&["Full recovery", "yes"]),
-        row(&["Recovery time", "0 ms"]),
+        row(&["Recovery, from the end of the method", "0 ms"]),
     ] {
         assert!(measured.contains(&fact), "{fact:?} not in {measured:?}");
     }

@@ -3,7 +3,7 @@
     // its own, so a map that is slow or fails leaves the plan above it alone.
     // A target that is not on the map gets no line and no link.
     import { api } from '#lib/api.js';
-    import { dependsText, mapHref, sameText, throughText } from '#lib/blast-radius.js';
+    import { dependsText, mapHref, oneList, sameText, throughText } from '#lib/blast-radius.js';
     import State from '#lib/components/State.svelte';
     import { KIND_NAME } from '#lib/starmap/style.js';
     import type { MapDependants } from '#lib/types.js';
@@ -41,7 +41,8 @@
             .filter((t) => t.nodes.length > 0)
             .map((t) => {
                 const felt = t.nodes.filter((n) => n.total > 0);
-                return { ...t, shown: felt.length > 0 ? felt : t.nodes.slice(0, 1) };
+                const shown = felt.length > 0 ? felt : t.nodes.slice(0, 1);
+                return { ...t, shown, lists: oneList(shown) };
             }),
     );
 </script>
@@ -61,8 +62,8 @@
     <div class="dependants" data-testid="map-dependants">
         <h3>What may feel it</h3>
         {#each known as t (t.target)}
-            {@const same = sameText(t.target, t.nodes)}
-            {#each t.shown as node (node.id)}
+            {const same = $derived(sameText(t.target, t.nodes))}
+            {#each t.lists as node (node.id)}
                 <p>{dependsText(t.target, node)}</p>
                 {#if node.dependants.length > 0}
                     <ul>
@@ -77,6 +78,8 @@
                 {#if node.total > node.dependants.length}
                     <p class="hint">And {node.total - node.dependants.length} more.</p>
                 {/if}
+            {/each}
+            {#each t.shown as node (node.id)}
                 <p>
                     <a href={mapHref(node, answer.env)}>
                         Open the blast radius{known.length > 1 || t.shown.length > 1

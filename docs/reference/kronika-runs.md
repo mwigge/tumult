@@ -53,6 +53,7 @@ Route `/experiments/{id}`. What happened in one run?
 |---|---|---|
 | Steady state, objectives, steps | The hypothesis before and after, each objective, each step | `GET /api/experiments/{id}`; [`experiments`, `activity_results`, `nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Recovery | The RTO and RPO the run declares, against what it measured | `GET /api/experiments/{id}`; `experiments` |
+| Detection | The [alerts](../guides/receive-alerts.md#alerts-during-a-test) on the service of the run after its fault, and the time to detect. Not shown when no tool sends alerts | `GET /api/alerts`; [`alert_events`](../operate/lake-tables.md#telemetry) |
 | SLO budget | What the run cost each SLO its objectives name, and the band at its start | `GET /api/experiments/{id}`; [`run_slo_impacts`](../operate/lake-tables.md#slos) |
 | Load and probes | Load charts, probe samples with the fault window marked | `GET /api/experiments/{id}`; [`load_results`, `probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Trace, logs, metrics | The waterfall, the logs and the metric points of the run | `GET /api/experiments/{id}`; [`spans`, `logs`, `metric_sums`, `metric_gauges`](../operate/lake-tables.md#telemetry) |
@@ -66,7 +67,8 @@ Route `/experiments/{id}`. What happened in one run?
 | Kept no band at start | The SLO panel without it |
 | Is not in the lake | The reason, and the link back to the list |
 
-- **API:** `GET /api/experiments/{id}`, `GET /api/experiments/windows`.
+- **API:** `GET /api/experiments/{id}`, `GET /api/experiments/windows`,
+  `GET /api/alerts`.
 
 ### Runs
 
@@ -104,22 +106,26 @@ See [when no approval can release a run](../architecture/runs-and-approvals.md#w
 ### Draft
 
 Route `/drafts/{id}`, and `?version=` for one version; without it, the one asked
-for last. Who drafted this experiment, why, and what comes next?
+for last. With the id of a candidate it shows a suggested test that has no draft
+yet. What does this test do, why, and how do I start it?
+
+![The page of a suggested test: when it passes, the button Start this test, why, and what it does step by step](../images/3.1.4/screenshots/suggested-test.png)
 
 | Part | What it shows | Data from |
 |---|---|---|
-| Who | "Drafted by an agent for olga", and the name the agent gave itself, which nothing checks | `GET /api/drafts/{id}`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
-| What comes next | What a person has to do, and a link to New run with the draft picked | The same |
-| What came of it | One sentence, each run of each version, and the open risks that rest on them | The same; `runs` |
-| Why this test | Each rule that fired, and what the run would prove | The same |
+| The top | What the test does and when it passes. **Start this test** asks for the run once the dry run says that it may start (Operator). Of a suggested test it makes the draft first. Else the page says why it cannot start | `GET /api/drafts/{id}` or `GET /api/candidates/{id}`; `POST /api/drafts`, `POST /api/runs`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
+| What came of it | One sentence, each run of each version, and the open risks that rest on them. Only once a run was asked for | `GET /api/drafts/{id}`; `runs` |
+| Why this test | The reasons, in words | The same |
+| What it does, step by step | What a run does, from the first check to the undo | The same |
 | Planned blast radius | What the plan hits. A viewer reads the words of the draft | `POST /api/runs/dry-run` (Operator) |
-| What it sets | Each argument, its value and where it came from | `GET /api/drafts/{id}` |
-| The experiment, Versions | The text, and the hash of each version. An approval of one is none of the next | The same |
+| For a reviewer | Closed at first. A click, or Enter, opens it. "Drafted by an agent for olga", and the name the agent gave itself, which nothing checks. What a run that passes shows, and the rules that suggest the test. What it sets: each argument, its value and where it came from. The whole file, and a link that opens New run with the draft picked | `GET /api/drafts/{id}` |
+| Versions | The hash of each version. An approval of one is none of the next | The same |
 
-Only those who see the environment of a draft open its page. The page
-decides nothing: it has no button.
+Only those who see the environment of a draft open its page. The page approves
+nothing: a run that it asks for waits for its approval, as one of New run does.
 
-- **API:** `GET /api/drafts/{id}`, `POST /api/runs/dry-run`, `GET /api/starmap/dependants`.
+- **API:** `GET /api/drafts/{id}`, `GET /api/candidates/{id}`, `POST /api/drafts`,
+  `POST /api/runs/dry-run`, `POST /api/runs`, `GET /api/starmap/dependants`.
 
 ### Run detail
 
@@ -127,20 +133,23 @@ Route `/runs/{id}`. How is one daemon run going, and who approved it?
 
 ![A stopped run: aborted in grey, rollback completed](../images/3.0/screenshots/run-stopped.png)
 
+![The panel Impact: the database was back in time, and what each check read before the fault, at its highest and at the end](../images/3.1.4/screenshots/story-impact.png)
+
 | Part | What it shows | Data from |
 |---|---|---|
 | Header | The run and its state, with the stop button (Operator) | `GET /api/runs/{id}`, `POST /api/runs/{id}/stop`; [`runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Why | For a run that did not pass: the steps that failed, at most three, each with its reason, and what to do next | `GET /api/experiments/{id}`; [`activity_results`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Blast radius | The planned [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan): the targets, and what may feel it, with a link to the Star Map. A plan, not a measure (Operator) | `POST /api/runs/dry-run`, `GET /api/starmap/dependants` |
 | Live trace | The trace of the run as it runs | `GET /api/experiments/{id}`, `GET /api/experiments/windows` |
-| Impact | Each probe against its forecast band. The only chart of a forecast; see [Forecasting](../guides/forecasting.md) | `GET /api/runs/{id}/impact`; [`probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence), the forecast sidecar |
+| Impact | After how long the target was back, of how long its guard gave it. Then what each check read before the fault, the highest since and the last. The chart has the usual range where there are readings enough; see [Forecasting](../guides/forecasting.md#read-the-impact) | `GET /api/runs/{id}/impact`; [`probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence), the forecast sidecar |
+| Detection | As on the [experiment](#experiment-detail) | `GET /api/alerts`; [`alert_events`](../operate/lake-tables.md#telemetry) |
 | Approval chain | Approve and reject (Approver), break-glass (Admin) | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject`, `POST /api/runs/{id}/break-glass`; [`approval_requests`, `approval_decisions`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Audit timeline | Each event of the run, with its actor | `GET /api/runs/{id}`; [`run_audit`](../operate/lake-tables.md#runs-the-daemon-starts) |
 
 - **API:** `GET /api/runs/{id}`, `GET /api/runs/{id}/impact`,
   `GET /api/experiments/{id}`, `GET /api/experiments/windows`,
   `POST /api/runs/dry-run`, `GET /api/starmap/dependants`,
-  `POST /api/runs/{id}/stop`,
+  `GET /api/alerts`, `POST /api/runs/{id}/stop`,
   `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject`,
   `POST /api/runs/{id}/break-glass`.
 
@@ -272,8 +281,8 @@ Route `/approvals`. Which runs wait for an approval?
 
 | Part | What it shows | Data from |
 |---|---|---|
-| Pending requests | Each request, pinned to the hash of its plan and its tools, with each tool and its digest in short form. **Approver** says who gives it: one approver, or one admin for tier T3 | `GET /api/approvals`; [`approval_requests`, `approval_decisions`, `runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
-| Approve, Reject | One approval starts the run (Approver). The person who asked for it may give it [outside production](../architecture/runs-and-approvals.md#who-may-approve-a-run). In production the page says why they can not, with no button. The line at the top says where the daemon runs | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject` |
+| Pending requests | Each request, pinned to the hash of its plan and its tools, with each tool and its digest in short form. An open row starts with what the test does. **Approver** says who gives it: one approver, or one admin for tier T3 | `GET /api/approvals`; [`approval_requests`, `approval_decisions`, `runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
+| Approve, Reject | One approval starts the run (Approver). The person who asked for it may give it [outside production](../architecture/runs-and-approvals.md#who-may-approve-a-run). In production the page says why they cannot, with no button. The line at the top says where the daemon runs | `POST /api/runs/{id}/approve`, `POST /api/runs/{id}/reject` |
 | A request that changed | That it changed, and a link to what changed. When it changed while the page was open, **Approve** waits for **I read the change** | `GET /api/approvals` |
 | No approval can release it | Why and what to do, with no **Approve** button. **Reject** stays. The run page says the same | `GET /api/approvals` |
 | Allowed tests | The [tests an admin allowed](../guides/execution-bindings.md), each with its environment, its target, who and when. **Remove** (Admin) | `GET /api/bindings`, `POST /api/bindings/{id}/delete` |

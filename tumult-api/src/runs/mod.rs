@@ -101,7 +101,7 @@ pub(crate) async fn slo_refusal(
             Err(refused) => {
                 // The definition parsed before it was filled in.
                 let written = tumult_core::engine::parse_experiment(&toon)
-                    .map_err(|_| "the definition can not be read".to_string())?;
+                    .map_err(|_| "the definition cannot be read".to_string())?;
                 Ok(Some((refused.to_string(), refused.for_caller(&written))))
             }
         }
@@ -145,7 +145,7 @@ pub(crate) async fn judged(
     off_the_server_threads(judge)
         .await?
         .map(Some)
-        .ok_or_else(|| bad_request("the definition can not be read"))
+        .ok_or_else(|| bad_request("the definition cannot be read"))
 }
 
 /// A run that the API judges: its plan with its values, and where it goes.
@@ -311,7 +311,7 @@ pub(crate) async fn operator_steps(
     };
     off_the_server_threads(steps)
         .await?
-        .ok_or_else(|| bad_request("the definition can not be read"))
+        .ok_or_else(|| bad_request("the definition cannot be read"))
 }
 
 /// The answer of `work` from a thread that may take its time: a long

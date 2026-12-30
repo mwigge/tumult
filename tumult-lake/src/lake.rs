@@ -61,6 +61,9 @@ const TABLES: &[&str] = &[
     "autopilot_change_events",
     "graph_nodes",
     "graph_edges",
+    // What each source of the declared topology declares.
+    "topology_services",
+    "topology_dependencies",
     "agentic_runs",
     "agentic_contract_outcomes",
     "agentic_fault_applications",
@@ -91,10 +94,12 @@ const TABLES: &[&str] = &[
     "slo_definitions",
     "slo_daily",
     "run_slo_impacts",
-    // The imported incidents: each import, each report and each link.
+    // The imported incidents: each import, each report and each link, and
+    // the causes a person confirmed.
     "incident_imports",
     "incident_versions",
     "incident_links",
+    "incident_causes",
     // The imported registers of information: each import and the rows of
     // its templates.
     "roi_imports",
@@ -106,6 +111,15 @@ const TABLES: &[&str] = &[
     "service_version_sightings",
     // The changes of a service that a person or a CI job recorded.
     "service_changes",
+    // The alerts that Alertmanager and Grafana sent.
+    "alert_events",
+    // What the connectors read from other tools, how far they are, and the
+    // runs they told those tools of.
+    "outside_services",
+    "outside_calls",
+    "outside_series_hourly",
+    "connector_feeds",
+    "connector_runs",
 ];
 const EXCLUDED: &[&str] = &[
     "users",
@@ -115,6 +129,9 @@ const EXCLUDED: &[&str] = &[
     "webhooks",
     "run_recovery_plans",
     "run_execution_pins",
+    // The text of the incidents of other tools: it goes from the lake when an
+    // incident becomes private, and a snapshot would keep it.
+    "incident_texts",
     // How far the read of old spans into `service_version_sightings` has come.
     "sightings_backfill",
     "schema_meta",

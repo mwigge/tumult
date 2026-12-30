@@ -125,16 +125,16 @@ probes[4]:
     script: probes/cpu-utilization.sh
     description: Measure current CPU utilization percentage
     fits[1]: host
-    programs[4]: awk,sleep,"top?",uname
+    programs[3]: awk,sleep,uname
   - name: memory-utilization
     script: probes/memory-utilization.sh
     description: Measure current memory utilization percentage
     fits[1]: host
-    programs[4]: awk,"sysctl?",uname,"vm_stat?"
+    programs[2]: awk,uname
   - name: io-utilization
     script: probes/io-utilization.sh
     description: Measure current IO wait percentage
-    programs[5]: awk,"iostat?",sleep,tail,uname
+    programs[3]: awk,sleep,uname
   - name: spawn-latency
     script: probes/spawn-latency.sh
     description: "How long the system takes to start a shell that does nothing, in milliseconds. Linux only: it needs a date that prints nanoseconds"

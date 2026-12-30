@@ -841,3 +841,50 @@ fn a_port_in_an_entry_is_plain() {
         );
     }
 }
+
+#[test]
+fn an_address_has_the_strictest_kind_of_each_form_it_holds() {
+    use AddressKind::{Metadata, NoHost, Private, Public};
+    for (address, kind) in [
+        ("169.254.169.254", Metadata),
+        ("169.254.0.1", Metadata),
+        ("100.100.100.200", Metadata),
+        ("192.0.0.192", Metadata),
+        ("168.63.129.16", Metadata),
+        ("fe80::1", Metadata),
+        ("fd00:ec2::254", Metadata),
+        ("::ffff:169.254.169.254", Metadata),
+        ("64:ff9b::a9fe:a9fe", Metadata),
+        ("0.0.0.0", NoHost),
+        ("0.1.2.3", NoHost),
+        ("::", NoHost),
+        ("224.0.0.1", NoHost),
+        ("255.255.255.255", NoHost),
+        ("ff02::1", NoHost),
+        ("127.0.0.1", Private),
+        ("::1", Private),
+        ("::ffff:127.0.0.1", Private),
+        ("10.1.2.3", Private),
+        ("172.16.0.1", Private),
+        ("192.168.1.1", Private),
+        ("100.64.0.1", Private),
+        ("100.127.255.255", Private),
+        ("192.0.0.1", Private),
+        ("198.18.0.1", Private),
+        ("198.19.255.255", Private),
+        ("240.0.0.1", Private),
+        ("fd12::1", Private),
+        ("fec0::1", Private),
+        ("2002:a00:1::1", Private),
+        ("9.9.9.9", Public),
+        ("100.63.255.255", Public),
+        ("100.128.0.1", Public),
+        ("192.0.1.1", Public),
+        ("198.17.255.255", Public),
+        ("198.20.0.1", Public),
+        ("2620:fe::fe", Public),
+        ("64:ff9b::909:909", Public),
+    ] {
+        assert_eq!(address_kind(address.parse().unwrap()), kind, "{address}");
+    }
+}

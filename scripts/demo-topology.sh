@@ -181,7 +181,7 @@ demo5() {
 
   # 5d. OTel-derived criticality: real span counts from the demo's SigNoz
   # ClickHouse, handed to the recommender as a reviewable artifact.
-  docker exec demo-signoz clickhouse client -q \
+  docker exec demo-signoz-clickhouse clickhouse client -q \
     "SELECT serviceName, count() FROM signoz_traces.distributed_signoz_index_v3 WHERE timestamp > now() - INTERVAL 60 MINUTE GROUP BY serviceName FORMAT JSON" \
     | python3 -c "import json,sys; d=json.load(sys.stdin); print(json.dumps({r['serviceName']: float(r['count()']) for r in d['data']}))" \
     > "$PROOF/5-criticality.json"

@@ -49,7 +49,8 @@ MADE_TOKEN = "kro_made_for_u-new_0123456789abcdef"
 # A stand-in for docker. It logs each call on one line to STUB_LOG, and the
 # environment each compose call sees to STUB_ENV_LOG. It answers the calls
 # whose output the scripts read: the memory of Docker (STUB_MEM), the holder
-# of 14318 (STUB_PS), an old Krönika project (STUB_OLD, STUB_OLD_VOLUMES),
+# of 14318 (STUB_PS), the services of the stack that have a container
+# (STUB_THERE), an old Krönika project (STUB_OLD, STUB_OLD_VOLUMES),
 # the running containers with their ports (STUB_CONTAINERS), the compose
 # config of the stack (STUB_CONFIG, with each ${NAME:-port} filled in as
 # compose does) and the API of tumultd, asked with curl inside its
@@ -171,6 +172,11 @@ if ARGS[:1] == ["info"]:
 if ARGS[:1] == ["ps"]:
     if "label=com.docker.compose.project=tumult-kronika" in TEXT:
         print(ENV.get("STUB_OLD", ""))
+    elif "label=com.docker.compose.service=" in TEXT:
+        service = TEXT.split("com.docker.compose.service=")[1].split()[0]
+        ours = "label=com.docker.compose.project=tumult-demo " in TEXT
+        there = ours and service in ENV.get("STUB_THERE", "").split()
+        print(f"id-of-{service}" if there else "")
     elif "publish=14318" in TEXT:
         print(ENV.get("STUB_PS", ""))
     elif "{{.Ports}}" in TEXT:
@@ -179,6 +185,13 @@ if ARGS[:1] == ["ps"]:
 if ARGS[:2] == ["volume", "ls"]:
     ours = "label=com.docker.compose.project=tumult-demo" in TEXT
     print(ENV.get("STUB_DATA" if ours else "STUB_OLD_VOLUMES", ""))
+    sys.exit(0)
+KEY_FILE = "/data/keys/signoz"
+if "exec" in ARGS and KEY_FILE in TEXT:
+    if "cat" in ARGS:
+        print(ENV.get("STUB_KEY", ""))
+    else:
+        log("STUB_KEY_LOG", sys.stdin.read().strip())
     sys.exit(0)
 if "exec" in ARGS and "curl" in ARGS:
     given = sys.stdin.read()
@@ -208,6 +221,13 @@ def stub_checkout(repo, stub):
     dashboards.mkdir(parents=True, exist_ok=True)
     (dashboards / "import-dashboards.sh").write_text(
         logged.format(name="import-dashboards")
+    )
+    # A SigNoz that takes the key GOOD-KEY and makes the key NEW-KEY.
+    (repo / "docker/signoz/read-key.sh").write_text(
+        'if [ "$1" = --check ]; then read -r key; [ "$key" = GOOD-KEY ]; exit; fi\n'
+        'echo "read-key $* $SIGNOZ_EMAIL" >> "$STUB_LOG"\n'
+        '[ -z "${STUB_NO_KEY:-}" ] || { echo "it has no role" >&2; exit 1; }\n'
+        "echo NEW-KEY\n"
     )
     stub.mkdir(parents=True, exist_ok=True)
     docker = stub / "docker"
@@ -251,6 +271,7 @@ def run_on_a_pipe(command, **options):
 # What the launcher and the installer print for the password of a new demo,
 # and for one that a person chose when their output is not a terminal.
 SHOWN = "  User:      admin\n  Password:  admin\n"
+SIGNOZ_SHOWN = "  User:      admin@tumult.local\n  Password:  Tumult-local-1\n"
 NOT_SHOWN = "Password:  not shown: this output is not a terminal\n"
 
 
@@ -393,17 +414,14 @@ class DistributionTests(unittest.TestCase):
         address = re.search(r"^Environment=KRONIKA_OTLP_HTTP_ADDR=(.+)$", host, re.M)[1]
         self.assertIn(f"\nEnvironment=TUMULT_DAEMON_URL=http://{address}\n", unit)
 
-    def test_a_file_with_no_daemon_beside_it_says_that_its_server_only_reads(self):
+    def test_a_file_with_no_daemon_beside_it_says_that_its_server_needs_one(self):
         path = ROOT / "docker/docker-compose.tumult.yml"
         words = " ".join(path.read_text().replace("#", " ").split())
         self.assertNotIn("\n  tumultd:\n", path.read_text())
-        self.assertIn("This file starts no daemon. Such a server only reads", words)
-        # A user names a daemon of their own, and can turn the shared token off.
+        self.assertIn("This file starts no daemon, and the server needs one", words)
+        # A user names a daemon of their own.
         service = self.compose_service(path, "tumult-mcp")
         self.assertIn("      TUMULT_DAEMON_URL: ${TUMULT_MCP_DAEMON_URL:-}\n", service)
-        self.assertIn(
-            "      TUMULT_MCP_TOKEN: ${TUMULT_MCP_TOKEN-tumult-dev}\n", service
-        )
         # Every caller sees the public link, and the URL of the daemon may hold
         # a login or a name that only this network knows.
         self.assertIn(
@@ -411,14 +429,13 @@ class DistributionTests(unittest.TestCase):
         )
 
     def test_no_shipped_stack_calls_tumult_mcp_with_a_shared_token(self):
-        # A shared token only reads, so a stack that sends one can not start a
-        # run. These files name the setting: the stack with no daemon, and
-        # its reader, and the header of the image that says it only reads.
-        reads_only = {
-            "docker/docker-compose.tumult.yml",
-            "docker/docker-compose.aqe.yml",
-            "docker/Dockerfile.tumult-mcp",
-        }
+        # A server over HTTP does not start with a shared token. Agentic QE
+        # reads its own token from a setting of this name: the token for MCP
+        # of a user, and nothing without one.
+        client = "docker/docker-compose.aqe.yml"
+        self.assertIn(
+            "      TUMULT_MCP_TOKEN: ${AQE_MCP_TOKEN:-}\n", (ROOT / client).read_text()
+        )
         folders = ("docker", "deploy", "demo", "labs", "scripts", ".github", "examples")
         folders += ("chaos-lab", "perf-lab", "dr-lab", "resilience-lab", "gamedays")
         listed = subprocess.run(
@@ -440,7 +457,7 @@ class DistributionTests(unittest.TestCase):
         # The proof of the tour and of make demo look for the setting, to
         # say that tumult-mcp has none.
         checks = {"scripts/proof/tour/check.py", "scripts/proof/demo-up/check.py"}
-        self.assertEqual(named, reads_only | checks)
+        self.assertEqual(named, {client} | checks)
 
     def test_each_caller_that_starts_a_run_over_mcp_has_the_token_of_a_user(self):
         # Each file that asks tumult-mcp for a run, and where its token comes
@@ -616,6 +633,25 @@ class DistributionTests(unittest.TestCase):
         self.assertIn(
             'test "$MUTANTS" = success || test "$MUTANTS" = skipped', check[1]
         )
+
+    def test_a_large_change_is_mutated_in_more_parts_than_a_small_one(self):
+        # With a fixed number of parts, a part of a large pull request runs
+        # past the time limit of its job.
+        workflow = (ROOT / ".github/workflows/mutants.yml").read_text()
+        rule = re.findall(r"^ +(parts=\$\(\(.*|if \[ \"\$parts\" .*)$", workflow, re.M)
+        self.assertEqual(len(rule), 3, "no rule for the number of parts")
+        script = "\n".join(["lines=$1", *rule, "echo $parts"])
+        parts = {
+            lines: int(subprocess.check_output(["bash", "-c", script, "_", str(lines)]))
+            for lines in (0, 1, 3000, 21820, 200000)
+        }
+        self.assertEqual(parts, {0: 2, 1: 2, 3000: 14, 21820: 100, 200000: 120})
+        self.assertIn(
+            "shard: ${{ fromJSON(needs.changes.outputs.shards) }}\n", workflow
+        )
+        self.assertIn('--shard "$SHARD/$PARTS"', workflow)
+        self.assertIn("SHARD: ${{ matrix.shard }}\n", workflow)
+        self.assertIn("PARTS: ${{ needs.changes.outputs.parts }}\n", workflow)
 
     def test_every_tool_a_workflow_installs_with_cargo_is_pinned(self):
         # Without a version, cargo installs the newest release of a tool.
@@ -1030,9 +1066,94 @@ class DistributionTests(unittest.TestCase):
             self.assertIn("is not a Tumult clone", result.stdout)
             self.assertEqual((other / "notes.txt").read_text(), "mine\n")
 
+    def stand_in(self, **programs):
+        """A folder with a program for each name, which runs its text."""
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        for name, text in programs.items():
+            program = Path(directory.name) / name
+            program.write_text(f"#!/bin/sh\n{text}\n")
+            program.chmod(0o755)
+        return directory.name
+
+    def on_system(self, name, release, file_system="ext2/ext3"):
+        """Stand-ins that make the installer see another system: its name
+        and its release, and the file system of a folder."""
+        return self.stand_in(
+            uname=f'case "$1" in -r) echo "{release}" ;; *) echo "{name}" ;; esac',
+            stat=f'echo "{file_system}"',
+        )
+
+    WSL_2 = "6.18.68.2-microsoft-standard-WSL2"
+
+    def test_installer_on_a_mac_says_what_to_do_and_changes_nothing(self):
+        mac = self.on_system("Darwin", "25.1.0")
+        result, calls = self.run_installer("", path_first=[mac], on_path=[".cargo/bin"])
+        self.assertEqual(result.returncode, 1, result.stdout)
+        for words in (
+            "3.1.3 is the last release for macOS",
+            "https://github.com/mwigge/tumult/releases/tag/v3.1.3",
+            "ghcr.io/mwigge/tumult",
+            "Linux machine",
+        ):
+            with self.subTest(words=words):
+                self.assertIn(words, result.stdout)
+        self.assertEqual(calls, "")
+        self.assertEqual(list((result.home / ".cargo/bin").iterdir()), [])
+
+    def test_installer_on_a_mac_needs_no_other_program_to_say_so(self):
+        mac = self.on_system("Darwin", "25.1.0")
+        with tempfile.TemporaryDirectory() as folder:
+            result = subprocess.run(
+                ["/bin/sh", str(ROOT / "install.sh")],
+                cwd=folder,
+                env={"HOME": folder, "PATH": mac},
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(list(Path(folder).iterdir()), [])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("3.1.3 is the last release for macOS", result.stdout)
+        self.assertNotIn("Git is not installed", result.stdout)
+
+    def test_installer_in_wsl_2_installs_without_a_warning(self):
+        wsl = self.on_system("Linux", self.WSL_2)
+        result, _ = self.run_installer("", path_first=[wsl], on_path=[".cargo/bin"])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("tumult-on-windows-with-wsl", result.stdout)
+        self.assertNotIn("warning:", result.stdout)
+
+    def test_installer_in_wsl_warns_on_a_drive_of_windows(self):
+        for file_system in ("v9fs", "fuseblk"):
+            with self.subTest(file_system=file_system):
+                wsl = self.on_system("Linux", self.WSL_2, file_system)
+                result, _ = self.run_installer(
+                    "", path_first=[wsl], on_path=[".cargo/bin"]
+                )
+                self.assertEqual(result.returncode, 0, result.stdout)
+                start = result.stdout.split("Checking prerequisites", 1)[0]
+                self.assertIn("warning: This folder is on a drive of Windows", start)
+                self.assertIn("read the passwords", start)
+                self.assertIn("cd ~", start)
+
+    def test_installer_warns_that_wsl_1_is_not_enough(self):
+        wsl = self.on_system("Linux", "4.4.0-26100-Microsoft")
+        result, _ = self.run_installer("", path_first=[wsl], on_path=[".cargo/bin"])
+        start = result.stdout.split("Checking prerequisites", 1)[0]
+        self.assertIn("warning: This is WSL 1", start)
+        self.assertIn("wsl --set-version", start)
+
+    def test_installer_on_linux_says_nothing_of_windows(self):
+        linux = self.on_system("Linux", "6.12.0-generic", "v9fs")
+        result, _ = self.run_installer("", path_first=[linux], on_path=[".cargo/bin"])
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("WSL", result.stdout)
+        self.assertNotIn("Windows", result.stdout)
+
     def test_installer_puts_tumult_in_a_user_folder_that_is_on_the_path(self):
-        # No write access to /usr/local/bin is the normal case on a managed
-        # Mac: the command must still work when the installer ends.
+        # Without write access to /usr/local/bin the command must still work
+        # when the installer ends.
         result, _ = self.run_installer("", on_path=[".cargo/bin"])
         self.assertEqual(result.returncode, 0, result.stderr)
         for name in ("tumult", "tumult-net-proxyd"):
@@ -1112,6 +1233,8 @@ class DistributionTests(unittest.TestCase):
         self.assertIn("Demo stack started", before)
         # The password of a new demo is no secret: a pipe gets it too.
         self.assertEqual(after.count(SHOWN), 1)
+        self.assertEqual(after.count(SIGNOZ_SHOWN), 1)
+        self.assertNotIn("not shown", after)
         self.assertIn("Sign in to Krönika", after)
 
     def test_installer_leaves_the_web_ui_credentials_for_their_owner_only(self):
@@ -1203,6 +1326,8 @@ PORT_SETTINGS = {
     ("demo-app", 8080): ("DEMO_APP_PORT", 8080),
     ("demo-sshd", 22): ("DEMO_SSH_PORT", 2222),
     ("signoz", 8080): ("SIGNOZ_PORT", 3301),
+    ("dynatrace-stand-in", 8080): ("DYNATRACE_STAND_IN_PORT", 3302),
+    ("incident-stand-ins", 8080): ("INCIDENT_STAND_INS_PORT", 3303),
     ("tumult-collector", 8888): ("COLLECTOR_METRICS_PORT", 18888),
     ("tumult-mcp", 3100): ("TUMULT_MCP_PORT", 3100),
     ("tumultd", 4317): ("KRONIKA_HOST_GRPC_PORT", 14317),
@@ -1214,6 +1339,8 @@ CALLER_SETTINGS = (
     "TUMULT_ENVIRONMENT",
     "KRONIKA_DEMO_SIGN_IN",
     "SIGNOZ",
+    "SIGNOZ_EMAIL",
+    "SIGNOZ_PASSWORD",
     "COMPOSE_PROFILES",
     "TUMULT_MCP_DAEMON_TOKEN",
     *(setting for setting, _ in PORT_SETTINGS.values()),
@@ -1296,7 +1423,8 @@ def run_demo_up(
     halfway does. The result also carries the mode of .env at the end
     (`env_mode`), the mode of each file that mv moved (`moved`), the
     environment of each compose call (`compose_env`), each request to
-    tumultd with its token (`asked`) and the folder of the copy (`repo`).
+    tumultd with its token (`asked`), each key to read SigNoz that went into
+    the volume of Krönika (`keys`) and the folder of the copy (`repo`).
     `tree` makes more of the copy before the run, such as release_clone.
     `run` gives the script its output: a pipe, or a terminal."""
     with tempfile.TemporaryDirectory() as directory:
@@ -1320,7 +1448,8 @@ def run_demo_up(
         )
         mv.chmod(0o755)
         logs = {
-            name: root / f"{name}.log" for name in ("calls", "moves", "env", "auth")
+            name: root / f"{name}.log"
+            for name in ("calls", "moves", "env", "auth", "keys")
         }
         for path in logs.values():
             path.write_text("")
@@ -1337,6 +1466,7 @@ def run_demo_up(
                 "STUB_MOVES": str(logs["moves"]),
                 "STUB_ENV_LOG": str(logs["env"]),
                 "STUB_AUTH_LOG": str(logs["auth"]),
+                "STUB_KEY_LOG": str(logs["keys"]),
                 **(env or {}),
             },
             timeout=20,
@@ -1347,6 +1477,7 @@ def run_demo_up(
         result.moved = logs["moves"].read_text().split()
         result.compose_env = logs["env"].read_text().splitlines()
         result.asked = logs["auth"].read_text().splitlines()
+        result.keys = logs["keys"].read_text().split()
         result.repo = repo
         text = dotenv.read_text() if dotenv.exists() else ""
         return result, text, logs["calls"].read_text()
@@ -1358,6 +1489,11 @@ def env_value(text, key):
     return found[-1] if found else None
 
 
+# The services of SigNoz, which SIGNOZ=0 leaves out.
+SIGNOZ_SERVICES = ("signoz", "signoz-clickhouse", "signoz-ingester")
+WITHOUT_SIGNOZ = "".join(f" --scale {name}=0" for name in SIGNOZ_SERVICES)
+# The volumes of the SigNoz of Tumult 3.1.3 and before.
+OLD_SIGNOZ = "tumult-demo_signoz-clickhouse-data tumult-demo_signoz-data"
 MIB = 1 << 20
 GIB = 1 << 30
 
@@ -1365,6 +1501,11 @@ GIB = 1 << 30
 def default_limits():
     """The memory limits in MiB of every service that starts by default."""
     return sum(mib for mib, profiled in stack_limits().values() if not profiled)
+
+
+def signoz_limits():
+    """The memory limits in MiB of the services of SigNoz."""
+    return sum(stack_limits()[name][0] for name in SIGNOZ_SERVICES)
 
 
 # An .env with the two tokens of Krönika set.
@@ -1446,6 +1587,25 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertIn("http://localhost:14318/", result.stdout)
         self.assertIn("Runs > New run", result.stdout)
 
+    def test_a_terminal_shows_the_password_of_signoz_and_a_log_names_where_it_is(self):
+        # The output of a start is often kept: in a log of CI, in a file, in
+        # a ticket.
+        password = "My-signoz-password-1"
+        mine = f"{SET_ENV}SIGNOZ_EMAIL=me@example.test\nSIGNOZ_PASSWORD={password}\n"
+        shown, _, _ = run_demo_up(mine, ["--hints"], run=run_on_a_terminal)
+        logged, _, _ = run_demo_up(mine, ["--hints"])
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertEqual(logged.returncode, 0, logged.stderr)
+        self.assertIn(f"  Password:  {password}\n", shown.stdout)
+        self.assertNotIn("not shown", shown.stdout)
+        self.assertNotIn(password, logged.stdout + logged.stderr)
+        self.assertEqual(logged.stdout.count(NOT_SHOWN), 1)
+        for result in (shown, logged):
+            self.assertIn("  User:      me@example.test\n", result.stdout)
+            self.assertIn(
+                f"  It is SIGNOZ_PASSWORD in {result.repo}/.env.\n", result.stdout
+            )
+
     def test_it_moves_to_other_ports_when_a_collector_holds_14318(self):
         # The collector answers "404 page not found" where the UI should be.
         result, env, _ = run_demo_up(env={"STUB_PS": "tumult-collector docker"})
@@ -1468,7 +1628,9 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         # Every volume of the project, the ones of the profiles too.
         down = self.at(
-            calls, f"{ONE_STACK} --profile forecast down -v --remove-orphans\n"
+            calls,
+            f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in --profile incident-stand-ins down -v"
+            " --remove-orphans\n",
         )
         self.assertLess(down, self.at(calls, BUILD_BASE))
         self.assertLess(down, self.at(calls, UP))
@@ -1481,7 +1643,9 @@ class DemoLauncherTests(unittest.TestCase):
         result, env, calls = run_demo_up(SET_ENV, args=["--check"])
         self.assertEqual(result.returncode, 0, result.stderr)
         down = self.at(
-            calls, f"{ONE_STACK} --profile forecast down -v --remove-orphans\n"
+            calls,
+            f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in --profile incident-stand-ins down -v"
+            " --remove-orphans\n",
         )
         self.assertLess(down, self.at(calls, BUILD_BASE))
         self.assertLess(self.at(calls, BUILD_BASE), self.at(calls, UP))
@@ -1725,10 +1889,39 @@ class DemoLauncherTests(unittest.TestCase):
         )
         self.assertLess(sweep, dashboards)
 
+    def test_a_start_gives_kronika_a_key_to_read_signoz_and_shows_it_nowhere(self):
+        for args in ((), ("--check",)):
+            with self.subTest(args=args):
+                result, env, calls = run_demo_up(SET_ENV, args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.keys, ["NEW-KEY"])
+                asked = "read-key http://localhost:3301 admin@tumult.local\n"
+                self.assertLess(self.at(calls, UP), self.at(calls, asked))
+                self.assertIn("Krönika got a key to read SigNoz", result.stdout)
+                for text in (result.stdout, result.stderr, env, calls):
+                    self.assertNotIn("NEW-KEY", text)
+
+    def test_a_key_that_signoz_takes_is_kept_and_another_one_is_replaced(self):
+        result, _, calls = run_demo_up(SET_ENV, env={"STUB_KEY": "GOOD-KEY"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.keys, [])
+        self.assertNotIn("read-key", calls)
+        # SigNoz started new, so it does not know the key of before.
+        result, _, _ = run_demo_up(SET_ENV, env={"STUB_KEY": "OLD-KEY"})
+        self.assertEqual(result.keys, ["NEW-KEY"])
+
+    def test_a_demo_whose_signoz_gives_no_key_starts_and_says_why(self):
+        result, _, _ = run_demo_up(SET_ENV, env={"STUB_NO_KEY": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.keys, [])
+        self.assertIn("it has no role", result.stderr)
+        self.assertIn("Krönika does not read SigNoz yet", result.stderr)
+        self.assertIn("The Tumult demo is up", result.stdout)
+
     def test_signoz_0_leaves_signoz_out_and_is_kept_in_env(self):
         result, env, calls = run_demo_up(SET_ENV, env={"SIGNOZ": "0"})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"{ONE_STACK} up -d --scale signoz=0\n", calls)
+        self.assertIn(f"{ONE_STACK} up -d{WITHOUT_SIGNOZ}\n", calls)
         self.assertNotIn(UP, calls)
         self.assertEqual(env_value(env, "SIGNOZ"), "0")
         # The collector reads signoz-0.yaml.
@@ -1736,13 +1929,123 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertIn(" SIGNOZ=0 ", up)
         self.assertIn("demo-check --mode populate SIGNOZ=0\n", calls)
         self.assertNotIn("import-dashboards", calls)
+        self.assertNotIn("read-key", calls)
+        self.assertEqual(result.keys, [])
         self.assertNotIn("http://localhost:3301/", result.stdout)
+        self.assertNotIn("Sign in to SigNoz", result.stdout)
         self.assertIn("SIGNOZ=1 make demo", result.stdout)
+
+    def test_every_new_demo_has_the_one_known_password_of_signoz(self):
+        # The .env of a new demo names it, and compose takes the same one for
+        # an older .env that names none.
+        _, env, _ = run_demo_up()
+        signoz = stack_services()["signoz"]
+        for key, known in (
+            ("SIGNOZ_EMAIL", "admin@tumult.local"),
+            ("SIGNOZ_PASSWORD", "Tumult-local-1"),
+        ):
+            with self.subTest(key=key):
+                self.assertEqual(env_value(env, key), known)
+                self.assertIn(f"${{{key}:-{known}}}", signoz)
+        older, kept, _ = run_demo_up(SET_ENV)
+        self.assertEqual(older.returncode, 0, older.stderr)
+        self.assertIn(SIGNOZ_SHOWN, older.stdout)
+        self.assertNotIn("SIGNOZ_PASSWORD", kept)
+
+    def test_an_older_env_keeps_the_password_that_was_made_for_signoz(self):
+        made = "Sz1-0123456789abcdef0123456789abcdef"
+        text = f"{SET_ENV}SIGNOZ_EMAIL=me@example.test\nSIGNOZ_PASSWORD={made}\n"
+        for run in (run_on_a_terminal, run_on_a_pipe):
+            with self.subTest(run=run.__name__):
+                result, env, _ = run_demo_up(text, run=run)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(env_value(env, "SIGNOZ_PASSWORD"), made)
+                self.assertEqual(env_value(env, "SIGNOZ_EMAIL"), "me@example.test")
+                self.assertNotIn("Tumult-local-1", result.stdout)
+
+    def test_the_hints_show_the_password_that_signoz_takes_from_the_shell(self):
+        # Compose takes the one of the shell before the one of .env.
+        result, _, _ = run_demo_up(
+            SET_ENV + "SIGNOZ_PASSWORD=Of-the-env-file-1\n",
+            ["--hints"],
+            env={"SIGNOZ_PASSWORD": "Of-the-shell-1"},
+            run=run_on_a_terminal,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("  Password:  Of-the-shell-1\n", result.stdout)
+        self.assertIn("  It is SIGNOZ_PASSWORD of your shell.\n", result.stdout)
+        self.assertNotIn("Of-the-env-file-1", result.stdout)
+
+    def test_each_page_that_opens_signoz_says_how_to_sign_in(self):
+        for name in (
+            "README.md",
+            "Makefile",
+            "start.sh",
+            "demo/README.md",
+            "docker/README.md",
+            "docker/signoz/README.md",
+            "docs/get-started/other-ways-to-run.md",
+            "docs/guides/observability-setup.md",
+            "docs/security-assessment.md",
+        ):
+            with self.subTest(page=name):
+                text = (ROOT / name).read_text()
+                self.assertIn("admin@tumult.local", text)
+                self.assertIn("Tumult-local-1", text)
+
+    def test_a_password_that_signoz_refuses_stops_the_start_before_anything(self):
+        for weak in (
+            "Short-1",
+            "no-upper-case-1",
+            "NO-LOWER-CASE-1",
+            "No-digit-in-here",
+            "NoSignInHere123",
+        ):
+            with self.subTest(password=weak):
+                text = SET_ENV + f"SIGNOZ_PASSWORD={weak}\n"
+                result, _, calls = run_demo_up(text)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("SIGNOZ_PASSWORD", result.stderr)
+                self.assertIn("12 characters", result.stderr)
+                self.assertNotIn(weak, result.stdout + result.stderr)
+                self.assertNotIn("docker compose", calls)
+        # Without SigNoz nothing reads it.
+        result, _, _ = run_demo_up(
+            SET_ENV + "SIGNOZ_PASSWORD=short\n", env={"SIGNOZ": "0"}
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_an_upgrade_says_that_signoz_starts_new_and_keeps_its_old_volumes(self):
+        old = {"STUB_OLD_VOLUMES": OLD_SIGNOZ.replace(" ", "\n")}
+        result, _, calls = run_demo_up(SET_ENV, env=old)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("start new", result.stdout)
+        self.assertIn(f"docker volume rm {OLD_SIGNOZ}\n", result.stdout)
+        self.assertNotIn("volume rm", calls)
+        # A new stack has nothing to say, and neither has one without SigNoz.
+        for env in ({}, {**old, "SIGNOZ": "0"}):
+            with self.subTest(env=env):
+                result, _, _ = run_demo_up(SET_ENV, env=env)
+                self.assertNotIn("start new", result.stdout)
+
+    def test_a_reset_deletes_the_old_volumes_of_signoz_too(self):
+        volumes = "\n".join([*OLD_SIGNOZ.split(), "other_signoz-data"])
+        for mode in ("--reset", "--check"):
+            with self.subTest(mode=mode):
+                result, _, calls = run_demo_up(
+                    SET_ENV, args=[mode], env={"STUB_OLD_VOLUMES": volumes}
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                removed = re.findall(r"^docker volume rm (.+)$", calls, re.M)
+                self.assertEqual(removed, OLD_SIGNOZ.split())
+                self.assertLess(
+                    self.at(calls, " down -v "), self.at(calls, "docker volume rm ")
+                )
 
     def test_signoz_0_of_the_env_file_works_without_the_command_line(self):
         result, env, calls = run_demo_up(SET_ENV + "SIGNOZ=0\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"{ONE_STACK} up -d --scale signoz=0\n", calls)
+        self.assertIn(f"{ONE_STACK} up -d{WITHOUT_SIGNOZ}\n", calls)
         self.assertEqual(env_value(env, "SIGNOZ"), "0")
 
     def test_signoz_of_the_command_line_wins_over_the_env_file(self):
@@ -1767,6 +2070,74 @@ class DemoLauncherTests(unittest.TestCase):
         for line in result.compose_env:
             with self.subTest(call=line):
                 self.assertIn(" COMPOSE_PROFILES=forecast ", line)
+
+    def removals(self, calls):
+        """The calls that take something away, in their order."""
+        words = (" rm ", " down", " stop ", " kill ", " prune")
+        return [
+            line for line in calls.splitlines() if any(word in line for word in words)
+        ]
+
+    def test_a_profile_that_is_no_longer_chosen_loses_its_container_and_no_data(self):
+        off = {
+            "forecast": "forecastd",
+            "dynatrace-stand-in": "dynatrace-stand-in",
+            "incident-stand-ins": "incident-stand-ins",
+        }
+        there = " ".join(["tumultd", "signoz", *off.values()])
+        for chosen in ("", "forecast", "dynatrace-stand-in", ",".join(off)):
+            with self.subTest(chosen=chosen):
+                result, env, calls = run_demo_up(
+                    SET_ENV + f"COMPOSE_PROFILES={','.join(off)}\n",
+                    env={"COMPOSE_PROFILES": chosen, "STUB_THERE": there},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                gone = [
+                    (profile, service)
+                    for profile, service in off.items()
+                    if profile not in chosen.split(",")
+                ]
+                # One service by its name each, with no -v: its volumes stay.
+                self.assertEqual(
+                    self.removals(calls),
+                    [
+                        f"{ONE_STACK} --profile {profile} rm --stop --force {service}"
+                        for profile, service in gone
+                    ],
+                )
+                for profile, service in off.items():
+                    said = f"Taking {service} away: the profile {profile} is off now. Its data stays."
+                    check = (
+                        self.assertIn
+                        if (profile, service) in gone
+                        else self.assertNotIn
+                    )
+                    check(said, result.stdout)
+                for line in self.removals(calls):
+                    self.assertLess(self.at(calls, line), self.at(calls, UP))
+                self.assertEqual(env_value(env, "COMPOSE_PROFILES"), chosen)
+
+    def test_a_plain_start_keeps_the_profiles_of_env_and_takes_nothing_away(self):
+        kept = SET_ENV + "COMPOSE_PROFILES=dynatrace-stand-in\n"
+        result, env, calls = run_demo_up(kept, env={"STUB_THERE": "dynatrace-stand-in"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.removals(calls), [])
+        self.assertEqual(env_value(env, "COMPOSE_PROFILES"), "dynatrace-stand-in")
+        # With no profile and no container of one, there is nothing to say.
+        result, _, calls = run_demo_up(SET_ENV, env={"STUB_THERE": "tumultd"})
+        self.assertEqual(self.removals(calls), [])
+        self.assertNotIn("is off now", result.stdout)
+
+    def test_the_launcher_knows_the_service_of_each_profile_of_the_stack(self):
+        listed = re.search(r'(?m)^PROFILE_SERVICES="([^"]+)"$', LAUNCHER.read_text())
+        self.assertIsNotNone(listed, "PROFILE_SERVICES is not in the launcher")
+        named = {
+            f"{profile}:{name}"
+            for profile in stack_profiles()
+            for name, block in stack_services().items()
+            if f'    profiles: ["{profile}"]' in block
+        }
+        self.assertEqual(set(listed[1].split()), named)
 
     def test_a_setting_that_is_not_valid_stops_it_before_docker_starts_anything(self):
         for name, value in (("SIGNOZ", "no"), ("COMPOSE_PROFILES", "forecast;rm")):
@@ -1800,8 +2171,10 @@ class DemoLauncherTests(unittest.TestCase):
         result, _, calls = run_demo_up(SET_ENV, env={"STUB_MEM": str(8 * GIB)})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Docker has 8.0 GB", result.stderr)
-        # The same number as the README gives.
-        self.assertIn(f"up to {gb(default_limits())} GB of memory", result.stderr)
+        # The number of the README, always with one decimal.
+        self.assertIn(
+            f"up to {default_limits() / 1024:.1f} GB of memory", result.stderr
+        )
         self.assertIn("SIGNOZ=0 make demo", result.stderr)
         # A warning: the stack still starts.
         self.assertIn(UP, calls)
@@ -1812,18 +2185,20 @@ class DemoLauncherTests(unittest.TestCase):
         self.assertNotIn("Warning", result.stderr)
 
     def test_without_signoz_the_stack_needs_less_memory(self):
-        enough = str((default_limits() - stack_limits()["signoz"][0]) * MIB)
+        enough = str((default_limits() - signoz_limits()) * MIB)
         result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": enough, "SIGNOZ": "0"})
         self.assertNotIn("Warning", result.stderr)
         result, _, _ = run_demo_up(SET_ENV, env={"STUB_MEM": enough})
-        self.assertIn(f"up to {gb(default_limits())} GB of memory", result.stderr)
+        self.assertIn(
+            f"up to {default_limits() / 1024:.1f} GB of memory", result.stderr
+        )
 
     def test_the_forecast_profile_adds_its_memory(self):
         result, _, _ = run_demo_up(
             SET_ENV, env={"STUB_MEM": str(10 * GIB), "COMPOSE_PROFILES": "forecast"}
         )
         forecast = default_limits() + stack_limits()["forecastd"][0]
-        self.assertIn(f"up to {gb(forecast)} GB of memory", result.stderr)
+        self.assertIn(f"up to {forecast / 1024:.1f} GB of memory", result.stderr)
 
     def test_the_memory_limits_of_the_launcher_are_those_of_the_compose_files(self):
         script = LAUNCHER.read_text()
@@ -1834,7 +2209,7 @@ class DemoLauncherTests(unittest.TestCase):
 
         default = sum(mib for mib, profiled in limits.values() if not profiled)
         self.assertEqual(constant("LIMITS_MIB"), default)
-        self.assertEqual(constant("SIGNOZ_MIB"), limits["signoz"][0])
+        self.assertEqual(constant("SIGNOZ_MIB"), signoz_limits())
         self.assertEqual(constant("FORECAST_MIB"), limits["forecastd"][0])
 
     def test_it_keeps_the_values_of_an_existing_env_file(self):
@@ -1902,7 +2277,8 @@ class DemoSignInTests(unittest.TestCase):
                     "password.\n",
                     result.stdout,
                 )
-                self.assertEqual(result.stdout.count("Password:"), 1)
+                self.assertIn(SIGNOZ_SHOWN, result.stdout)
+                self.assertEqual(result.stdout.count("Password:"), 2)
                 self.assertNotIn("not shown", result.stdout)
                 for key in OLD_KEYS:
                     self.assertNotIn(key, env)
@@ -2286,7 +2662,7 @@ class DemoPortTests(unittest.TestCase):
         other = [holder("signoz", "observe", 3301, 8080)]
         result, _, calls = self.start(ports, other, env={"SIGNOZ": "0"})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"{ONE_STACK} up -d --scale signoz=0\n", calls)
+        self.assertIn(f"{ONE_STACK} up -d{WITHOUT_SIGNOZ}\n", calls)
         result, _, _ = self.start(ports, other, env={"SIGNOZ": "1"})
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("  127.0.0.1:3301 for signoz,", result.stderr)
@@ -2803,11 +3179,14 @@ class OneStackTests(unittest.TestCase):
 
     def test_signoz_runs_by_default_on_loopback_3301(self):
         services = stack_services()
-        # Only forecastd waits for a profile; SigNoz is in the default set.
+        # forecastd and the two stand-ins wait for a profile; SigNoz is in the
+        # default set.
         profiled = {
             name for name, block in services.items() if "    profiles:" in block
         }
-        self.assertEqual(profiled, {"forecastd"})
+        self.assertEqual(
+            profiled, {"forecastd", "dynatrace-stand-in", "incident-stand-ins"}
+        )
         self.assertEqual(
             list_items(services["signoz"], "ports"),
             ['"127.0.0.1:${SIGNOZ_PORT:-3301}:8080"'],
@@ -2817,9 +3196,53 @@ class OneStackTests(unittest.TestCase):
         collector = services["tumult-collector"]
         depends = collector.split("    depends_on:\n", 1)[1]
         self.assertTrue(
-            depends.startswith("      signoz:\n        condition: service_healthy\n"),
+            depends.startswith(
+                "      signoz:\n        condition: service_healthy\n"
+                "      signoz-ingester:\n        condition: service_healthy\n"
+            ),
             depends,
         )
+
+    def test_the_demo_and_the_observe_bundle_run_the_same_signoz(self):
+        # The names of the containers, the host ports and the network differ.
+        observe = (ROOT / "docker/docker-compose.observability.yml").read_text()
+        own = re.compile(
+            r"^    (?:container_name|ports|networks):.*\n(?:      .*\n)*", re.M
+        )
+        comment = re.compile(r"^ *#.*\n", re.M)
+
+        def shared(text):
+            return comment.sub("", own.sub("", text)).strip()
+
+        for name in SIGNOZ_SERVICES:
+            with self.subTest(service=name):
+                demo = shared(stack_services()[name])
+                self.assertIn("healthcheck:", demo)
+                self.assertEqual(demo, shared(service(observe, name)))
+
+    def test_signoz_makes_its_account_and_reports_to_nobody(self):
+        lines = stack_services()["signoz"]
+        for setting in (
+            'SIGNOZ_USER_ROOT_ENABLED: "true"',
+            "SIGNOZ_USER_ROOT_EMAIL: ${SIGNOZ_EMAIL:-",
+            "SIGNOZ_USER_ROOT_PASSWORD: ${SIGNOZ_PASSWORD:-",
+            'SIGNOZ_STATSREPORTER_ENABLED: "false"',
+            'SIGNOZ_ANALYTICS_ENABLED: "false"',
+        ):
+            with self.subTest(setting=setting):
+                self.assertIn(f"      {setting}", lines)
+
+    def test_no_pipeline_to_signoz_takes_made_up_spans(self):
+        config = (COLLECTOR / "config.yaml").read_text()
+        rule = re.search(r"^  filter/made_up:\n((?:    .*\n)+)", config, re.M)[1]
+        self.assertIn('resource.attributes["tumult.synthetic"] == true', rule)
+        service = config[config.index("\nservice:\n") :]
+        traces = re.search(r"^    traces:\n((?:      .*\n)+)", service, re.M)[1]
+        self.assertIn("otlp_grpc/signoz", traces)
+        self.assertRegex(traces, r"processors: \[.*\bfilter/made_up\b.*\]")
+        # The files that the demo merges into it change no processor.
+        for name in ("signoz-0.yaml", "signoz-1.yaml"):
+            self.assertNotIn("processors", (COLLECTOR / name).read_text())
 
     def test_the_collector_reads_the_pipelines_to_the_daemon_and_to_signoz(self):
         collector = stack_services()["tumult-collector"]
@@ -2843,7 +3266,7 @@ class OneStackTests(unittest.TestCase):
         base = pipelines((COLLECTOR / "config.yaml").read_text())
         off = pipelines((COLLECTOR / "signoz-0.yaml").read_text())
         self.assertEqual(sorted(off), ["logs", "metrics", "traces"])
-        signoz = ("clickhouse", "otlp/signoz")
+        signoz = ("clickhouse", "otlp_grpc/signoz")
         for name, listed in off.items():
             with self.subTest(pipeline=name):
                 self.assertEqual(listed, [e for e in base[name] if e not in signoz])
@@ -2866,7 +3289,7 @@ class OneStackTests(unittest.TestCase):
         for name, listed in on.items():
             with self.subTest(pipeline=name):
                 self.assertEqual(listed, base[name])
-                self.assertIn("otlp/signoz", listed)
+                self.assertIn("otlp_grpc/signoz", listed)
         self.assertIn("clickhouse", on["traces"])
 
     def test_the_collector_sends_traces_and_the_host_to_the_daemon_of_the_stack(self):
@@ -2886,15 +3309,15 @@ class OneStackTests(unittest.TestCase):
         self.assertEqual(
             found,
             {
-                "traces/tumultd": ["otlphttp/tumultd"],
-                "logs/entity_events": ["otlphttp/tumultd"],
+                "traces/tumultd": ["otlp_http/tumultd"],
+                "logs/entity_events": ["otlp_http/tumultd"],
             },
         )
         # A pipeline that config.yaml names too would replace that one.
         self.assertFalse(
             set(found) & set(pipelines(COLLECTOR.joinpath("config.yaml").read_text()))
         )
-        exporter = exporters(daemon)["otlphttp/tumultd"]
+        exporter = exporters(daemon)["otlp_http/tumultd"]
         self.assertIn("    endpoint: ${env:TUMULTD_OTLP_ENDPOINT}\n", exporter)
         self.assertIn(
             '      authorization: "Bearer ${env:TUMULTD_INGEST_TOKEN}"\n', exporter
@@ -2955,7 +3378,9 @@ class OneStackTests(unittest.TestCase):
     def test_demo_stop_stops_every_service_and_keeps_the_data(self):
         self.assertEqual(
             make_dry_run("demo-stop"),
-            [f"{ONE_STACK} --profile forecast down"],
+            [
+                f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in --profile incident-stand-ins down"
+            ],
         )
 
     def test_the_ui_targets_are_aliases_of_the_demo_targets(self):
@@ -3011,7 +3436,9 @@ class OneStackTests(unittest.TestCase):
         down = [line for line in make_dry_run("demo-down") if " down " in line]
         self.assertEqual(len(down), 1, down)
         self.assertTrue(
-            down[0].startswith(f"{ONE_STACK} --profile forecast down -v"),
+            down[0].startswith(
+                f"{ONE_STACK} --profile forecast --profile dynatrace-stand-in --profile incident-stand-ins down -v"
+            ),
             down,
         )
 
@@ -3169,9 +3596,9 @@ class McpTokenTests(unittest.TestCase):
 DEFAULT_NETWORK = "  default:\n    name: tumult-demo\n"
 
 
-def run_start(*args, with_aqe=False):
-    """Run start.sh from a copy of the repository root with a docker that
-    only logs its calls."""
+def run_start(*args, with_aqe=False, daemon="https://tumultd.example.test:4318"):
+    """Run start.sh from a copy of the repository root with a docker that logs
+    its calls, and that reads the URL of the `daemon` as Compose does."""
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         repo = root / "repo"
@@ -3182,7 +3609,11 @@ def run_start(*args, with_aqe=False):
         stub = root / "bin"
         stub.mkdir()
         docker = stub / "docker"
-        docker.write_text('#!/bin/sh\necho "docker $*" >> "$STUB_LOG"\n')
+        docker.write_text(
+            '#!/bin/sh\necho "docker $*" >> "$STUB_LOG"\n'
+            'case "$*" in *tumult.yml\\ config)\n'
+            '  echo "      TUMULT_DAEMON_URL: \\"$TUMULT_MCP_DAEMON_URL\\"" ;;\nesac\n'
+        )
         docker.chmod(0o755)
         log = root / "calls.log"
         log.write_text("")
@@ -3192,6 +3623,7 @@ def run_start(*args, with_aqe=False):
                 **os.environ,
                 "PATH": f"{stub}:{os.environ['PATH']}",
                 "STUB_LOG": str(log),
+                "TUMULT_MCP_DAEMON_URL": daemon,
             },
             capture_output=True,
             text=True,
@@ -3201,6 +3633,26 @@ def run_start(*args, with_aqe=False):
 
 
 class LabTests(unittest.TestCase):
+    def test_the_mcp_server_starts_only_with_a_daemon_that_says_who_calls(self):
+        result, calls = run_start("tumult", daemon="")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(" up -d", calls)
+        for words in ("TUMULT_MCP_DAEMON_URL=", "docs/guides/mcp-guide.md"):
+            self.assertIn(words, result.stdout)
+        result, calls = run_start("tumult")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("docker-compose.tumult.yml up -d", calls)
+
+    def test_start_all_without_a_daemon_starts_the_rest_and_says_what_it_left_out(self):
+        result, calls = run_start("all", with_aqe=True, daemon="")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("docker-compose.observability.yml up -d", calls)
+        # Agentic QE calls the MCP server, so it has nothing to call.
+        for name in ("tumult", "aqe"):
+            self.assertNotIn(f"docker-compose.{name}.yml up -d", calls)
+        self.assertIn("Skipping the MCP server", result.stdout)
+        self.assertNotIn("Tumult MCP:", result.stdout)
+
     def test_start_all_without_agentic_qe_starts_the_rest_and_says_it_is_ready(self):
         result, calls = run_start("all")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -3234,8 +3686,6 @@ class LabTests(unittest.TestCase):
             endpoint = re.search(r"OTEL_EXPORTER_OTLP_ENDPOINT: (.+)", text)[1]
             with self.subTest(compose=name):
                 self.assertIn("http://tumult-collector:4317", endpoint)
-        scrape = (ROOT / "docker/prometheus.yml").read_text()
-        self.assertIn('targets: ["tumult-collector:8889"]', scrape)
 
     def test_make_down_stops_and_keeps_the_data(self):
         makefile = (ROOT / "Makefile").read_text()
@@ -3253,86 +3703,432 @@ class LabTests(unittest.TestCase):
         self.assertIn("dashboards/import-dashboards.sh", readme)
         self.assertIn("SIGNOZ_EMAIL", readme)
 
-    def test_dashboard_import_signs_in_on_signoz_0_87(self):
-        result, requests = import_dashboards("v1")
+    def test_dashboard_import_signs_in_and_sends_every_dashboard(self):
+        result, requests = import_dashboards()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        login = [body for path, _, body in requests if path == "/api/v1/login"]
+        # SigNoz names the organisation of the account, and signs in to it.
         self.assertEqual(
-            login, [{"email": "you@example.com", "password": 'a "quoted" pass'}]
+            [body for path, _, body in requests if path == SIGN_IN],
+            [{"email": "you+1@example.com", "password": GOOD, "orgId": "org-1"}],
         )
-        self.assert_every_dashboard_sent_with(requests, "Bearer jwt-v1")
+        sent = [r for r in requests if r[0] == "/api/v2/dashboards"]
+        self.assertEqual({token for _, token, _ in sent}, {"Bearer token-v2"})
+        files = [json.loads(path.read_text()) for path in sorted(DASHBOARDS)]
+        self.assertEqual([body for _, _, body in sent], files)
+        self.assertIn(f"Done: {len(files)} imported, 0 there already", result.stdout)
+        self.assertNotIn(GOOD, result.stdout + result.stderr)
 
-    def test_dashboard_import_falls_back_to_the_v2_sessions_sign_in(self):
-        result, requests = import_dashboards("v2")
+    def test_dashboard_import_uses_no_route_that_signoz_dropped(self):
+        # A route that SigNoz dropped answers 200 with its web page.
+        _, requests = import_dashboards()
+        self.assertEqual(
+            {path for path, _, _ in requests},
+            {
+                "/api/v2/sessions/context?email=you%2B1%40example.com&ref=URL",
+                SIGN_IN,
+                "/api/v2/dashboards",
+            },
+        )
+
+    def test_dashboard_import_keeps_a_dashboard_that_is_there(self):
+        result, _ = import_dashboards("known")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assert_every_dashboard_sent_with(requests, "Bearer token-v2")
+        self.assertIn(
+            f"Done: 0 imported, {len(DASHBOARDS)} there already, 0 failed.",
+            result.stdout,
+        )
 
     def test_dashboard_import_stops_on_a_refused_sign_in(self):
-        result, requests = import_dashboards("v1", password="wrong")
+        result, requests = import_dashboards(password="wrong")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("does not exist", result.stderr)
-        self.assertFalse([r for r in requests if r[0] == "/api/v1/dashboards"])
+        self.assertIn("invalid email or password", result.stderr)
+        self.assertIn("make dashboards", result.stderr)
+        self.assertFalse([r for r in requests if r[0] == "/api/v2/dashboards"])
 
-    def test_dashboard_import_says_when_no_sign_in_endpoint_answers(self):
-        result, requests = import_dashboards("none")
+    def test_dashboard_import_fails_when_signoz_answers_with_its_web_page(self):
+        # As an older or a newer SigNoz does for a route it does not have,
+        # with HTTP 200.
+        result, requests = import_dashboards("page")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("no sign-in endpoint", result.stderr)
+        self.assertIn("web page", result.stderr)
         self.assertNotIn("<!doctype", result.stderr)
-        self.assertFalse([r for r in requests if r[0] == "/api/v1/dashboards"])
+        result, _ = import_dashboards("page for dashboards")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"{len(DASHBOARDS)} failed", result.stdout)
 
-    def assert_every_dashboard_sent_with(self, requests, token):
-        dashboards = sorted((ROOT / "docker/signoz/dashboards").glob("*.json"))
-        posts = [r for r in requests if r[0] == "/api/v1/dashboards"]
-        self.assertEqual(len(posts), len(dashboards))
-        for _, authorization, _ in posts:
-            self.assertEqual(authorization, token)
+    def test_dashboard_import_uses_the_account_of_the_bundle_by_default(self):
+        compose = (ROOT / "docker/docker-compose.observability.yml").read_text()
+        script = (ROOT / "docker/signoz/dashboards/import-dashboards.sh").read_text()
+        for name in ("SIGNOZ_EMAIL", "SIGNOZ_PASSWORD"):
+            with self.subTest(setting=name):
+                given = re.search(rf"\$\{{{name}:-([^}}]+)\}}", compose)[1]
+                self.assertIn(f'export {name}="${{{name}:-{given}}}"', script)
+
+    def test_make_dashboards_signs_in_with_the_account_of_env(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copy(ROOT / "Makefile", root)
+            script = root / "docker/signoz/dashboards/import-dashboards.sh"
+            script.parent.mkdir(parents=True)
+            script.write_text('echo "$SIGNOZ_EMAIL $SIGNOZ_PASSWORD"\n')
+            (root / "scripts/proof").mkdir(parents=True)
+            shutil.copy(ROOT / "scripts/proof/ports.py", root / "scripts/proof")
+            (root / ".env").write_text(
+                "SIGNOZ_EMAIL=a@b.test\nSIGNOZ_PASSWORD=Of-env-1\n"
+            )
+            for env, seen in (
+                ({}, "a@b.test Of-env-1\n"),
+                ({"SIGNOZ_PASSWORD": "Of-shell-1"}, "a@b.test Of-shell-1\n"),
+            ):
+                with self.subTest(env=env):
+                    done = subprocess.run(
+                        ["make", "-s", "dashboards"],
+                        cwd=root,
+                        env={**caller_env(), **env},
+                        capture_output=True,
+                        text=True,
+                        timeout=30,
+                    )
+                    self.assertIn(seen, done.stdout, done.stderr)
+
+    def test_the_percentile_panels_ask_for_the_buckets_of_a_histogram(self):
+        # SigNoz keeps a histogram as NAME.bucket, .sum and .count, and has
+        # no metric of the bare name. The quantile is the aggregation over
+        # the buckets.
+        metrics = (ROOT / "tumult-otel/src/metrics.rs").read_text()
+        names = set(re.findall(r'f64_histogram\("([^"]+)"\)', metrics))
+        self.assertIn("tumult.action.duration", names)
+        asked = 0
+        for path in DASHBOARDS:
+            for found in dashboard_aggregations(json.loads(path.read_text())):
+                name = found["metricName"]
+                with self.subTest(dashboard=path.stem, metric=name):
+                    self.assertNotIn(name, names)
+                    if name.removesuffix(".bucket") in names:
+                        self.assertRegex(found["spaceAggregation"], r"^p\d+$")
+                        self.assertEqual(found.get("timeAggregation", ""), "")
+                        asked += 1
+        self.assertGreater(asked, 5)
+
+    def test_a_read_key_belongs_to_a_viewer_and_is_all_that_goes_to_stdout(self):
+        result, asked = read_key()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "the-new-key\n")
+        self.assertEqual(
+            [(method, path) for method, path, _ in asked if "sessions" not in path],
+            [
+                ("GET", "/api/v1/roles"),
+                ("GET", "/api/v1/service_accounts?limit=100"),
+                ("POST", "/api/v1/service_accounts"),
+                ("POST", "/api/v1/service_account_roles"),
+                ("POST", "/api/v1/service_accounts/sa-1/keys"),
+            ],
+        )
+        bodies = [
+            body for method, path, body in asked if "service_acc" in path and body
+        ]
+        self.assertEqual(bodies[0], {"name": "tumult-reader"})
+        self.assertEqual(bodies[1], {"serviceAccountId": "sa-1", "roleId": "r-viewer"})
+        self.assertEqual(bodies[2]["expiresAt"], 0)
+
+    def test_a_second_read_key_is_of_the_account_that_is_there(self):
+        result, asked = read_key(account=True)
+        self.assertEqual(result.stdout, "the-new-key\n", result.stderr)
+        self.assertNotIn(
+            ("POST", "/api/v1/service_accounts"), [(m, p) for m, p, _ in asked]
+        )
+
+    def test_no_read_key_says_why_and_prints_nothing_on_stdout(self):
+        for options, words in (
+            ({"password": "wrong"}, "the sign-in did not work"),
+            ({"roles": ["signoz-admin"]}, "it has no role signoz-viewer"),
+            ({"refuses": "/keys"}, "it made no key (HTTP 403: no right)"),
+            ({"refuses": "account_roles"}, "the account got no role"),
+        ):
+            with self.subTest(words=words):
+                result, _ = read_key(**options)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(words, result.stderr)
+                self.assertNotIn(GOOD, result.stderr)
+
+    def test_a_check_of_a_read_key_asks_signoz_who_it_is(self):
+        for key, code in (("the-new-key", 0), ("an-old-key", 1), ("", 1)):
+            with self.subTest(key=key):
+                result, asked = read_key(args=["--check"], given=key + "\n")
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout, "")
+                paths = [path for _, path, _ in asked]
+                self.assertEqual(paths, ["/api/v1/service_accounts/me"])
+
+    def test_the_connectors_file_of_the_demo_follows_signoz_and_its_ports(self):
+        import tomllib
+
+        script = (ROOT / "docker/signoz/with-connectors.sh").read_text()
+        with tempfile.TemporaryDirectory() as directory:
+            file = Path(directory) / "connectors.toml"
+            copy = Path(directory) / "with-connectors.sh"
+            copy.write_text(script.replace("/data/", f"{directory}/"))
+
+            def start(**env):
+                shown = 'echo "$TUMULT_CONNECTORS_FILE"'
+                done = subprocess.run(
+                    ["sh", str(copy), "sh", "-c", shown],
+                    env={"PATH": os.environ["PATH"], **env},
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertEqual(done.stdout, f"{file}\n")
+                self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+                return tomllib.loads(file.read_text()).get("connector", [])
+
+            [plain] = start()
+            self.assertEqual(plain["url"], "http://signoz:8080")
+            self.assertEqual(plain["browser_url"], "http://localhost:3301")
+            self.assertTrue(plain["write_back"])
+            [moved] = start(SIGNOZ_PORT="9301", KRONIKA_HOST_HTTP_PORT="24318")
+            self.assertEqual(moved["browser_url"], "http://localhost:9301")
+            self.assertEqual(moved["kronika_url"], "http://localhost:24318")
+            self.assertEqual(start(SIGNOZ="0"), [])
+            # The stand-in for Dynatrace: off, but with its profile.
+            for profiles in ("forecast", "not-dynatrace-stand-in"):
+                self.assertEqual(start(SIGNOZ="0", COMPOSE_PROFILES=profiles), [])
+            [tool, other] = start(COMPOSE_PROFILES="forecast,dynatrace-stand-in")
+            self.assertEqual(tool, plain)
+            [alone] = start(SIGNOZ="0", COMPOSE_PROFILES="dynatrace-stand-in")
+            self.assertEqual(alone, other)
+            self.assertEqual(other["name"], "dynatrace-stand-in")
+            self.assertEqual(other["kind"], "dynatrace")
+            self.assertEqual(other["url"], "http://dynatrace-stand-in:8080")
+            self.assertTrue(other["write_back"])
+            # The script writes the tokens that the stand-in knows.
+            stand_in = (ROOT / "docker/dynatrace-stand-in/server.py").read_text()
+            for field, name in (
+                ("key_file", "READ_TOKEN"),
+                ("write_key_file", "EVENTS_TOKEN"),
+            ):
+                key = Path(other[field])
+                self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+                self.assertIn(f'{name} = "{key.read_text().strip()}"', stand_in)
+            # The stand-ins for the incident tools: off, but with their profile.
+            for profiles in ("forecast", "not-incident-stand-ins"):
+                self.assertEqual(start(SIGNOZ="0", COMPOSE_PROFILES=profiles), [])
+            [tool, *both] = start(COMPOSE_PROFILES="forecast,incident-stand-ins")
+            self.assertEqual(tool, plain)
+            self.assertEqual(
+                start(SIGNOZ="0", COMPOSE_PROFILES="incident-stand-ins"), both
+            )
+            stand_ins = (ROOT / "docker/incident-stand-ins/server.py").read_text()
+            for one, name, kind, key_name in (
+                (both[0], "pagerduty-stand-in", "pagerduty", "PAGERDUTY_KEY"),
+                (both[1], "incident-io-stand-in", "incident_io", "INCIDENT_IO_KEY"),
+            ):
+                self.assertEqual((one["name"], one["kind"]), (name, kind))
+                self.assertEqual(one["url"], "http://incident-stand-ins:8080")
+                self.assertEqual(one["read"], ["incidents"])
+                self.assertNotIn("write_back", one)
+                # The script writes the key that the stand-in knows.
+                key = Path(one["key_file"])
+                self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+                self.assertIn(f'{key_name} = "{key.read_text().strip()}"', stand_ins)
+            # With both profiles, each stand-in has its connectors.
+            names = [
+                one["name"]
+                for one in start(
+                    SIGNOZ="0", COMPOSE_PROFILES="dynatrace-stand-in,incident-stand-ins"
+                )
+            ]
+            self.assertEqual(names, [other["name"], *(one["name"] for one in both)])
+        # The launcher writes the key where the file says it is.
+        key_file = plain["key_file"].replace(f"{directory}/", "/data/")
+        self.assertIn(key_file, LAUNCHER.read_text())
+        labs = service(LABS.read_text(), "tumultd")
+        self.assertIn('command: ["sh", "/signoz/with-connectors.sh", "tumultd"]', labs)
+        for name in (
+            "SIGNOZ",
+            "SIGNOZ_PORT",
+            "COMPOSE_PROFILES",
+            "KRONIKA_HOST_HTTP_PORT",
+        ):
+            self.assertRegex(labs, rf"\n      {name}: \$\{{{name}:-")
+
+    def test_every_dashboard_has_the_schema_and_a_name_of_its_own(self):
+        for path in DASHBOARDS:
+            with self.subTest(dashboard=path.stem):
+                board = json.loads(path.read_text())
+                self.assertEqual(board["schemaVersion"], "v6")
+                self.assertEqual(board["name"], path.stem)
+                self.assertLessEqual(len(board["tags"]), 10)
+                panels = {f"#/spec/panels/{key}" for key in board["spec"]["panels"]}
+                placed = {
+                    item["content"]["$ref"]
+                    for layout in board["spec"]["layouts"]
+                    for item in layout["spec"]["items"]
+                }
+                self.assertEqual(placed, panels)
 
 
+def read_key(
+    account=False,
+    password=None,
+    roles=("signoz-admin", "signoz-viewer"),
+    refuses=None,
+    args=(),
+    given="",
+):
+    """Run docker/signoz/read-key.sh against a stand-in SigNoz on 127.0.0.1.
+    `account` says that it has the service account already, and it answers
+    403 to a route that ends in or holds `refuses`. Returns the result, and
+    each request as its method, path and body."""
+    asked = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.answered("GET", None)
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", 0))
+            self.answered("POST", json.loads(self.rfile.read(length)))
+
+        def answered(self, method, body):
+            asked.append((method, self.path, body))
+            code, data = self.reply(method, body)
+            status = "success" if code < 300 else "error"
+            answer = {"status": status, "data": data}
+            if code >= 300:
+                answer = {"status": status, "error": {"message": data}}
+            text = json.dumps(answer).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(text)))
+            self.end_headers()
+            self.wfile.write(text)
+
+        def reply(self, method, body):
+            path = self.path.split("?")[0]
+            if path == "/api/v2/sessions/context":
+                return 200, {"orgs": [{"id": "org-1"}]}
+            if path == SIGN_IN:
+                if body["password"] != GOOD:
+                    return 401, "invalid email or password"
+                return 200, {"accessToken": "token-v2"}
+            if path == "/api/v1/service_accounts/me":
+                known = self.headers.get("SIGNOZ-API-KEY") == "the-new-key"
+                return (200, {"name": "tumult-reader"}) if known else (401, "no")
+            if self.headers.get("Authorization") != "Bearer token-v2":
+                return 401, "unauthenticated"
+            if refuses and refuses in path:
+                return 403, "no right"
+            if (method, path) == ("GET", "/api/v1/roles"):
+                return 200, [
+                    {"id": f"r-{role.split('-')[1]}", "name": role} for role in roles
+                ]
+            if (method, path) == ("GET", "/api/v1/service_accounts"):
+                held = [{"id": "sa-1", "name": "tumult-reader"}] if account else []
+                return 200, {"serviceAccounts": held, "total": len(held)}
+            if path == "/api/v1/service_accounts":
+                return 201, {"id": "sa-1"}
+            if path == "/api/v1/service_account_roles":
+                return (409, "it has the role") if account else (201, {"id": "x"})
+            if path == "/api/v1/service_accounts/sa-1/keys":
+                return 201, {"id": "k-1", "key": "the-new-key"}
+            return 404, "no such route"
+
+        def log_message(self, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        script = str(ROOT / "docker/signoz/read-key.sh")
+        result = subprocess.run(
+            ["bash", script, *args, f"http://127.0.0.1:{server.server_port}"],
+            env={
+                **os.environ,
+                "NO_PROXY": "127.0.0.1",
+                "no_proxy": "127.0.0.1",
+                "SIGNOZ_EMAIL": "you+1@example.com",
+                "SIGNOZ_PASSWORD": password or GOOD,
+            },
+            input=given,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+    return result, asked
+
+
+def dashboard_aggregations(board):
+    """Each metric that a panel of a SigNoz dashboard asks for."""
+    for panel in board["spec"]["panels"].values():
+        for query in panel["spec"]["queries"]:
+            plugin = query["spec"]["plugin"]
+            parts = [plugin["spec"]]
+            if plugin["kind"] == "signoz/CompositeQuery":
+                parts = [part["spec"] for part in plugin["spec"]["queries"]]
+            for part in parts:
+                for found in part.get("aggregations") or []:
+                    if "metricName" in found:
+                        yield found
+
+
+DASHBOARDS = sorted((ROOT / "docker/signoz/dashboards").glob("*.json"))
 PAGE = b"<!doctype html><html><body>SigNoz</body></html>"
+SIGN_IN = "/api/v2/sessions/email_password"
+GOOD = 'a "quoted" pass'
 
 
-def import_dashboards(sign_in, password='a "quoted" pass'):
-    """Run the import against a stand-in SigNoz on 127.0.0.1. sign_in names
-    the endpoint that answers in JSON: "v1" (/api/v1/login, as SigNoz
-    0.87), "v2" (/api/v2/sessions/email_password) or "none". Other paths
-    answer with the web page, as SigNoz does for a route it does not have."""
+def import_dashboards(signoz="new", password=GOOD):
+    """Run the import against a stand-in SigNoz on 127.0.0.1, with the
+    routes and answers of version 0.157. `signoz` is "new", "known" (it has
+    every dashboard), "page" (it knows no route) or "page for dashboards".
+    A route it does not have answers 200 with the web page, as SigNoz does.
+    Returns the result, and each request as its path, token and body."""
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            site = f"http://127.0.0.1:{self.server.server_port}"
+            requests.append((self.path.replace(site, "URL"), None, None))
+            if signoz == "page" or not self.path.startswith("/api/v2/sessions/context"):
+                self.answer(200, None)
+                return
+            orgs = [{"id": "org-1", "name": "default"}]
+            self.answer(200, {"status": "success", "data": {"orgs": orgs}})
+
         def do_POST(self):
             length = int(self.headers.get("Content-Length", 0))
-            raw = self.rfile.read(length)
-            body = None if self.path == "/api/v1/dashboards" else json.loads(raw)
-            requests.append((self.path, self.headers.get("Authorization"), body))
-            if self.path == "/api/v1/login" and sign_in == "v1":
-                self.login_v1(body)
-            elif self.path == "/api/v2/sessions/email_password" and sign_in == "v2":
-                self.answer(
-                    200, {"status": "success", "data": {"accessToken": "token-v2"}}
-                )
-            elif self.path == "/api/v1/login" and sign_in == "v2":
-                self.answer(404, None)
-            elif self.path == "/api/v1/dashboards":
-                good = self.headers.get("Authorization") in (
-                    "Bearer jwt-v1",
-                    "Bearer token-v2",
-                )
-                self.answer(
-                    201 if good else 401, {"status": "success" if good else "error"}
-                )
+            body = json.loads(self.rfile.read(length))
+            token = self.headers.get("Authorization")
+            requests.append((self.path, token, body))
+            if self.path == SIGN_IN:
+                self.sign_in(body)
+            elif self.path == "/api/v2/dashboards" and signoz != "page for dashboards":
+                self.dashboard(token)
             else:
                 self.answer(200, None)
 
-        def login_v1(self, body):
-            if body["password"] != 'a "quoted" pass':
-                error = {
-                    "code": "invalid_input",
-                    "message": "user with email: x does not exist",
-                }
-                self.answer(400, {"status": "error", "error": error})
+        def sign_in(self, body):
+            if body["password"] != GOOD:
+                self.refuse(401, "invalid email or password")
                 return
-            jwt = {"accessJwt": "jwt-v1", "accessJwtExpiry": 0, "refreshJwt": "r"}
-            self.answer(200, {"status": "success", "data": {**jwt, "userId": "u1"}})
+            self.answer(200, {"status": "success", "data": {"accessToken": "token-v2"}})
+
+        def dashboard(self, token):
+            if token != "Bearer token-v2":
+                self.refuse(401, "unauthenticated")
+            elif signoz == "known":
+                self.refuse(409, "a dashboard with this name exists")
+            else:
+                self.answer(201, {"status": "success", "data": {"id": "d-1"}})
+
+        def refuse(self, code, message):
+            error = {"code": "refused", "message": message}
+            self.answer(code, {"status": "error", "error": error})
 
         def answer(self, code, payload):
             data = PAGE if payload is None else json.dumps(payload).encode()
@@ -3360,7 +4156,7 @@ def import_dashboards(sign_in, password='a "quoted" pass'):
                 **os.environ,
                 "NO_PROXY": "127.0.0.1",
                 "no_proxy": "127.0.0.1",
-                "SIGNOZ_EMAIL": "you@example.com",
+                "SIGNOZ_EMAIL": "you+1@example.com",
                 "SIGNOZ_PASSWORD": password,
             },
             capture_output=True,
@@ -3371,6 +4167,70 @@ def import_dashboards(sign_in, password='a "quoted" pass'):
         server.shutdown()
         server.server_close()
     return result, requests
+
+
+class GrafanaStackTests(unittest.TestCase):
+    """docker/docker-compose.grafana-full.yml: the images, the service map
+    and what the dashboards ask for."""
+
+    PROVISIONING = ROOT / "docker/grafana/provisioning"
+
+    def test_the_grafana_of_the_old_classic_profile_is_gone(self):
+        # Grafana 10 and Jaeger 1 get no fixes any more.
+        for path in [*(ROOT / "docker").glob("*.yml"), ROOT / "Makefile"]:
+            with self.subTest(file=path.name):
+                self.assertNotIn("classic", path.read_text())
+
+    def test_tempo_counts_the_calls_that_the_service_map_shows(self):
+        tempo = (ROOT / "docker/grafana-full/tempo.yaml").read_text()
+        self.assertRegex(tempo, r"processors: \[.*\bservice-graphs\b.*\]")
+        written = re.search(r"remote_write:\n\s+- url: (\S+)", tempo)[1]
+        self.assertEqual(written, "http://mimir:9009/api/v1/push")
+        sources = (self.PROVISIONING / "datasources/grafana-full.yml").read_text()
+        self.assertRegex(sources, r"serviceMap:\n\s+datasourceUid: tumult-mimir\n")
+
+    def test_tempo_has_no_part_that_tempo_3_dropped(self):
+        tempo = (ROOT / "docker/grafana-full/tempo.yaml").read_text()
+        self.assertNotRegex(tempo, re.compile(r"^(?:ingester|compactor):", re.M))
+
+    def test_each_panel_asks_a_data_source_that_grafana_has(self):
+        sources = "".join(
+            path.read_text()
+            for path in (self.PROVISIONING / "datasources").glob("*.yml")
+        )
+        known = set(re.findall(r"^    uid: (\S+)$", sources, re.M))
+        boards = list((self.PROVISIONING / "dashboards/json").glob("*.json"))
+        self.assertTrue(boards)
+        asked = set()
+        for path in boards:
+            for panel in json.loads(path.read_text())["panels"]:
+                for query in panel["targets"]:
+                    with self.subTest(dashboard=path.stem, panel=panel["title"]):
+                        self.assertIn(query["datasource"]["uid"], known)
+                        asked.add(query.get("queryType"))
+        self.assertIn("serviceMap", asked)
+
+    def test_no_collector_gives_every_service_the_name_of_tumult(self):
+        # `upsert` replaces the name that a service gives itself.
+        for path in (ROOT / "collector").glob("*.yaml"):
+            named = re.findall(
+                r"key: service\.name\n\s+value: \S+\n\s+action: (\w+)", path.read_text()
+            )
+            with self.subTest(file=path.name):
+                self.assertLessEqual(set(named), {"insert"})
+
+    def test_each_image_of_the_observability_stacks_is_pinned_by_digest(self):
+        for name in (
+            "docker/docker-compose.grafana-full.yml",
+            "docker/docker-compose.observability.yml",
+            "docker/docker-compose.kronika-collector.yml",
+            "collector/docker-compose.yaml",
+        ):
+            images = re.findall(r"^    image: (\S+)$", (ROOT / name).read_text(), re.M)
+            self.assertTrue(images, name)
+            for image in images:
+                with self.subTest(file=name, image=image):
+                    self.assertRegex(image, r":v?\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$")
 
 
 class LabDocsTests(unittest.TestCase):
@@ -3493,7 +4353,7 @@ class ReadmeServicesTests(unittest.TestCase):
     def test_the_readme_states_the_memory_budget_of_the_limits(self):
         limits = stack_limits()
         total = sum(mib for mib, profiled in limits.values() if not profiled)
-        signoz = limits["signoz"][0]
+        signoz = signoz_limits()
         text = " ".join(self.section.split())
         self.assertIn(
             f"The memory limits add up to {gb(total)} GB, "
@@ -3797,12 +4657,139 @@ class ChaosLabBundleTests(unittest.TestCase):
         self.assertIn("            release/*.zip\n", release)
 
 
+# A stand-in for docker: it logs its calls with the files Compose is given,
+# runs `version` as STUB_TUMULT says, and fails the call that STUB_FAILS names.
+STUB_LAB = """#!/bin/sh
+echo "$COMPOSE_FILE|$*" >> "$STUB_LOG"
+case "$*" in
+  *"$STUB_FAILS"*) exit 1 ;;
+  *"tumult --version"*) echo "tumult $STUB_TUMULT" ;;
+esac
+"""
+
+
+class ChaosLabBundleStartTests(unittest.TestCase):
+    """The lab of 3.1.2 could not take its own Tumult, and nobody knew before
+    the release was out. So the release starts its bundle first."""
+
+    STEP = "Start the chaos lab of the bundle"
+
+    def run_step(self, tumult="9.9.9", fails="no such call"):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            build_bundle(folder)
+            shutil.copy(ROOT / "scripts/start-lab-bundle.py", folder / "scripts")
+            (folder / "stub").mkdir()
+            docker = folder / "stub/docker"
+            docker.write_text(STUB_LAB)
+            docker.chmod(0o755)
+            env = dict(
+                os.environ,
+                PATH=f"{folder / 'stub'}:{os.environ['PATH']}",
+                STUB_LOG=str(folder / "docker.log"),
+                STUB_TUMULT=tumult,
+                STUB_FAILS=fails,
+                GITHUB_REF="refs/tags/v9.9.9",
+            )
+            done = run_bash(workflow_step("release.yml", self.STEP), folder, env)
+            log = folder / "docker.log"
+            calls = log.read_text().splitlines() if log.exists() else []
+        return done, calls
+
+    def test_it_starts_the_lab_as_a_user_does_with_the_programs_of_the_release(self):
+        done, calls = self.run_step()
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        started = [call for call in calls if "|compose up -d --build" in call]
+        self.assertEqual(len(started), 1, calls)
+        self.assertTrue(started[0].startswith("docker-compose.yml:"), started)
+        self.assertIn("The chaos lab of the bundle runs Tumult 9.9.9.", done.stdout)
+        # Nothing of it stays, so the job goes on as before.
+        self.assertIn("|compose down -v", calls[-1])
+
+    def test_a_lab_that_does_not_start_stops_the_release_and_shows_its_log(self):
+        done, calls = self.run_step(fails="compose up")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertTrue(any("|compose logs" in call for call in calls), calls)
+        self.assertIn("|compose down -v", calls[-1])
+
+    def test_a_lab_with_another_tumult_stops_the_release(self):
+        done, _ = self.run_step(tumult="3.1.1")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("runs tumult 3.1.1, not tumult 9.9.9", done.stderr)
+
+    def test_the_release_starts_its_bundle_before_it_is_published(self):
+        names = step_names("release.yml", "release")
+        start = names.index(self.STEP)
+        self.assertLess(names.index("Bundle the chaos lab"), start)
+        self.assertLess(start, names.index("Create GitHub Release"))
+
+
+class SiteTests(unittest.TestCase):
+    """The site tells of the newest release, so it comes with the release and
+    not with each change of the docs on main."""
+
+    def test_the_site_is_published_by_a_release_or_on_demand_only(self):
+        pages = (WORKFLOWS / "pages.yml").read_text()
+        trigger = re.search(r"^on:\n(.*?)\n\S", pages, re.M | re.S)[1]
+        self.assertEqual(re.findall(r"^  (\w+):", trigger, re.M), ["workflow_dispatch"])
+        # The release names its tag. Without one it is the branch of the call.
+        self.assertIn("          ref: ${{ inputs.ref }}\n", pages)
+
+    def test_the_release_asks_for_the_site_of_its_tag_once_it_is_out(self):
+        job = workflow_job("release.yml", "site")
+        self.assertIn("    needs: release\n", job)
+        self.assertIn("needs.release.result == 'success'", job)
+        # A release candidate is no release for a reader.
+        self.assertIn("!contains(github.ref_name, '-')", job)
+        self.assertIn("      actions: write\n", job)
+        calls = self.run_site_step()
+        # Only main may deploy the site: the environment of Pages says so.
+        self.assertEqual(
+            calls, ["workflow run pages.yml --repo o/r --ref main -f ref=v9.9.9"]
+        )
+
+    def run_site_step(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            gh = folder / "gh"
+            gh.write_text('#!/bin/sh\necho "$*" >> "$STUB_LOG"\n')
+            gh.chmod(0o755)
+            log = folder / "gh.log"
+            env = dict(
+                os.environ,
+                PATH=f"{folder}:{os.environ['PATH']}",
+                STUB_LOG=str(log),
+                GITHUB_REPOSITORY="o/r",
+                TAG="v9.9.9",
+            )
+            done = run_bash(
+                workflow_step("release.yml", "Publish the site of this release"),
+                folder,
+                env,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return log.read_text().splitlines()
+
+
+class StrippedProgramTests(unittest.TestCase):
+    def test_every_linux_program_of_a_release_ships_without_its_symbols(self):
+        """The native build has a step for it. The linker of a cross build does
+        it, as the strip of the runner reads no program of another machine."""
+        steps = steps_of(workflow_job("release.yml", "build"))
+        cross = [run_of(step) for step in steps if "cross build" in run_of(step)]
+        self.assertEqual(len(cross), 1)
+        self.assertIn(" --config profile.release.strip=true ", cross[0])
+        native = [step for step in steps if "name: Strip binaries\n" in step]
+        self.assertIn("strip target/", run_of(native[0]))
+
+
 def dockerfile_stages(path):
     """The build stages of a Dockerfile: for each FROM, its base with the
     ARG values filled in, and its instructions, one line each, comments
     left out."""
     text = re.sub(r"\\\n\s*", " ", path.read_text())
-    args = {}
+    # The build itself gives the processor of the image.
+    args = {"TARGETARCH": "amd64"}
     stages = []
     for line in text.splitlines():
         line = " ".join(line.split())
@@ -4098,7 +5085,7 @@ class ReleaseImageTests(unittest.TestCase):
 
     def test_the_release_is_made_only_after_the_platforms_are_checked(self):
         block = workflow_job("release.yml", "release")
-        self.assertIn("    needs: [linux-builds, docker-merge, docker-mcp]\n", block)
+        self.assertIn("    needs: [build, docker-merge, docker-mcp]\n", block)
         names = step_names("release.yml", "release")
         self.assertLess(names.index(self.VERIFY), names.index("Create GitHub Release"))
 
@@ -4217,110 +5204,145 @@ def dependabot_folders(ecosystem):
     return folders
 
 
-# The Linux targets of a release. Its images and its GitHub release wait for
-# these, not for the macOS builds, which GitHub may give no runner.
-LINUX_TARGETS = (
+# The targets of a release: Linux only, since 3.1.4.
+RELEASE_TARGETS = [
     "x86_64-unknown-linux-gnu",
     "x86_64-unknown-linux-musl",
     "aarch64-unknown-linux-musl",
-)
-
-
-def run_linux_gate(build, linux_only, present):
-    """Run the step of the job linux-builds in a folder holding the
-    artifacts in `present`, for the tag v9.9.9."""
-    with tempfile.TemporaryDirectory() as folder:
-        for name in present:
-            (Path(folder) / "artifacts" / name).mkdir(parents=True)
-            (Path(folder) / "artifacts" / name / f"{name}.tar.gz").write_text("")
-        env = dict(os.environ, BUILD=build, LINUX_ONLY=linux_only, TAG="v9.9.9")
-        script = workflow_step("release.yml", "Check the Linux builds")
-        return run_bash(script, folder, env)
-
-
-ALL_LINUX = [
-    f"{name}-{target}" for target in LINUX_TARGETS for name in ("tumult", "tumultd")
 ]
 
 
-class ReleaseWithoutMacosTests(unittest.TestCase):
-    """Owner rule: when the macOS builds fail three times in a release, the
-    release ships Linux only. The repository variable RELEASE_LINUX_ONLY,
-    set to the tag, says that the three attempts are done."""
+class LinuxOnlyTests(unittest.TestCase):
+    """3.1.3 was the last release for macOS. No workflow builds or tests
+    there, and each place a Mac user reads says what to do now."""
 
-    def test_the_linux_gate_follows_the_builds_whatever_their_result(self):
-        job = workflow_job("release.yml", "linux-builds")
-        self.assertRegex(job, r"\n    needs: build\n")
-        self.assertIn("if: ${{ !cancelled() }}", job)
-        self.assertIn("BUILD: ${{ needs.build.result }}", job)
-        self.assertIn("LINUX_ONLY: ${{ vars.RELEASE_LINUX_ONLY }}", job)
-        self.assertIn("TAG: ${{ github.ref_name }}", job)
+    def test_no_job_runs_on_a_mac_and_no_archive_is_made_for_one(self):
+        for workflow in workflow_files():
+            with self.subTest(workflow=workflow.name):
+                text = workflow.read_text().lower()
+                self.assertNotIn("macos-", text)
+                self.assertNotIn("apple-darwin", text)
+                self.assertNotIn("release_linux_only", text)
 
-    def test_the_gate_passes_when_every_build_passed(self):
-        done = run_linux_gate("success", "", ALL_LINUX)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+    def test_a_release_has_the_archives_of_the_linux_targets(self):
+        build = workflow_job("release.yml", "build")
+        self.assertEqual(re.findall(r"- target: (\S+)", build), RELEASE_TARGETS)
 
-    def test_the_gate_stops_a_failed_build_the_owner_has_not_released_without(self):
-        done = run_linux_gate("failure", "", ALL_LINUX)
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("RELEASE_LINUX_ONLY", done.stdout + done.stderr)
-        done = run_linux_gate("failure", "v9.9.8", ALL_LINUX)
-        self.assertEqual(done.returncode, 1)
-
-    def test_the_gate_passes_a_failed_macos_build_for_the_tag_the_owner_named(self):
-        done = run_linux_gate("failure", "v9.9.9", ALL_LINUX)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn("without the macOS", done.stdout)
-        # The CHANGELOG of the release must say so too: the gate asks for it.
-        self.assertRegex(done.stdout, r"::warning::.*CHANGELOG.*v9\.9\.9")
-
-    def test_the_gate_stops_when_a_linux_build_is_missing(self):
-        for missing in ALL_LINUX:
-            with self.subTest(missing=missing):
-                present = [name for name in ALL_LINUX if name != missing]
-                done = run_linux_gate("failure", "v9.9.9", present)
-                self.assertEqual(done.returncode, 1)
-                self.assertIn(missing, done.stdout + done.stderr)
-
-    def test_images_and_the_release_wait_for_the_linux_gate_not_every_build(self):
+    def test_the_images_and_the_release_wait_for_every_build(self):
         for job in ("docker", "docker-daemon"):
             with self.subTest(job=job):
-                self.assertIn(
-                    "    needs: linux-builds\n", workflow_job("release.yml", job)
-                )
-        release = workflow_job("release.yml", "release")
-        self.assertIn("    needs: [linux-builds, docker-merge, docker-mcp]\n", release)
-        # A failed macOS build fails the job build, and GitHub skips every job
-        # after a failed one unless its condition says otherwise.
+                self.assertIn("    needs: build\n", workflow_job("release.yml", job))
+        # With no condition GitHub skips a job whose need failed.
         for job in ("docker", "docker-daemon", "docker-merge", "docker-mcp", "release"):
-            text = workflow_job("release.yml", job)
-            needs = re.search(r"^    needs: \[?([^\]\n]+)\]?$", text, re.M)[1]
-            condition = re.search(r"^    if: (.+)$", text, re.M)
             with self.subTest(job=job):
-                self.assertIsNotNone(condition)
-                self.assertIn("!cancelled()", condition[1])
-                for need in (name.strip() for name in needs.split(",")):
-                    self.assertIn(f"needs.{need}.result == 'success'", condition[1])
+                self.assertNotRegex(workflow_job("release.yml", job), r"(?m)^    if: ")
 
-    def test_a_release_without_macos_says_so(self):
-        script = workflow_step("release.yml", "Note missing macOS binaries")
+    def test_an_archive_that_is_missing_stops_its_build(self):
+        steps = steps_of(workflow_job("release.yml", "build"))
+        uploads = [step for step in steps if "actions/upload-artifact@" in step]
+        self.assertEqual(len(uploads), 2)
+        for step in uploads:
+            self.assertIn("if-no-files-found: error", step)
+
+    def test_the_pages_for_a_new_user_say_what_a_mac_user_does_now(self):
+        for page in (
+            "README.md",
+            "docs/get-started/index.md",
+            "docs/security/upgrade-to-3-1-4.md",
+        ):
+            text = " ".join((ROOT / page).read_text().split())
+            with self.subTest(page=page):
+                self.assertIn("3.1.3 is the last release for macOS", text)
+                self.assertIn("container images", text)
+                self.assertIn("Linux machine", text)
+
+
+class WslTests(unittest.TestCase):
+    """The job that runs Tumult in WSL 2 on Windows, and the script it
+    starts there."""
+
+    WSL_2 = "6.18.68.2-microsoft-standard-WSL2"
+
+    def smoke(self, mode, release, journal=""):
+        """Run wsl-smoke.sh in a folder with stand-ins of the programs, whose
+        run writes `journal`; give what it did and the calls of the
+        stand-ins."""
         with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / "release").mkdir()
-            output = Path(folder) / "output"
-            output.write_text("")
-            env = dict(os.environ, GITHUB_OUTPUT=str(output))
-            done = run_bash(script, folder, env)
-            self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertIn("next release", output.read_text())
-            output.write_text("")
-            (
-                Path(folder) / "release" / "tumult-v9.9.9-aarch64-apple-darwin.tar.gz"
-            ).write_text("")
-            done = run_bash(script, folder, env)
-            self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertNotIn("next release", output.read_text())
-        body = workflow_job("release.yml", "release")
-        self.assertIn("${{ steps.macos.outputs.note }}", body)
+            root = Path(folder)
+            (root / "scripts").mkdir()
+            shutil.copy(ROOT / "scripts/wsl-smoke.sh", root / "scripts")
+            (root / "bin").mkdir()
+            log = root / "calls"
+            log.write_text("")
+            for path in ("tumult", "tumultd", "bin/python3"):
+                program = root / path
+                program.write_text(f'#!/bin/sh\necho "{path} $1" >> "{log}"\n')
+                program.chmod(0o755)
+            (root / "journal").write_text(journal)
+            with (root / "tumult").open("a") as tumult:
+                tumult.write(f'cat "{root}/journal" > journal.toon\n')
+            uname = root / "bin/uname"
+            uname.write_text(f"#!/bin/sh\necho {release}\n")
+            uname.chmod(0o755)
+            done = subprocess.run(
+                ["sh", str(root / "scripts/wsl-smoke.sh"), mode],
+                env={"PATH": f"{root}/bin:/usr/bin:/bin", "TMPDIR": folder},
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            return done, log.read_text().replace(folder, "").splitlines()
+
+    def test_the_job_runs_in_wsl_2_with_systemd_on_and_off(self):
+        job = workflow_job("wsl.yml", "wsl")
+        self.assertIn("    runs-on: windows-2025\n", job)
+        self.assertIn('        systemd: ["true", "false"]\n', job)
+        self.assertIn("          wsl-version: 2\n", job)
+        for mode in ("runs", "serve", "network"):
+            with self.subTest(mode=mode):
+                self.assertRegex(job, rf"wsl-smoke\.sh'?,? '?{mode}")
+
+    def test_the_job_runs_the_programs_as_a_release_builds_them(self):
+        def build(workflow):
+            steps = steps_of(workflow_job(workflow, "build"))
+            [step] = [step for step in steps if "cross build" in run_of(step)]
+            return run_of(step).strip().splitlines()[0]
+
+        target = "x86_64-unknown-linux-musl"
+        released = build("release.yml").replace("${{ matrix.target }}", target)
+        self.assertEqual(build("wsl.yml"), released)
+
+    def test_the_script_stops_outside_wsl_2(self):
+        for release in ("6.12.0-generic", "4.4.0-26100-Microsoft"):
+            with self.subTest(release=release):
+                done, calls = self.smoke("runs", release)
+                self.assertEqual(done.returncode, 1)
+                self.assertIn(f"not WSL 2: its kernel is {release}", done.stderr)
+                self.assertEqual(calls, [])
+
+    def test_the_script_runs_an_experiment_and_starts_the_daemon(self):
+        done, calls = self.smoke("runs", self.WSL_2)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            calls,
+            [
+                "tumult --version",
+                "tumult init",
+                "tumult run",
+                "bin/python3 /scripts/smoke-daemon-binary.py",
+            ],
+        )
+
+    def test_the_script_fails_when_the_delay_is_not_in_the_measured_ping(self):
+        row = '  verify-under-latency,probe,succeeded,17985472,219,"{}","",""\n'
+        for journal, passes in (
+            (row.format("200.014"), True),
+            (row.format("0.031"), False),
+            ("", False),
+        ):
+            with self.subTest(journal=journal):
+                done, _ = self.smoke("network", self.WSL_2, journal)
+                self.assertEqual(done.returncode == 0, passes, done.stdout)
 
 
 class WorkflowSecurityTests(unittest.TestCase):

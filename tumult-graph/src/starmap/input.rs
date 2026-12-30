@@ -4,7 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::model::{DetailKey, Liveness, SloStanding};
+use super::model::{DetailKey, Liveness, SeenBy, SloStanding};
+use crate::topology::Declarations;
 
 /// What telemetry reported about one thing, by field: the caller reads
 /// the values, the assembly puts them on the node. A caller that read
@@ -263,6 +264,30 @@ pub struct DependsRow {
     pub to: String,
 }
 
+/// A service that another tool saw in the window.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OutsideServiceRow {
+    pub service: String,
+    /// The environment of the connector.
+    pub environment: String,
+    /// Which tool, when, and what it measured.
+    pub seen: SeenBy,
+}
+
+/// Calls that another tool saw in the window.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OutsideCallRow {
+    pub client: String,
+    pub server: String,
+    /// Whether the called end is a service with telemetry of its own;
+    /// `None` when the tool does not say.
+    pub server_is_service: Option<bool>,
+    /// The environment of the connector.
+    pub environment: String,
+    /// Which tool, when, and what it measured.
+    pub seen: SeenBy,
+}
+
 /// A `ChaosGraph` coverage gap (an available fault that was never injected).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GapRow {
@@ -347,6 +372,12 @@ pub struct StarInputs {
     /// without a dependency: a service that depends on nothing, and that
     /// nothing depends on, is on the map too.
     pub declared_services: Vec<String>,
+    /// Which source declares each of the services and dependencies above.
+    pub declarations: Declarations,
+    /// What other tools saw. A row is no declaration, and its numbers are
+    /// not those of the rows above.
+    pub outside_services: Vec<OutsideServiceRow>,
+    pub outside_calls: Vec<OutsideCallRow>,
     pub gaps: Vec<GapRow>,
     pub functions: Vec<FunctionRow>,
     pub slos: Vec<SloRow>,
@@ -381,9 +412,11 @@ impl StarInputs {
     pub fn service_names(&self) -> BTreeSet<String> {
         let observed = self.services.iter().map(|s| &s.service);
         let declared = self.depends.iter().flat_map(|d| [&d.from, &d.to]);
+        let outside = self.outside_services.iter().map(|s| &s.service);
         observed
             .chain(declared)
             .chain(&self.declared_services)
+            .chain(outside)
             .cloned()
             .collect()
     }

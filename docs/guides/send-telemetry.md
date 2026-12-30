@@ -28,4 +28,9 @@ flowchart TD
 | Track hosts and pods as they come and go | [Entity events](entity-events.md) |
 | Run Tempo, Mimir, Loki and Grafana on a laptop | [Grafana stack](grafana-stack.md) |
 | Copy spans the lake holds into SigNoz | [SigNoz bulk import](signoz-bulk-import.md) |
+| Turn an alert or an incident into a test, in six pictures | [From an alert to a passed test](alert-to-passed-test.md) |
+| Read the tools you already have, with a key | [Connect Tumult to your tools](../operate/connect-your-tools.md) |
+| Take the alerts of Alertmanager or Grafana | [Receive alerts](receive-alerts.md) |
+| Know which alert leads to which test | [From an alert to a test](alert-to-test.md) |
+| See which service behaves in an odd way | [See odd behaviour early](odd-behaviour.md) |
 | Look up a span, attribute, metric or ingest limit | [Telemetry reference](telemetry-reference.md) |

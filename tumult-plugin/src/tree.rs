@@ -51,7 +51,7 @@ pub enum TreeError {
     #[error("the plugin tree {} holds a path that is not UTF-8: {}", .tree.display(), .at.display())]
     NotUtf8 { tree: PathBuf, at: PathBuf },
     /// A part of the tree can not be read.
-    #[error("the plugin tree {} can not be read at {}: {reason}", .tree.display(), .at.display())]
+    #[error("the plugin tree {} cannot be read at {}: {reason}", .tree.display(), .at.display())]
     Unreadable {
         tree: PathBuf,
         at: PathBuf,

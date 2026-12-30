@@ -4,7 +4,7 @@
 mod support;
 
 use serde_json::{json, Value};
-use support::{token, HttpServer, Reply, Setup};
+use support::{daemon::Daemon, HttpServer, Reply, Setup};
 
 /// Opens a session as a client that knows the server by the name `host`.
 fn open_as(http: &HttpServer, host: &str, token: Option<&str>) -> Reply {
@@ -54,11 +54,11 @@ fn a_request_to_a_name_the_server_does_not_know_gets_403() {
 #[test]
 fn a_valid_token_does_not_open_a_name_the_server_does_not_know() {
     let setup = Setup::new();
-    let config = setup.auth_config();
-    let http = setup.http_server(&[("TUMULT_MCP_AUTH_CONFIG", &config)]);
+    let daemon = Daemon::start(&setup.home.join("daemon"));
+    let http = setup.http_server(&[("TUMULT_DAEMON_URL", &daemon.url)]);
     let host = "other.example.test";
-    for token in [None, Some(token("operator"))] {
-        assert_refused(&open_as(&http, host, token.as_deref()), host);
+    for token in [None, Some(&daemon.operator)] {
+        assert_refused(&open_as(&http, host, token.map(String::as_str)), host);
     }
 }
 

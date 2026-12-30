@@ -481,7 +481,7 @@ fn allow_step_names_a_path_it_can_not_look_at() {
     );
     let said = fatal_error(&output.stderr);
     assert!(!output.status.success(), "{said}");
-    assert!(said.contains("can not look at"), "{said}");
+    assert!(said.contains("cannot look at"), "{said}");
 
     if std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(lab.path("a-file")).unwrap()) == 0 {
         return; // run as root: the command could write beside the file of root

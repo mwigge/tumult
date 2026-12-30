@@ -19,6 +19,7 @@
         componentsOption,
         coverageText,
         durationText,
+        gaugeLegend,
         gaugeOption,
         heatmapHeight,
         heatmapLegend,
@@ -159,7 +160,7 @@
                     <Badge tone="neutral" label={flag} />
                 {/each}
             </div>
-            <div class="headline" class:capped={maturity.capped}>{maturity.headline}</div>
+            <div class={['headline', { capped: maturity.capped }]}>{maturity.headline}</div>
             {#if maturity.cap.reason}
                 <div class="cap" data-testid="cap-reason">{maturity.cap.reason}</div>
             {/if}
@@ -264,7 +265,9 @@
                                 <tr>
                                     <th scope="row">{row.label}</th>
                                     {#each report.articles as a (a.article)}
-                                        {@const cell = cellOf(report, a.article, row.entity_id)}
+                                        {const cell = $derived(
+                                            cellOf(report, a.article, row.entity_id),
+                                        )}
                                         <td>
                                             {#if cell}
                                                 {#each cellLines(cell) as line (line)}
@@ -391,6 +394,7 @@
                                 2,
                             )} on the internal 1 to 5 scale, {maturity.headline}"
                         />
+                        <ChartLegend id="dora-gauge" items={gaugeLegend(maturity, theme)} />
                     {/if}
                     <div class="dim center">
                         index on the internal 1–5 scale · {unknownLabel(maturity.unknown_share)}
@@ -414,7 +418,7 @@
                     {/if}
                     <ul class="reasons">
                         {#each COMPONENTS as c (c.key)}
-                            {@const state = maturity.component_states[c.key]}
+                            {const state = $derived(maturity.component_states[c.key])}
                             {#if state?.reason}
                                 <li><b>{c.label}</b>: {state.reason}</li>
                             {/if}

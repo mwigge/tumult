@@ -141,7 +141,7 @@ mod tests {
         )
         .unwrap();
         store
-            .refresh_topology(&tumult_graph::topology_delta(&doc))
+            .import_topology(&tumult_graph::topology::TopologySource::default(), &doc)
             .unwrap();
         drop(store);
         store_path.to_string_lossy().into_owned()

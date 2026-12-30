@@ -26,12 +26,12 @@ const VERSION_KEY: &str = "io.github.mwigge.tumult/promptVersion";
 const MAX_ARGUMENT_CHARS: usize = 200;
 
 /// What a model may do in a job that only reads or drafts.
-const ONLY_READS: &str = "- You can not run or approve anything in this job. Do not call a tool \
+const ONLY_READS: &str = "- You cannot run or approve anything in this job. Do not call a tool \
     that starts a run, a GameDay or autopilot, or that answers an approval. A person decides that \
     in Krönika.";
 
 /// What a model may do in the job that asks for a run.
-const ASKS_FOR_A_RUN: &str = "- You can not run or approve anything yourself. You ask the daemon \
+const ASKS_FOR_A_RUN: &str = "- You cannot run or approve anything yourself. You ask the daemon \
     for one run, once the person said yes to its dry run. Ask for no other, and call no tool that \
     starts a GameDay or autopilot, or that answers an approval. When it waits for an approval, \
     a person gives it in Krönika: do not look for a way around that.";
@@ -361,7 +361,7 @@ mod tests {
             let got = asked(job.name, &needed(job)).unwrap();
             assert_eq!(got.meta.as_ref().unwrap().0[VERSION_KEY], VERSION);
             let text = &texts(&got)[0];
-            assert!(text.contains("can not run or approve"), "{}", job.name);
+            assert!(text.contains("cannot run or approve"), "{}", job.name);
             assert!(text.contains("tumult"), "{} names no source", job.name);
         }
     }
@@ -382,7 +382,7 @@ mod tests {
             let text = &texts(&asked(job.name, &needed(job)).unwrap())[0];
             assert_eq!(text.contains("Go on only after a clear yes"), asks);
             assert_eq!(text.contains("Do not call a tool that starts a run"), !asks);
-            assert_eq!(text.matches("Limits:\n- You can not").count(), 1, "{text}");
+            assert_eq!(text.matches("Limits:\n- You cannot").count(), 1, "{text}");
         }
     }
 

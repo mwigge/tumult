@@ -77,6 +77,7 @@ pub fn add_user(dir: &Path, name: &str, role: &str) -> String {
             user_id: format!("u-{name}"),
             name: name.into(),
             kind: tumult_lake::TOKEN_FOR_API.into(),
+            environment: None,
             token_hash: tumult_auth::sha256_hex(&token),
             created_at_ns: 1,
             last_used_at_ns: None,
@@ -171,6 +172,7 @@ impl Daemon {
             "OTEL_RESOURCE_ATTRIBUTES",
             "TUMULT_PRODUCTION_ENVIRONMENTS",
             "TUMULT_TOOL_POLICY",
+            "TUMULT_CONNECTORS_FILE",
             "TUMULT_OTEL_ENDPOINT",
             "OTEL_EXPORTER_OTLP_ENDPOINT",
             "RUST_LOG",
@@ -237,6 +239,32 @@ impl Daemon {
         self.process.wait().expect("reap the daemon");
     }
 
+    /// Send `signal` to the daemon.
+    pub fn signal(&self, signal: i32) {
+        let pid = i32::try_from(self.process.id()).expect("a pid");
+        // SAFETY: the daemon this test started, not reaped yet.
+        unsafe { libc::kill(pid, signal) };
+    }
+
+    /// Whether the daemon ended.
+    pub fn has_ended(&mut self) -> bool {
+        let status = self.process.try_wait().expect("the daemon process");
+        status.is_some()
+    }
+
+    /// Whether the daemon ends within `limit`.
+    pub fn ends_within(&mut self, limit: Duration) -> bool {
+        let deadline = Instant::now() + limit;
+        while !self.has_ended() {
+            if Instant::now() > deadline {
+                return false;
+            }
+            // sleep: poll interval of a bounded wait for the end of the daemon.
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        true
+    }
+
     /// End the daemon with SIGTERM: it stops cleanly and sends its last
     /// events to its lake.
     pub fn terminate(mut self) {
@@ -278,12 +306,21 @@ impl Daemon {
             .expect("a JSON answer")
     }
 
+    /// The text that `path` answers.
+    pub async fn get_text(&self, path: &str, token: &str) -> String {
+        let request = self.http.get(format!("{}{path}", self.base));
+        let answer = request.bearer_auth(token).send().await;
+        let answer = answer.expect("the daemon answers").text().await;
+        answer.expect("a text")
+    }
+
     /// Start a run of `toon` in `dev`: `operator` asks, `admin` approves.
     pub async fn launch(&self, operator: &str, admin: &str, toon: &str) -> String {
         let (status, registered) = self
             .post("/api/runs/validate", operator, &json!({"toon": toon}))
             .await;
         assert_eq!(status, 200, "{registered}");
+        assert!(registered["registry_id"].is_string(), "{registered}");
         let request = json!({"registry_id": registered["registry_id"], "env": "dev"});
         let (status, asked) = self.post("/api/runs", operator, &request).await;
         assert_eq!(status, 202, "{asked}");

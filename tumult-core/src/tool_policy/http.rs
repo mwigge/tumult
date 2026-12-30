@@ -509,6 +509,67 @@ pub(super) fn is_local(address: IpAddr) -> bool {
     }
 }
 
+/// Where an address leads, for a request that goes only to one host an
+/// operator wrote down. A later kind is the stricter one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AddressKind {
+    /// An address of the internet.
+    Public,
+    /// This machine or a network of the operator.
+    Private,
+    /// An address of no single host: `0.0.0.0/8`, `::`, a multicast or a
+    /// broadcast address.
+    NoHost,
+    /// A link-local or cloud metadata address.
+    Metadata,
+}
+
+/// The kind of `address`. An IPv6 address that holds an IPv4 address has the
+/// stricter kind of the two.
+#[must_use]
+pub fn address_kind(address: IpAddr) -> AddressKind {
+    if address == IpAddr::V6(Ipv6Addr::LOCALHOST) {
+        return AddressKind::Private;
+    }
+    forms_of(address)
+        .into_iter()
+        .map(kind_of_form)
+        .max()
+        .unwrap_or(AddressKind::NoHost)
+}
+
+fn kind_of_form(address: IpAddr) -> AddressKind {
+    if is_metadata(address) {
+        return AddressKind::Metadata;
+    }
+    let (no_host, private) = match address {
+        IpAddr::V4(v4) => (
+            v4.octets()[0] == 0 || v4.is_multicast() || v4.is_broadcast(),
+            v4.is_loopback() || v4.is_private() || is_a_reserved_network(v4),
+        ),
+        IpAddr::V6(v6) => (v6.is_multicast(), v6.is_unique_local() || is_local(address)),
+    };
+    if no_host {
+        return AddressKind::NoHost;
+    }
+    if private {
+        return AddressKind::Private;
+    }
+    AddressKind::Public
+}
+
+/// A network that the internet does not route: the shared one of a carrier
+/// (`100.64.0.0/10`), `192.0.0.0/24`, the one for load tests
+/// (`198.18.0.0/15`) and `240.0.0.0/4`.
+fn is_a_reserved_network(address: Ipv4Addr) -> bool {
+    match address.octets() {
+        [100, second, ..] => (64..128).contains(&second),
+        [198, second, ..] => (18..20).contains(&second),
+        [192, 0, 0, _] | [240..=255, ..] => true,
+        _ => false,
+    }
+}
+
 /// Whether the arguments of an HTTP step carry a server value, as the
 /// fill of the run marked them.
 #[must_use]

@@ -30,7 +30,6 @@ RESULT=$(docker exec "${CONTAINER}" ping -c "${PING_COUNT}" -W 5 "${PING_HOST}" 
 # Extract average latency from ping summary line
 # Linux:  rtt min/avg/max/mdev = 0.123/0.456/0.789/0.012 ms
 # Alpine: round-trip min/avg/max = 0.123/0.456/0.789 ms
-# macOS:  round-trip min/avg/max/stddev = 0.123/0.456/0.789/0.012 ms
 AVG=$(echo "${RESULT}" | grep -E "min/avg/max" | sed 's|.*/||; s| .*||' | cut -d'/' -f2)
 
 # Fallback: try extracting second number from the = X/Y/Z line

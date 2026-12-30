@@ -1,15 +1,28 @@
 <script lang="ts">
-    // Impact panel for a finished run: each probe's observed series against
-    // its counterfactual ("what the metric would have done without the
-    // fault") with the 10–90 % band, the fault window shaded, and the peak
-    // and recovery moments marked. The provenance line names the model that
-    // produced the counterfactual. A run without probe samples (404) shows
-    // nothing but a one-line note; any other failure is an error and says so.
+    // Impact panel for a finished run: first what the guard measured and what
+    // the checks saw, then the values each check read, then each check over
+    // time. Its usual range is drawn only where there are enough readings to
+    // know one; the provenance line names the model that made it. A run
+    // without probe samples (404) shows nothing but a one-line note; any
+    // other failure is an error and says so.
+    import { onMount } from 'svelte';
     import { ApiError, api } from '#lib/api.js';
     import type { ProbeImpact, RunImpact } from '#lib/types.js';
+    import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
+    import type { LegendItem } from '#lib/legend.js';
+    import {
+        guardLook,
+        guardText,
+        recoveryText,
+        shadeOf,
+        valueText,
+        worstText,
+    } from '#lib/run-impact.js';
+    import ChartLegend from './ChartLegend.svelte';
     import FanChart from './FanChart.svelte';
     import Panel from './Panel.svelte';
     import State from './State.svelte';
+    import StateMark from './StateMark.svelte';
 
     let { runId }: { runId: string } = $props();
 
@@ -59,81 +72,56 @@
         return FALLBACKS[code] ?? code;
     }
 
-    const DEGENERATE =
-        'flat reference: the band had no width and was floored, read the multiples with care';
+    /** Whether a range was made to compare the readings with. */
+    const hasRange = (p: ProbeImpact) => p.comparison === 'usable' || p.comparison === 'flat';
 
-    function num(v: number | null | undefined, digits = 1): string {
-        return v == null ? '—' : v.toFixed(digits);
+    const pct = (v: number | null | undefined) => (v == null ? '–' : `${Math.round(v * 100)} %`);
+
+    /** When the readings of one check were back in their usual range. */
+    function backInRange(p: ProbeImpact): string {
+        const time = p.recovery?.recovery_time_s;
+        if (time != null) return `back in the usual range ${time.toFixed(1)} s after the last step`;
+        return p.recovery?.status === 'unrecovered'
+            ? 'not back in the usual range while the run watched'
+            : 'too few readings after the last step to tell when it was back in the usual range';
     }
 
-    // A multiple of the band half-width; no unit on a value that is missing.
-    function multiple(v: number | null | undefined): string {
-        return v == null ? '—' : `${num(v)}×`;
-    }
+    /** The failed reads of a check, or none for a number of the load. */
+    const failedText = (checks: ProbeImpact['checks']) =>
+        checks ? `${checks.failed} of ${checks.total}` : '–';
 
-    function seconds(v: number | null | undefined): string {
-        return v == null ? 'not recovered' : `${num(v, v < 10 ? 1 : 0)} s`;
-    }
-
-    const UNDETERMINED = 'undetermined';
-
-    // A probe that was not watched long enough after the fault has no
-    // recovery time, and was not seen to stay out either.
-    function probeRecovery(p: ProbeImpact): string {
-        if (p.recovery?.status === 'undetermined') return UNDETERMINED;
-        return seconds(p.recovery?.recovery_time_s);
-    }
-
-    // The daemon says which of the four states the run is in; a missing
-    // time alone would not tell three of them apart.
-    function runRecovery(r: RunImpact): string {
-        if (r.recovery_status === 'not_measurable') return 'not measurable';
-        if (r.recovery_status === 'undetermined') return UNDETERMINED;
-        if (r.recovery_status === 'unrecovered') return seconds(null);
-        return seconds(r.recovery_time_s);
-    }
-
-    function notMeasurable(r: RunImpact): string {
-        const n = r.probes.length;
-        const none = n === 1 ? 'the probe' : `none of the ${n} probes`;
-        return `${none} could ${n === 1 ? 'not ' : ''}be compared, so there is no recovery to report`;
-    }
-
-    function undetermined(r: RunImpact): string {
-        const n = r.undetermined_probes ?? 0;
-        const of = r.evaluated_probes ?? n;
-        const noun = of === 1 ? 'probe' : 'probes';
-        const verb = n === 1 ? 'was' : 'were';
-        return `${n} of ${of} ${noun} ${verb} not sampled long enough after the fault to tell whether it recovered`;
-    }
-
-    // The headline is "not recovered" as soon as one probe never settled;
-    // this says how many of the evaluated probes that was.
-    function unrecovered(r: RunImpact): string {
-        const n = r.unrecovered_probes ?? 0;
-        const of = r.evaluated_probes ?? n;
-        return `${n} of ${of} ${of === 1 ? 'probe' : 'probes'} did not settle back inside the band`;
-    }
-
-    function pct(v: number | null | undefined): string {
-        return v == null ? '—' : `${Math.round(v * 100)} %`;
-    }
+    // The chart is drawn in the colours of the theme in force, and so is its legend.
+    let theme = $state(chartTheme());
+    onMount(() => followTheme((next) => (theme = next)));
+    const legend = $derived.by(() => {
+        const t = chartTokens(theme);
+        return (shade: string, range: boolean): LegendItem[] => [
+            { label: 'what the check read', color: t.text, mark: 'line' },
+            { label: shade, color: t.warn },
+            ...(range
+                ? [
+                      { label: 'the usual value', color: t.accent, mark: 'dashed' as const },
+                      { label: 'the usual range', color: t.accent },
+                  ]
+                : []),
+        ];
+    });
 
     function marks(p: ProbeImpact): { at: number; label: string }[] {
         const out: { at: number; label: string }[] = [];
-        if (p.impact?.during_peak_ts_ms != null) {
-            out.push({ at: p.impact.during_peak_ts_ms, label: 'peak' });
+        if (p.values.highest_ts_ms !== null) {
+            out.push({ at: p.values.highest_ts_ms, label: 'highest' });
         }
-        if (p.recovery?.recovered_at_ms != null) {
-            out.push({ at: p.recovery.recovered_at_ms, label: 'recovered' });
+        if (p.comparison === 'usable' && p.recovery?.recovered_at_ms != null) {
+            out.push({ at: p.recovery.recovered_at_ms, label: 'back in range' });
         }
         return out;
     }
 
     function referenceLabel(p: ProbeImpact): string {
         return p.reference === 'post_backcast'
-            ? 'backcast from the post-fault samples'
-            : 'forecast from the pre-fault samples';
+            ? 'the usual range is made from the readings after the last step'
+            : 'the usual range is made from the readings before the first step';
     }
 </script>
 
@@ -147,110 +135,118 @@
     {:else if !impact}
         <State kind="loading" height={200} role="status" aria-label="Loading the impact" />
     {:else}
-        <div class="summary" data-testid="impact-summary">
-            {#if impact.impact_peak == null}
-                <span>peak impact <strong>not measurable</strong></span>
-            {:else}
-                <span>
-                    peak impact <strong>{num(impact.impact_peak)}×</strong> band half-width
-                </span>
-            {/if}
-            <span>recovery <strong>{runRecovery(impact)}</strong></span>
-            {#if impact.recovery_status === 'not_measurable'}
-                <span class="unknown" data-testid="impact-not-measurable">
-                    {notMeasurable(impact)}
-                </span>
-            {/if}
-            {#if impact.unrecovered_probes}
-                <span class="warn" data-testid="impact-unrecovered">
-                    {unrecovered(impact)}
-                </span>
-            {/if}
-            {#if impact.undetermined_probes}
-                <span class="unknown" data-testid="impact-undetermined">
-                    {undetermined(impact)}
-                </span>
-            {/if}
-            {#if impact.degenerate_band}
-                <span class="warn" data-testid="impact-degenerate">{DEGENERATE}</span>
-            {/if}
-            {#if impact.provenance}
-                <span class="prov" data-testid="impact-provenance">
-                    model {impact.provenance.model}
-                    {impact.provenance.version} · weights {impact.provenance.weights_hash}
-                    {#if impact.provenance.fallback_reason}
-                        <span data-testid="impact-fallback">
-                            · fallback: {fallback(impact.provenance.fallback_reason)}
-                        </span>
-                    {/if}
-                </span>
-            {/if}
+        <div data-testid="impact-summary">
+            {#each impact.planned_outages as outage (outage.guard)}
+                <p class="lead" data-testid="impact-guard">
+                    <StateMark look={guardLook(outage)} />
+                    {guardText(outage)}
+                    <span class="dim">
+                        from the start of the fault, measured by the guard {outage.guard}
+                    </span>
+                </p>
+            {/each}
+            <p class="lead" data-testid="impact-recovery">{recoveryText(impact)}</p>
         </div>
+        <div class="table-frame ruled">
+            <table class="data" aria-label="What each check read before and since the fault">
+                <thead>
+                    <tr>
+                        <th scope="col">Check</th>
+                        <th scope="col" class="num">Before the fault</th>
+                        <th scope="col" class="num">Highest since</th>
+                        <th scope="col" class="num">Last</th>
+                        <th scope="col" class="num">Reads that failed</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {#each impact.probes as { probe, values, checks } (probe)}
+                        <tr>
+                            <th scope="row">{probe}</th>
+                            <td class="num">{valueText(values.before, values.unit)}</td>
+                            <td class="num">{worstText(values)}</td>
+                            <td class="num">{valueText(values.last, values.unit)}</td>
+                            <td class="num">{failedText(checks)}</td>
+                        </tr>
+                    {/each}
+                </tbody>
+            </table>
+        </div>
+        <p class="dim">A value in ms or s is how long the check took to answer.</p>
         {#each impact.probes as p, i (p.probe)}
             <div class="probe">
                 <h3>{p.probe}</h3>
                 {#if p.error || !p.series || !p.fault}
                     <State kind="empty">{p.error ?? 'no comparable samples'}</State>
                 {:else}
+                    {const shade = $derived(shadeOf(impact, p.fault))}
                     <FanChart
                         id="impact-{i}"
                         series={p.series}
                         name={p.probe}
-                        label="{p.probe}: observed values against the counterfactual forecast"
-                        windows={[{ from: p.fault.start_ms, to: p.fault.end_ms, label: 'fault' }]}
+                        unit={p.values.unit}
+                        label="{p.probe}: what the check read, and its usual range where there is one"
+                        windows={shade.windows}
                         marks={marks(p)}
                     />
+                    <ChartLegend id="impact-{i}" items={legend(shade.label, hasRange(p))} />
                     <div class="facts" data-testid="impact-probe-{p.probe}">
-                        <span>peak {multiple(p.impact?.during_peak)}</span>
-                        <span>mean during fault {multiple(p.impact?.during_mean)}</span>
-                        <span>outside the band {pct(p.impact?.during_outside_ratio)}</span>
-                        <span>recovery {probeRecovery(p)}</span>
-                        <span>counterfactual: {referenceLabel(p)}</span>
-                        {#if p.degenerate_band}
-                            <span class="warn" data-testid="impact-degenerate">{DEGENERATE}</span>
-                        {/if}
-                        {#if p.forecast?.insufficient_history}
-                            <span class="warn">
-                                short history ({p.forecast.context_points} points): flat band, read with
-                                care
+                        {#if p.comparison === 'usable'}
+                            <span>
+                                {pct(p.impact?.during_outside_ratio)} of the readings while the steps
+                                ran were outside the usual range
+                            </span>
+                            <span>{backInRange(p)}</span>
+                            <span>{referenceLabel(p)}</span>
+                        {:else}
+                            <span data-testid="impact-no-range">
+                                No usual range: {p.comparison_reason}.
                             </span>
                         {/if}
                     </div>
                 {/if}
             </div>
         {/each}
+        {#if impact.provenance && impact.probes.some(hasRange)}
+            <p class="prov" data-testid="impact-provenance">
+                model {impact.provenance.model}
+                {impact.provenance.version} · weights {impact.provenance.weights_hash}
+                {#if impact.provenance.fallback_reason}
+                    <span data-testid="impact-fallback">
+                        · fallback: {fallback(impact.provenance.fallback_reason)}
+                    </span>
+                {/if}
+            </p>
+        {/if}
     {/if}
 </Panel>
 
 <style>
-    .summary,
+    .lead {
+        margin: 0 0 var(--space-3);
+    }
+    td {
+        white-space: nowrap;
+    }
+    .dim,
+    .facts,
+    .prov {
+        color: var(--text-dim);
+        font-size: var(--font-size-xs);
+    }
     .facts {
         display: flex;
         flex-wrap: wrap;
         gap: var(--space-2) var(--space-5);
-        font-size: var(--font-size-xs);
-        color: var(--text-dim);
-    }
-    .summary {
-        margin-bottom: var(--space-3);
-    }
-    .summary strong {
-        color: var(--text);
     }
     .prov {
         font-family: var(--mono, monospace);
     }
-    .probe + .probe {
+    .probe {
         margin-top: var(--space-4);
     }
     .probe h3 {
         font-size: var(--font-size-md);
         margin: 0 0 var(--space-1);
-    }
-    .warn {
-        color: var(--warn);
-    }
-    .unknown {
-        font-style: italic;
+        overflow-wrap: anywhere;
     }
 </style>

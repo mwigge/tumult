@@ -95,9 +95,11 @@ The answers below are real, and shortened.
 
 ```json
 { "id": "cand-4f35203171c0a993",
+  "summary": { "does": "Freeze cache for 5 seconds",
+               "passes": "It must answer again within 15 seconds." },
   "function": "tumult-db-redis::simulate-hang", "fits": ["redis"],
   "why": [{ "rule": "never-tested",
-            "says": "No run tested tumult-db-redis::simulate-hang on cache." }],
+            "says": "No test of this kind ran on cache yet." }],
   "may_set": [{ "name": "duration", "min": 4, "max": 20,
                 "means": "how long the server hangs, in seconds" }] }
 ```
@@ -112,9 +114,10 @@ The answers below are real, and shortened.
            "Dry-run it and ask for the run, both by the id of the draft: it runs in staging only. It waits until an admin approves it: the dry run says whether that may be you."] }
 ```
 
-The draft is named `simulate-hang on cache: back within 30 s`: 20 s of hang, 5 s
-to come back and 5 s of margin. Its page in Krönika says "Drafted by an agent
-for olga" and shows the reasons. A user who does not see staging does not see the draft.
+The draft is named "Freeze cache for 20 seconds". The cache must be back within
+30 s: 20 s of hang, 5 s to come back and 5 s of margin. Its page in Krönika has the
+same title, shows the reasons, and says "Drafted by an agent for olga" under
+**For a reviewer**. A user who does not see staging does not see the draft.
 
 **3. The run.** `tumult_dry_run` with `{"draft": "draft-a2114e9b9243041e"}` says
 `allowed: true` and gives the `execution_hash`. Olga says yes, and
@@ -134,7 +137,7 @@ for olga" and shows the reasons. A user who does not see staging does not see th
 ```
 
 The looks saw the cache hang, and it was healthy again within the 30 s of the
-title. The next test needs a probe on the service that reads the cache.
+draft. The next test needs a probe on the service that reads the cache.
 
 A server that refuses the command gives another answer. Redis 7 refuses
 `DEBUG` until its configuration allows it, and nothing hangs. The run then ends
@@ -152,7 +155,7 @@ answer:
 ```
 
 The prompts `design-experiment` and `run-and-follow` walk an agent through
-this. What an agent can not do: set a path, an address or a program, change
+this. What an agent cannot do: set a path, an address or a program, change
 the text, bind, approve, or stop a run.
 
 ## Ask your agent

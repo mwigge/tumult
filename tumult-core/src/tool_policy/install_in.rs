@@ -55,7 +55,7 @@ pub struct PackageRecord {
     pub name: String,
     /// The version the package manager says it installed, or `unknown`.
     pub version: String,
-    /// The package manager: `apt`, `apk`, `dnf`, `pacman` or `brew`.
+    /// The package manager: `apt`, `apk`, `dnf` or `pacman`.
     pub manager: String,
     /// Who asked for it.
     pub asked_by: AskedBy,

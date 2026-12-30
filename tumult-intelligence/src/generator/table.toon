@@ -1,4 +1,4 @@
-native[2]:
+native[5]:
   - plugin: tumult-http
     function: check
     fits[1]: http-service
@@ -13,9 +13,43 @@ native[2]:
         from: name
       - name: namespace
         from: namespace
+  - plugin: tumult-kubernetes
+    function: all_pods_ready
+    fits[1]: k8s-workload
+    arguments[2]:
+      - name: namespace
+        from: namespace
+      - name: label_selector
+        from: selector
+  - plugin: tumult-kubernetes
+    function: pod_network_latency
+    fits[1]: k8s-workload
+    arguments[4]:
+      - name: namespace
+        from: namespace
+      - name: label_selector
+        from: selector
+        required: true
+      - name: delay_ms
+        value: "200"
+      - name: duration_s
+        value: "30"
+  - plugin: tumult-kubernetes
+    function: pod_stress
+    fits[1]: k8s-workload
+    arguments[4]:
+      - name: namespace
+        from: namespace
+      - name: label_selector
+        from: selector
+        required: true
+      - name: cpu_workers
+        value: "1"
+      - name: duration_s
+        value: "30"
 values[1]{plugin,function,argument,value}:
   tumult-db-postgres,query-scalar,question,select-one
-healthy[13]:
+healthy[14]:
   - plugin: tumult-containers
     function: container-status
     answer:
@@ -57,6 +91,11 @@ healthy[13]:
       from: 0
       to: 0
   - plugin: tumult-kubernetes
+    function: all_pods_ready
+    answer:
+      type: regex
+      pattern: "\"ready\":[1-9]"
+  - plugin: tumult-kubernetes
     function: deployment_is_ready
     answer:
       type: regex
@@ -80,7 +119,7 @@ healthy[13]:
     function: entropy-available
     answer:
       type: number
-ends[8]:
+ends[12]:
   - plugin: tumult-containers
     function: kill-container
     by: rollback
@@ -104,6 +143,11 @@ ends[8]:
     by: itself
     after: "at once: the server ends the connections, and clients connect again"
     killed: "one shot: each KILL ends a connection at once, so nothing is left to undo"
+  - plugin: tumult-db-mysql
+    function: lock-table
+    by: itself
+    after: "after its duration, 10 s by default"
+    killed: "the server ends the SLEEP after the duration, and the lock ends with the connection"
   - plugin: tumult-db-postgres
     function: exhaust-connections
     by: itself
@@ -119,6 +163,11 @@ ends[8]:
     by: itself
     after: "at once: the server ends the connections, and clients connect again"
     killed: "one shot: pg_terminate_backend ends a connection at once, so nothing is left to undo"
+  - plugin: tumult-db-postgres
+    function: lock-table
+    by: itself
+    after: "after its duration, 10 s by default"
+    killed: "the server ends the pg_sleep after the duration, and the lock ends with its transaction"
   - plugin: tumult-db-redis
     function: block-clients
     by: itself
@@ -135,7 +184,31 @@ ends[8]:
     hangs_for: duration
     in_a_second: 1
     back_within_s: 5
-may_set[7]:
+  - plugin: tumult-kubernetes
+    function: pod_network_latency
+    by: itself
+    after: "after 30 s. It slows one pod of the selector"
+    killed: "a container in the pod holds the fault, and ends it on its own timer"
+    goes_on_for_s: 30
+  - plugin: tumult-kubernetes
+    function: pod_stress
+    by: itself
+    after: "after 30 s. It keeps the CPU of one pod of the selector busy"
+    killed: "a container in the pod holds the fault, and ends it on its own timer"
+    goes_on_for_s: 30
+may_set[9]:
+  - plugin: tumult-db-mysql
+    function: lock-table
+    argument: duration
+    min: 1
+    max: 60
+    means: "how long it holds the lock, in seconds"
+  - plugin: tumult-db-postgres
+    function: lock-table
+    argument: duration
+    min: 1
+    max: 60
+    means: "how long it holds the lock, in seconds"
   - plugin: tumult-db-mysql
     function: kill-connections
     argument: only_idle
@@ -172,7 +245,7 @@ may_set[7]:
     argument: duration
     max: 20
     means: "how long the server hangs, in seconds"
-never[160]:
+never[155]:
   - plugin: tumult-agentic
     function: smoke
     reason: "it tests an agent with a pack a person picks"
@@ -220,25 +293,19 @@ never[160]:
     reason: "it changes the limits for good, and no function restores them; a person decides"
   - plugin: tumult-containers
     function: restart-container
-    reason: "the restart may finish after its step was killed, and the undo can not tell"
+    reason: "the restart may finish after its step was killed, and the undo cannot tell"
   - plugin: tumult-containers
     function: start-container
     reason: "it undoes kill-container; a draft puts it in the rollback"
   - plugin: tumult-containers
     function: stop-container
-    reason: "the stop may finish after its step was killed, and the undo can not tell"
+    reason: "the stop may finish after its step was killed, and the undo cannot tell"
   - plugin: tumult-containers
     function: unpause-container
     reason: "it undoes pause-container; a draft puts it in the rollback"
-  - plugin: tumult-db-mysql
-    function: lock-table
-    reason: "it needs a table name, which the Star Map does not record"
   - plugin: tumult-db-postgres
     function: backup
     reason: "it writes a backup file: a recovery drill plans it, it is no fault"
-  - plugin: tumult-db-postgres
-    function: lock-table
-    reason: "it needs a table name, which the Star Map does not record"
   - plugin: tumult-db-postgres
     function: markers-lost
     reason: "it reads the ledger of a recovery drill"
@@ -336,9 +403,6 @@ never[160]:
     function: wait-topic
     reason: "it needs a topic that a test made"
   - plugin: tumult-kubernetes
-    function: all_pods_ready
-    reason: "it needs a label selector, which the Star Map does not record"
-  - plugin: tumult-kubernetes
     function: apply_network_policy
     reason: "it needs a policy object that a person writes"
   - plugin: tumult-kubernetes
@@ -362,12 +426,6 @@ never[160]:
   - plugin: tumult-kubernetes
     function: pod_is_ready
     reason: "it needs a pod name; the Star Map records the workload"
-  - plugin: tumult-kubernetes
-    function: pod_network_latency
-    reason: "it needs a pod or a label selector, which the Star Map does not record"
-  - plugin: tumult-kubernetes
-    function: pod_stress
-    reason: "it needs a pod or a label selector, which the Star Map does not record"
   - plugin: tumult-kubernetes
     function: scale_deployment
     reason: "it changes the replica count, and the Star Map records no count to restore; a person decides"

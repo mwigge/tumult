@@ -18,7 +18,7 @@ use serde::Serialize;
 use tumult_core::tool_policy::{Place, ToolPolicy};
 use tumult_core::types::{Activity, ActivityType, Experiment, Guard, Provider};
 
-use tumult_ingest::alone::{Effect, StepEffect};
+use tumult_ingest::alone::{Effect, Part, StepEffect};
 
 use crate::generator::{Ending, FitTable};
 
@@ -73,12 +73,8 @@ const REHEARSAL: &str = "tumult-rehearsal::";
 /// Faults that end by themselves and that the fit table does not hold, as
 /// the generator never offers them: each takes a duration, or runs a pack
 /// to its end. Pumba ends its faults too, unless its step is killed midway.
-const ENDS_BY_ITSELF: [&str; 19] = [
-    "tumult-db-mysql::lock-table",
-    "tumult-db-postgres::lock-table",
+const ENDS_BY_ITSELF: [&str; 15] = [
     "tumult-db-redis::simulate-failover",
-    "tumult-kubernetes::pod_network_latency",
-    "tumult-kubernetes::pod_stress",
     "tumult-pumba::iptables-loss",
     "tumult-pumba::netem-corrupt",
     "tumult-pumba::netem-delay",
@@ -109,6 +105,154 @@ const UNDO_IN_A_ROLLBACK: [&str; 5] = [
 /// The action that sends a signal to a container: `SIGCONT` lets a stopped
 /// process go on, so it undoes a fault.
 const SIGNAL: &str = "tumult-containers::kill-container";
+
+/// An action that undoes a fault, for a start with no approval of a test that
+/// has it in its method.
+struct Undo {
+    action: &'static str,
+    /// The faults it undoes.
+    of: &'static [&'static str],
+    /// The arguments that have to be the same in both, or absent in both:
+    /// what the two act on, and what changes how one of them acts.
+    same: &'static [&'static str],
+}
+
+/// The undos that Tumult is sure of. Any other action in a method counts as a
+/// fault of its own.
+const UNDOES: [Undo; 14] = [
+    Undo {
+        action: "tumult-cloud::aws_fis_stop_experiment",
+        of: &["tumult-cloud::aws_fis_start_experiment"],
+        same: &["experiment_template_id", "experiment_id", "region"],
+    },
+    Undo {
+        action: "tumult-cloud::azure_chaos_cancel",
+        of: &["tumult-cloud::azure_chaos_start"],
+        same: &["subscription", "resource_group", "experiment_id"],
+    },
+    Undo {
+        action: "tumult-containers::start-container",
+        of: &["tumult-containers::stop-container"],
+        same: &["container_id", "runtime"],
+    },
+    Undo {
+        action: "tumult-containers::unpause-container",
+        of: &["tumult-containers::pause-container"],
+        same: &["container_id", "runtime"],
+    },
+    Undo {
+        action: "tumult-db-postgres::start-primary",
+        of: &["tumult-db-postgres::stop-primary"],
+        same: &["container_id", "runtime"],
+    },
+    Undo {
+        action: "tumult-kafka::partition-broker-rollback",
+        of: &["tumult-kafka::partition-broker"],
+        same: &["broker_ip", "cluster_ips", "kafka_port"],
+    },
+    Undo {
+        action: "tumult-kubernetes::delete_network_policy",
+        of: &["tumult-kubernetes::apply_network_policy"],
+        same: &["namespace", "name"],
+    },
+    Undo {
+        action: "tumult-kubernetes::uncordon_node",
+        of: &["tumult-kubernetes::cordon_node"],
+        same: &["name"],
+    },
+    Undo {
+        action: "tumult-net::stop_proxy",
+        of: &[
+            "tumult-net::corrupt_bytes",
+            "tumult-net::fragment_stream",
+            "tumult-net::inject_latency",
+            "tumult-net::terminate_connections",
+            "tumult-net::throttle_bandwidth",
+        ],
+        same: &["listen"],
+    },
+    Undo {
+        action: "tumult-network::partition-host-rollback",
+        of: &["tumult-network::partition-host"],
+        same: &["target_ip", "direction"],
+    },
+    Undo {
+        // It takes away every redirect of Tumult.
+        action: "tumult-network::redirect-dns-rollback",
+        of: &["tumult-network::redirect-dns"],
+        same: &[],
+    },
+    Undo {
+        action: "tumult-network::reset-tc",
+        of: &[
+            "tumult-network::add-corruption",
+            "tumult-network::add-latency",
+            "tumult-network::add-packet-loss",
+            "tumult-network::delay-dns",
+        ],
+        same: &["interface"],
+    },
+    Undo {
+        action: "tumult-rehearsal::remove",
+        of: &["tumult-rehearsal::fill"],
+        same: &["area", "name", "fail_after"],
+    },
+    Undo {
+        action: "tumult-rehearsal::start-worker",
+        of: &["tumult-rehearsal::kill-worker"],
+        same: &["area"],
+    },
+];
+
+/// Whether the action `undo` undoes what the action `fault` does.
+fn undoes_the_fault(undo: &Activity, fault: &Activity) -> bool {
+    let acts = |step: &Activity| step.activity_type == ActivityType::Action;
+    let (Some(undo_id), Some(fault_id)) = (id_of(&undo.provider), id_of(&fault.provider)) else {
+        return false;
+    };
+    let is_same = |name: &&str| argument(&undo.provider, name) == argument(&fault.provider, name);
+    acts(undo)
+        && acts(fault)
+        && UNDOES.iter().any(|known| {
+            known.action == undo_id
+                && known.of.contains(&fault_id.as_str())
+                && known.same.iter().all(is_same)
+        })
+}
+
+fn argument<'a>(provider: &'a Provider, name: &str) -> Option<&'a serde_json::Value> {
+    match provider {
+        Provider::Native { arguments, .. } | Provider::Script { arguments, .. } => {
+            arguments.get(name)
+        }
+        Provider::Process { .. } => None,
+    }
+}
+
+/// What the action at `place` of `experiment` does besides a fault. Nobody
+/// knows which of two steps comes first when one runs in the background, so
+/// such a step is no undo and has none.
+fn part_of(place: Place, experiment: &Experiment) -> Part {
+    let Place::Method(at) = place else {
+        return Part::Counts;
+    };
+    let method = &experiment.method;
+    let step = &method[at];
+    if only_waits(&step.provider) {
+        return Part::Waits;
+    }
+    let fault = method[..at]
+        .iter()
+        .rposition(|fault| !fault.background && undoes_the_fault(step, fault));
+    let Some(fault) = fault.filter(|_| !step.background) else {
+        return Part::Counts;
+    };
+    let mut rollbacks = experiment.rollbacks.iter();
+    Part::Undoes {
+        fault,
+        in_rollbacks: rollbacks.any(|rollback| undoes_the_fault(rollback, &method[fault])),
+    }
+}
 
 /// The most failed looks in a row that a guard may wait for. A guard looks
 /// each second, and the most patient guard that ships with Tumult waits for
@@ -191,6 +335,7 @@ pub fn effects_of(experiment: &Experiment, policy: Option<&ToolPolicy>) -> Vec<S
                     && says
                     && kinds.undoes(place, provider),
                 is_known: id_of(provider).is_some_and(|id| kinds.knows(&id)),
+                part: part_of(place, experiment),
             }
         })
         .collect()
@@ -467,7 +612,7 @@ fn known() -> &'static Known {
             tracing::error!(
                 name: "agent_policy.fit_table.not_read",
                 { error.message = %error },
-                "the fit table can not be read, so no fault is known to end by itself"
+                "the fit table cannot be read, so no fault is known to end by itself"
             );
             FitTable::default()
         });

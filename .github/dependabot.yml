@@ -176,6 +176,7 @@ updates:
   - package-ecosystem: docker
     directories:
       - /docker
+      - /docker/signoz
       - /chaos-lab/agent
       - /chaos-lab/targets/api
       - /dr-lab/targets/orders
@@ -198,6 +199,9 @@ updates:
       - dependency-name: "rust"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
+      # The DR lab teaches PostgreSQL 16: its lessons, client and tests name it.
+      - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
     groups:
       python:

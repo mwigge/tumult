@@ -1,5 +1,5 @@
 title: Demo — a lock on the orders table stops demo-app, and the guard halts the run
-description: Another session locks the table orders of demo-postgres. demo-app can not read its orders, the guard sees it and halts the run. The map then shows a broken control of demo-postgres.
+description: Another session locks the table orders of demo-postgres. demo-app cannot read its orders, the guard sees it and halts the run. The map then shows a broken control of demo-postgres.
 
 tags[4]: demo, postgres, guardrail, compliance
 kind: chaos

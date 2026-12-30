@@ -114,6 +114,36 @@ pub(crate) const STEPS: &[Step] = &[
         name: "experiment drafts",
         action: Action::Sql(include_str!("../../migrations/V37__experiment_drafts.sql")),
     },
+    Step {
+        number: 38,
+        name: "alert events",
+        action: Action::Sql(include_str!("../../migrations/V38__alert_events.sql")),
+    },
+    Step {
+        number: 39,
+        name: "topology by source",
+        action: Action::Sql(include_str!("../../migrations/V39__topology_by_source.sql")),
+    },
+    Step {
+        number: 40,
+        name: "outside facts",
+        action: Action::Sql(include_str!("../../migrations/V40__outside_facts.sql")),
+    },
+    Step {
+        number: 41,
+        name: "incident causes",
+        action: Action::Sql(include_str!("../../migrations/V41__incident_causes.sql")),
+    },
+    Step {
+        number: 42,
+        name: "tool incidents",
+        action: Action::Sql(include_str!("../../migrations/V42__tool_incidents.sql")),
+    },
+    Step {
+        number: 43,
+        name: "planned outages",
+        action: Action::Sql(include_str!("../../migrations/V43__planned_outages.sql")),
+    },
 ];
 
 /// One schema step.

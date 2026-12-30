@@ -20,6 +20,9 @@ The guides follow that loop, grouped by task.
 | Test that a system comes back in time, with its data | [Disaster recovery](disaster-recovery.md) |
 | Plan a GameDay with your teams and read its score | [GameDays](gamedays.md) |
 | Bring in traces, metrics and logs of your services | [Send telemetry](send-telemetry.md) |
+| Turn an alert or an incident into a test, in six pictures | [From an alert to a passed test](alert-to-passed-test.md) |
+| See which alerts came during a test, and how fast they fired | [Receive alerts](receive-alerts.md) |
+| See which service is not as usual, and which test an incident asks for | [See odd behaviour early](odd-behaviour.md) |
 | Read scores, verdicts, forecasts and the Star Map | [Read the evidence](read-the-evidence.md) |
 | Let an agent use Tumult, or test an agent | [Work with AI agents](ai-agents.md) |
 

@@ -144,7 +144,7 @@ name = "checkout"
 [[service]]
 name = "auth"
 TOML
-[[ "$(tumult topology import declared.toml)" == "imported 3 services, 2 dependencies" ]] ||
+[[ "$(tumult topology import declared.toml)" == "imported 3 services, 2 dependencies from source file" ]] ||
     fail "the declared topology was not imported"
 pass "3 services, 2 dependencies declared"
 
@@ -212,7 +212,7 @@ cmp -s "$WORK/suggested.toml" "$WORK/stopped.toml" || {
 pass "the daemon and the stopped lake give one text"
 
 echo "[8] import the reviewed file on the stopped lake"
-[[ "$(tumult topology import suggested.toml)" == "imported 4 services, 3 dependencies" ]] ||
+[[ "$(tumult topology import suggested.toml)" == "imported 4 services, 3 dependencies from source file" ]] ||
     fail "the suggestion was not imported"
 pass "4 services, 3 dependencies declared"
 

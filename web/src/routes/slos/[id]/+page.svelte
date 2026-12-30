@@ -109,10 +109,10 @@
     <PageHeader title="SLO" back={{ href: '/slos', label: 'SLOs' }} />
     <State kind="loading" height={320} />
 {:else}
-    {@const current = detail}
-    {@const slo = detail.slo}
-    {@const evaluation = slo.evaluation}
-    {@const saver = isSaver(me, detail.versions[0]?.saved_by)}
+    {const current = $derived(detail)}
+    {const slo = $derived(detail.slo)}
+    {const evaluation = $derived(slo.evaluation)}
+    {const saver = $derived(isSaver(me, detail.versions[0]?.saved_by))}
     <PageHeader
         title={slo.name}
         back={{ href: '/slos', label: 'SLOs' }}
@@ -190,7 +190,7 @@
         </Panel>
     </MetaRow>
 
-    {@const advice = slo.test_advice}
+    {const advice = $derived(slo.test_advice)}
     <div class="sections">
         <Panel title="Test advice" data-testid="slo-test-advice">
             <div class="advice">
@@ -199,7 +199,7 @@
                     <span data-testid="slo-advice-reason">{advice.reason}</span>
                 </p>
                 {#if tests}
-                    {@const next = testThisSli(slo.id, tests)}
+                    {const next = $derived(testThisSli(slo.id, tests))}
                     <a
                         class="btn"
                         href={next.href}

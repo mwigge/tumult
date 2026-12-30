@@ -139,8 +139,10 @@ fn a_declared_program_that_is_not_there_refuses_the_run_before_its_first_step() 
         .clear_plan(&two_steps)
         .expect_err("a missing program refuses the run");
 
+    // Some machines let others write a system folder.
+    let refused = refused.to_string();
     assert_eq!(
-        refused.to_string(),
+        refused.strip_suffix(SKIPPED).unwrap_or(&refused),
         "the function tool-user/look needs the program no-such-program-of-the-test, and Tumult \
          did not find it in the system folders of the steps. The plugin is one of an admin \
          folder, so Tumult installs nothing for it: ask the admin to install it. A program in \
@@ -214,6 +216,45 @@ fn on_a_service_a_missing_program_names_no_folder_of_the_host() {
     assert_eq!(logged.len(), 2, "{logged:?}");
     assert_eq!(logged[0]["folders"], listed.display().to_string());
     assert_eq!(logged[0]["programs"], "cat, not-in-the-listed-folders");
+}
+
+/// The end of the refusal on a service that skipped a folder.
+const SKIPPED: &str = ". Tumult skipped at least one of those folders, because others than its \
+                       owner may write it: the log of the server names it";
+
+/// On a service the refusal says that a folder was skipped, and why. Its name
+/// is for the admin: it is in the log.
+#[test]
+fn on_a_service_a_missing_program_tells_that_a_folder_was_skipped() {
+    let bench = bench(&["cat"]);
+    let folder = bench.temp.path().join("tool-user");
+    let listed = |modes: &[(&str, u32)]| {
+        let paths = modes.iter().map(|(name, mode)| {
+            let path = bench.temp.path().join(name);
+            std::fs::create_dir_all(&path).unwrap();
+            let mode = std::os::unix::fs::PermissionsExt::from_mode(*mode);
+            std::fs::set_permissions(&path, mode).unwrap();
+            path.display().to_string()
+        });
+        policy::of_file(&tumult_core::tool_policy::PolicyFile {
+            allow_plugins: vec![policy::plugin_entry(&folder)],
+            step_path: paths.collect(),
+            ..tumult_core::tool_policy::PolicyFile::default()
+        })
+    };
+    let refused = |policy| {
+        let executor = tumult_exec::ProviderExecutor::new(policy, HashMap::new());
+        let refused = executor.clear_plan(&plan(look(&[]))).unwrap_err();
+        refused.to_string()
+    };
+
+    let said = refused(listed(&[("own", 0o755), ("open", 0o777)]));
+
+    assert!(said.ends_with(SKIPPED), "{said}");
+    let temp = bench.temp.path().display().to_string();
+    assert!(!said.contains(&temp), "{said}");
+    let said = refused(listed(&[("own", 0o755)]));
+    assert!(!said.contains("skipped"), "{said}");
 }
 
 /// With a `step_path`, the refusal names the folders the operator lists,

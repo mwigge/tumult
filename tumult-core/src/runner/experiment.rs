@@ -244,9 +244,6 @@ fn run_cleared(
     // -- Phase 0: Record Estimate
     controls.emit(&LifecycleEvent::BeforeExperiment);
 
-    // -- Phase 1: Baseline -- none is acquired: the probes are judged by the
-    // tolerances they declare (`BaselineMode::Only` returned above).
-
     // -- Hypothesis BEFORE
     let hypothesis_before = run_hypothesis_phase(
         experiment,
@@ -271,6 +268,19 @@ fn run_cleared(
             ..ended
         }));
     }
+
+    // -- Phase 1: Baseline -- what is normal, measured once the hypothesis
+    // held, so a target that is down ends the run at once. It is evidence:
+    // the probes are judged by the tolerances they declare.
+    let baseline_result = (config.baseline_mode == super::BaselineMode::Full)
+        .then(|| {
+            super::baseline::measure(
+                experiment,
+                executor.as_ref(),
+                config.cancellation_token.as_ref(),
+            )
+        })
+        .flatten();
 
     // -- Check cancellation before method
     if let Some(ref token) = config.cancellation_token {
@@ -354,7 +364,11 @@ fn run_cleared(
         .unwrap_or_default();
 
     // Stop the guard monitor and learn whether a guard pulled the plug.
-    let Watched { halt, not_seen } = guard_monitor.map(finish_guard_monitor).unwrap_or_default();
+    let Watched {
+        halt,
+        not_seen,
+        outages: planned_outages,
+    } = guard_monitor.map(finish_guard_monitor).unwrap_or_default();
 
     // A planned outage that no look saw is no evidence of anything: the step
     // that was to make it did not do what it says. The samples of the steady
@@ -410,6 +424,7 @@ fn run_cleared(
 
         return Ok(run.seal(Journal {
             steady_state_before: hypothesis_before,
+            baseline_result,
             method_results,
             rollback_results,
             during_result,
@@ -418,6 +433,7 @@ fn run_cleared(
             halt: Some(halt),
             blast_radius,
             probe_samples,
+            planned_outages,
             ..ended
         }));
     }
@@ -446,6 +462,7 @@ fn run_cleared(
 
         return Ok(run.seal(Journal {
             steady_state_before: hypothesis_before,
+            baseline_result,
             method_results,
             rollback_results,
             during_result,
@@ -566,6 +583,7 @@ fn run_cleared(
     Ok(run.finish(Journal {
         steady_state_before: hypothesis_before,
         steady_state_after: hypothesis_after,
+        baseline_result,
         method_results,
         rollback_results,
         during_result,
@@ -575,6 +593,7 @@ fn run_cleared(
         blast_radius,
         objectives,
         probe_samples,
+        planned_outages,
         ..run.ended(status)
     }))
 }

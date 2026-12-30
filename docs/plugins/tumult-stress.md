@@ -8,8 +8,8 @@ nav_order: 8
 
 Load the CPU, the memory or the disk of the machine that runs Tumult with
 [stress-ng](https://github.com/ColinIanKing/stress-ng), and read how busy
-it is. Install `stress-ng` first (`apt install stress-ng` or
-`brew install stress-ng`).
+it is. Install `stress-ng` first, such as with
+`apt install stress-ng`.
 
 ```mermaid
 flowchart LR
@@ -43,9 +43,8 @@ operator lists it, such as `tumult tools allow-function tumult-stress/cpu-stress
 | `io-utilization` | Time waiting for IO, 0 to 100 |
 | `spawn-latency` | Milliseconds to start and end one small program (`sh -c true`): it grows when the host is under load |
 
-The probes read `/proc` on Linux, and `top`, `vm_stat` and `iostat` on
-macOS. `spawn-latency` is Linux only: it needs a `date` that prints
-nanoseconds, and elsewhere it fails with a message.
+The probes read `/proc`. `spawn-latency` needs a `date` that prints
+nanoseconds, and fails with a message without one.
 
 ## Example
 

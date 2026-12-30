@@ -276,10 +276,11 @@ export const heatmapHeight = (rows: number) => 70 + Math.max(rows, 1) * 34;
  */
 export function componentsOption(m: MaturityReport, theme: ChartTheme): EChartsCoreOption {
     const t = chartTokens(theme);
-    const names = COMPONENTS.map(
-        (c) => `${c.label} (${c.letter}) · weight ${m.weights[c.key].toFixed(2)}`,
-    );
     const capped = m.cap.component;
+    const names = COMPONENTS.map((c) => {
+        const name = `${c.label} (${c.letter}) · weight ${m.weights[c.key].toFixed(2)}`;
+        return capped === c.key ? `${name}\ncaps the level` : name;
+    });
     const data = COMPONENTS.map((c) => {
         const value = m.components[c.key];
         const state = m.component_states[c.key]?.state ?? 'unknown';
@@ -331,6 +332,8 @@ export function componentsLegend(theme: ChartTheme): LegendItem[] {
 export function gaugeOption(m: MaturityReport, theme: ChartTheme): EChartsCoreOption {
     const t = chartTokens(theme);
     const color = m.capped ? t.axis : t.accent;
+    const named = (v: number) =>
+        [v === m.level ? 'level' : '', v === m.target ? 'target' : ''].filter(Boolean).join(', ');
     const reached = (m.level - 1) / 4;
     const target = (m.target - 1) / 4;
     return {
@@ -349,8 +352,8 @@ export function gaugeOption(m: MaturityReport, theme: ChartTheme): EChartsCoreOp
                     lineStyle: {
                         width: 12,
                         color: [
-                            [Math.min(reached, target), t.ok],
-                            [Math.max(reached, target), reached < target ? t.warn : t.ok],
+                            [Math.min(reached, target), BAND.good],
+                            [Math.max(reached, target), reached < target ? BAND.fair : BAND.good],
                             [1, t.split],
                         ],
                     },
@@ -359,7 +362,12 @@ export function gaugeOption(m: MaturityReport, theme: ChartTheme): EChartsCoreOp
                 anchor: { show: true, size: 8, itemStyle: { color } },
                 axisTick: { show: false },
                 splitLine: { length: 12, lineStyle: { color: t.axis } },
-                axisLabel: { color: t.text, distance: 18, fontSize: t.font.size.sm },
+                axisLabel: {
+                    color: t.text,
+                    distance: 18,
+                    fontSize: t.font.size.sm,
+                    formatter: (v: number) => `${v} ${named(v)}`.trim(),
+                },
                 title: { show: false },
                 detail: {
                     valueAnimation: false,
@@ -372,6 +380,29 @@ export function gaugeOption(m: MaturityReport, theme: ChartTheme): EChartsCoreOp
             },
         ],
     };
+}
+
+/** What each part of the ring of the gauge means. */
+export function gaugeLegend(
+    m: Pick<MaturityReport, 'level' | 'target'>,
+    theme: ChartTheme,
+): LegendItem[] {
+    const { level, target } = m;
+    const over = level > target ? `, over the target ${target}` : '';
+    const met = level === target ? ', the target' : '';
+    const items: LegendItem[] = [
+        { label: `reached: level ${level}${over}${met}`, color: BAND.good },
+    ];
+    if (level < target) {
+        items.push({ label: `missing, up to the target: level ${target}`, color: BAND.fair });
+    }
+    if (Math.max(level, target) < 5) {
+        items.push({
+            label: level > target ? 'above the level' : 'above the target',
+            color: chartTokens(theme).split,
+        });
+    }
+    return items;
 }
 
 /** The names of the two lines of the history, in the chart and in its legend. */

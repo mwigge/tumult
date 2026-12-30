@@ -182,7 +182,7 @@ An admin makes the token. Open **Users** and go to **API tokens**. Type a
 name, pick the user under **Owner**, and select **Mint token**. Krönika shows
 the token once.
 
-You are an operator? You can not make this token yourself: ask an admin for
+You are an operator? You cannot make this token yourself: ask an admin for
 one. Your user must be allowed in every environment.
 
 ```bash

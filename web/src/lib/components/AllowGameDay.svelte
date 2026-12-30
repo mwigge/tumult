@@ -106,7 +106,7 @@
     {#if current}
         <ul role="status">
             {#each looks as step (step.id)}
-                {@const allowance = allowanceOf(step.dry)}
+                {const allowance = $derived(allowanceOf(step.dry))}
                 <li>
                     <b>{step.name}</b>
                     {#if step.error}

@@ -18,6 +18,9 @@ tumult-report.workspace = true
 tumult-api.workspace = true
 tumult-compliance.workspace = true
 tumult-core = { path = "../tumult-core" }
+# The file of the tools a team already uses.
+tumult-connect = { path = "../tumult-connect" }
+chrono.workspace = true
 tumult-exec = { path = "../tumult-exec" }
 tumult-plugin = { path = "../tumult-plugin" }
 tumult-otel = { path = "../tumult-otel" }
@@ -46,6 +49,8 @@ tumult-plugin = { path = "../tumult-plugin", features = ["test-programs"] }
 # Tests read no system tool policy file of the machine.
 tumult-core = { path = "../tumult-core", features = ["test-system-policy"] }
 tempfile.workspace = true
+# The resolver that the connector job gives to its client.
+tumult-http = { path = "../tumult-http" }
 tumult-test-utils = { path = "../tumult-test-utils", default-features = false, features = ["builders", "tls"] }
 # The paused clock, for tests that only wait on tasks.
 tokio = { workspace = true, features = ["test-util"] }

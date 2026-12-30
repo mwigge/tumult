@@ -47,6 +47,8 @@ export function node(id: string, kind: string, label: string, parent: string | n
         flags: [],
         rollup: null,
         declared: false,
+        declared_by: [],
+        seen_by: [],
         liveness: null,
         details: [],
         children: 0,

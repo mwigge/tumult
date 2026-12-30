@@ -155,7 +155,7 @@ pub fn dry_run(experiment: &Experiment, tool_policy: &[String]) -> String {
     }
 
     if let Some(ref baseline) = experiment.baseline {
-        lines.push("Baseline (declared, a run does not use it):".into());
+        lines.push("Phase 1 — Baseline, measured before the fault:".into());
         lines.push(format!("  Duration: {}s", baseline.duration_s));
         lines.push(format!("  Interval: {}s", baseline.interval_s));
         lines.push(format!("  Method: {:?}", baseline.method));

@@ -201,10 +201,10 @@ pub(crate) enum ToolsAction {
     /// Install the packages that hold the programs one tool needs
     ///
     /// Shows the packages and the exact command, asks, and starts the
-    /// package manager of the system: apt, apk, dnf, pacman or brew. It
+    /// package manager of the system: apt, apk, dnf or pacman. It
     /// installs only what is missing, from the sources the system already
-    /// trusts. It needs root (brew: the user who owns Homebrew), never
-    /// starts sudo and never asks for a password.
+    /// trusts. It needs root, never starts sudo and never asks for a
+    /// password.
     Install {
         /// A bundled plugin such as `tumult-stress`, one of its functions
         /// such as `tumult-stress/cpu-stress`, `k6` or `oha`

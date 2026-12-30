@@ -85,7 +85,7 @@ The worker and the states of a run are in
 |---|---|
 | The first fire | One interval after creation |
 | Tier and approval | A scheduled run goes through the same tier check and approval as any run, so a production run still waits for approval. Outside production a run of an [allowed test](execution-bindings.md) does not |
-| The actor | The person who made the schedule. It shows in the audit trail. In production that person can not approve the run: see [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run) |
+| The actor | The person who made the schedule. It shows in the audit trail. In production that person cannot approve the run: see [who may approve a run](../architecture/runs-and-approvals.md#who-may-approve-a-run) |
 | The daemon was down | A schedule fires once on the first tick back. Missed fires do not pile up |
 | The run queue is full | The schedule tries again on the next tick |
 | The definition no longer resolves | The schedule moves on to its next fire, so it does not fail every tick |

@@ -5,6 +5,8 @@
 //!   the environments the caller sees, each with why and where its values
 //!   came from ([`tumult_intelligence::generator`]), and the `drafts` made
 //!   of it.
+//! * `GET /api/candidates/{id}` (Viewer): one candidate as its draft would be,
+//!   with nothing kept, for a person who looks before they ask for a run.
 //! * `POST /api/drafts` (Operator): the draft of one candidate. The body
 //!   names the candidate and the few values its fault lets a caller set, and
 //!   no path, program, address or text of its own. The draft goes through
@@ -58,7 +60,8 @@ pub(crate) struct DraftRequest {
 /// The lake as the generator reads it for the environments `envs`.
 pub(crate) async fn read_lake(state: &ApiState, envs: Vec<String>) -> Result<Lake, ApiError> {
     let path = state.db_path.as_ref().clone();
-    tokio::task::spawn_blocking(move || Lake::read(&path, &envs))
+    let readers = state.connectors.readers();
+    tokio::task::spawn_blocking(move || Lake::read_beside(&path, &envs, readers.as_ref()))
         .await
         .map_err(|e| internal(format!("the generator failed: {e}")))?
         .map_err(internal)
@@ -96,6 +99,85 @@ pub(crate) async fn candidates(
     Ok(Json(found))
 }
 
+/// The candidate `id` with `values` set, among those that `principal` sees.
+async fn drafted(
+    state: &ApiState,
+    principal: &Principal,
+    id: String,
+    values: BTreeMap<String, String>,
+) -> Result<Candidate, ApiError> {
+    if id.chars().count() > MAX_ID_CHARS {
+        return Err(bad_request("candidate id too long"));
+    }
+    let lake = read_lake(state, principal.env_scopes.clone()).await?;
+    let drafted = tokio::task::spawn_blocking(move || lake.draft(&id, &values))
+        .await
+        .map_err(|e| internal(format!("the generator failed: {e}")))?;
+    drafted.map_err(|not| match not {
+        NotDrafted::NoSuchCandidate => not_found(
+            "no candidate with this id that you may see. Ask for the candidates again: a run \
+             since may have answered it",
+        ),
+        NotDrafted::Refused(reason) => unprocessable(reason.to_string()),
+    })
+}
+
+/// `GET /api/candidates/{id}`: see the module docs.
+pub(crate) async fn candidate(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    let candidate = drafted(&state, &principal, id, BTreeMap::new()).await?;
+    let environment = &candidate.environment.value;
+    let mut answer = test_of(&state, &principal, &candidate.draft, environment).await?;
+    let mut drafts = crate::backlog::by_candidate(&state, vec![environment.clone()]).await?;
+    answer["drafts"] = json!(drafts.remove(&candidate.id).unwrap_or_default());
+    answer["candidate"] = json!(candidate.id);
+    answer["reasons"] = reasons_of(&candidate)?;
+    Ok(Json(answer))
+}
+
+/// The definition that the draft of the candidate `id` would be, for a dry run
+/// in `env` on `target`. It is not kept.
+pub(crate) async fn definition_of(
+    state: &ApiState,
+    principal: &Principal,
+    id: &str,
+    env: &str,
+    target: Option<&str>,
+) -> Result<RegisteredDefinition, ApiError> {
+    let candidate = drafted(state, principal, id.to_string(), BTreeMap::new()).await?;
+    let hash = tumult_lake::definition_hash(&candidate.draft);
+    let definition = RegisteredDefinition {
+        id: tumult_lake::draft_definition_id(&hash),
+        name: candidate.summary.does,
+        definition_toon: candidate.draft,
+        content_hash: hash,
+        registered_at_ns: now_ns(),
+        registered_by: None,
+    };
+    let draft = DraftOf {
+        id: candidate.id,
+        version: 0,
+        environment: candidate.environment.value,
+    };
+    require_its_environment(Some(&draft), Some(env))?;
+    require_its_target(Some(&draft), &definition, target)?;
+    Ok(definition)
+}
+
+/// Why `candidate` is suggested, and what its steps are.
+fn reasons_of(candidate: &Candidate) -> Result<Value, ApiError> {
+    let mut reasons = serde_json::to_value(candidate).map_err(|e| internal(e.to_string()))?;
+    if let Some(reasons) = reasons.as_object_mut() {
+        // The text and the id have places of their own.
+        reasons.remove("draft");
+        reasons.remove("id");
+    }
+    Ok(reasons)
+}
+
 /// The id of the draft that `principal` has of `candidate`: the same for
 /// the same user, so another text of it is another version.
 fn draft_id(principal: &Principal, candidate: &str) -> String {
@@ -112,18 +194,8 @@ pub(crate) async fn create(
     Extension(principal): Extension<Principal>,
     Json(request): Json<DraftRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let lake = read_lake(&state, principal.env_scopes.clone()).await?;
     let DraftRequest { candidate, values } = request;
-    let drafted = tokio::task::spawn_blocking(move || lake.draft(&candidate, &values))
-        .await
-        .map_err(|e| internal(format!("the generator failed: {e}")))?;
-    let candidate = drafted.map_err(|not| match not {
-        NotDrafted::NoSuchCandidate => not_found(
-            "no candidate with this id that you may see. Ask for the candidates again: a run \
-             since may have answered it",
-        ),
-        NotDrafted::Refused(reason) => unprocessable(reason),
-    })?;
+    let candidate = drafted(&state, &principal, candidate, values).await?;
 
     let toon = &candidate.draft;
     let name = match crate::runs::checked(&state, toon, &std::collections::HashMap::new()).await? {
@@ -152,12 +224,6 @@ pub(crate) async fn keep_candidate(
     toon: &str,
     name: &str,
 ) -> Result<(NewDraft, KeptDraft), ApiError> {
-    let mut reasons = serde_json::to_value(candidate).map_err(|e| internal(e.to_string()))?;
-    if let Some(reasons) = reasons.as_object_mut() {
-        // The text and the id have places of their own.
-        reasons.remove("draft");
-        reasons.remove("id");
-    }
     let draft = NewDraft {
         id: draft_id(principal, &candidate.id),
         kind: "experiment".to_string(),
@@ -169,7 +235,7 @@ pub(crate) async fn keep_candidate(
             .through_agent
             .as_ref()
             .map(|agent| agent.client.clone()),
-        reasons_json: reasons.to_string(),
+        reasons_json: reasons_of(candidate)?.to_string(),
     };
     let kept = keep(state, &draft, toon, name).await?;
     log_the_draft(principal, &draft, &kept);
@@ -292,30 +358,6 @@ async fn shown(
     };
     let reasons: Value =
         serde_json::from_str(&draft.reasons_json).map_err(|e| internal(e.to_string()))?;
-    let experiment = tumult_core::engine::parse_experiment(&draft.definition_toon)
-        .map_err(|e| internal(e.to_string()))?;
-    let target = experiment.target.as_ref().map(|t| t.system.clone());
-    // The queue binds the plan with its values: a draft has none to fill in.
-    let bound = tumult_ingest::execution_policy::is_bound(
-        &state.db_path,
-        &experiment,
-        &std::collections::HashMap::new(),
-        &draft.environment,
-        target.as_deref(),
-    );
-    let tier = match &bound {
-        Ok(true) => {
-            bound_tier(
-                state,
-                experiment.clone(),
-                &draft.environment,
-                target.clone(),
-            )
-            .await?
-        }
-        Ok(false) => json!("T3"),
-        Err(_) => Value::Null,
-    };
     let kept: Vec<Value> = versions
         .iter()
         .map(|one| {
@@ -327,26 +369,60 @@ async fn shown(
             })
         })
         .collect();
-    Ok(json!({
+    let mut answer = test_of(state, principal, &draft.definition_toon, &draft.environment).await?;
+    let of_the_draft = json!({
         "id": draft.id,
         "version": draft.version,
         "kind": draft.kind,
         "name": draft.name,
-        "environment": draft.environment,
-        "target": target,
         "registry_id": draft.registry_id,
         "content_hash": draft.content_hash,
-        "definition_toon": draft.definition_toon,
         "drafted_by": draft.drafted_by,
         "client": draft.client,
         "drafted_at_ns": draft.drafted_at_ns,
         "candidate": draft.candidate,
         "reasons": reasons,
-        "tier": tier,
-        "bound": bound.as_ref().ok(),
-        "next": next_of(draft, bound.as_ref().ok().copied(), !principal.env_scopes.is_empty()),
         "versions": kept,
         "newest_version": versions.first().map(|newest| newest.version),
+    });
+    if let (Some(answer), Value::Object(more)) = (answer.as_object_mut(), of_the_draft) {
+        answer.extend(more);
+    }
+    Ok(answer)
+}
+
+/// What the text `toon` of a draft says for a run in `environment`, kept or
+/// not: its target, its tier there and what a person has to do.
+async fn test_of(
+    state: &ApiState,
+    principal: &Principal,
+    toon: &str,
+    environment: &str,
+) -> Result<Value, ApiError> {
+    let experiment =
+        tumult_core::engine::parse_experiment(toon).map_err(|e| internal(e.to_string()))?;
+    let target = experiment.target.as_ref().map(|t| t.system.clone());
+    // The queue binds the plan with its values: a draft has none to fill in.
+    let bound = tumult_ingest::execution_policy::is_bound(
+        &state.db_path,
+        &experiment,
+        &std::collections::HashMap::new(),
+        environment,
+        target.as_deref(),
+    );
+    let tier = match &bound {
+        Ok(true) => bound_tier(state, experiment.clone(), environment, target.clone()).await?,
+        Ok(false) => json!("T3"),
+        Err(_) => Value::Null,
+    };
+    Ok(json!({
+        "name": experiment.title,
+        "environment": environment,
+        "target": target,
+        "definition_toon": toon,
+        "tier": tier,
+        "bound": bound.as_ref().ok(),
+        "next": next_of(environment, bound.as_ref().ok().copied(), !principal.env_scopes.is_empty()),
     }))
 }
 
@@ -376,11 +452,10 @@ async fn bound_tier(
 
 /// What a person has to do before the draft runs, for a caller who may act
 /// only in some environments when `scoped`.
-fn next_of(draft: &StoredDraft, bound: Option<bool>, scoped: bool) -> Vec<String> {
-    let environment = &draft.environment;
+fn next_of(environment: &str, bound: Option<bool>, scoped: bool) -> Vec<String> {
     let read = "A person reads the draft and its reasons.".to_string();
     let decide = match bound {
-        None => "The bindings of the daemon can not be read, so no run of it starts: an admin \
+        None => "The bindings of the daemon cannot be read, so no run of it starts: an admin \
                  repairs them."
             .to_string(),
         Some(true) => format!(

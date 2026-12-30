@@ -44,7 +44,7 @@ Point the script at the lake folder. It needs `python3` to read
 
 ```bash
 export KRONIKA_LAKE_DIR=~/.tumult/lake   # where tumultd exports
-export SIGNOZ_DOCKER_CONTAINER=docker-signoz-1
+export SIGNOZ_DOCKER_CONTAINER=docker-signoz-clickhouse-1   # demo-signoz-clickhouse in the demo
 scripts/signoz-bulk-import.sh --dry-run
 scripts/signoz-bulk-import.sh
 ```
@@ -56,7 +56,7 @@ carry the attribute `tumult.import=signoz-bulk-import`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SIGNOZ_DOCKER_CONTAINER` | none | Run `clickhouse-client` in this container and copy the files in with `docker cp` |
+| `SIGNOZ_DOCKER_CONTAINER` | none | Run `clickhouse-client` in this container, the ClickHouse of SigNoz, and copy the snapshot into it |
 | `SIGNOZ_CLICKHOUSE_DSN` | none | `clickhouse://[user[:pass]@]host[:port][/db]`, for a local `clickhouse-client` |
 | `CLICKHOUSE_HOST`, `CLICKHOUSE_PORT` | `localhost`, `9000` | The native protocol, not HTTP |
 | `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` | `default`, none | |
@@ -75,6 +75,10 @@ status, attributes and events. The target, fault and outcome columns of
 the lake become span attributes under their own names. The script also
 fills `traces_v3_resource`, without which SigNoz shows no service. Logs
 and metrics are not imported.
+
+Made-up spans stay out: the ones whose resource or attributes say
+`tumult.synthetic=true`, such as the request history that the demo seeds for
+its SLOs. The script says how many it left out.
 
 ## Before you import
 

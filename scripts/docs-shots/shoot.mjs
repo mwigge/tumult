@@ -202,7 +202,7 @@ async function signIn(page, user) {
   await page.fill('input[autocomplete=current-password]', stack.password);
   await page.click('button[type=submit]');
   await page.waitForURL((url) => !url.pathname.startsWith('/login')).catch(() => {
-    throw new Error(`${user} can not sign in: start from a stack where no one changed a password`);
+    throw new Error(`${user} cannot sign in: start from a stack where no one changed a password`);
   });
 }
 

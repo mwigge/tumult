@@ -127,6 +127,16 @@
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚑ Incidents\" > span": {
       "display": "block"
     },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚠ Alerts\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚠ Alerts\" > span": {
+      "display": "block"
+    },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link].active \"◴ SLOs\"": {
       "display": "flex",
       "background-color": "rgb(28, 36, 44)",

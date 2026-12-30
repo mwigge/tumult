@@ -59,7 +59,7 @@ The how-tos of the lessons say what to do for their own messages:
 | **Not saved in Krönika**, with a reason | See [See your lab runs in Krönika](see-lab-runs-in-kronika.md#2-read-what-the-lesson-page-says) |
 | Krönika says the run is not found | Sign in as `admin`: the user `learner` sees the runs of the labs only |
 | The sign-in says that the password is not right | It is `admin` for everyone, or `DEMO_PASSWORD` of `.env`. A demo of an older Tumult, or of another clone, keeps the passwords it had. Run `make demo-reset`: it deletes all the data of the stack, and `admin` signs in with `admin` again |
-| Only `learner`, `reviewer` or `bob` can not sign in | Sign in as `admin` and set a password for them on the page **Users** |
+| Only `learner`, `reviewer` or `bob` cannot sign in | Sign in as `admin` and set a password for them on the page **Users** |
 | `make demo` stops, and says that Krönika does not take the token of `.env` | The data is of a demo whose user `admin` was changed. Run `make demo-reset`: it deletes all the data of the stack |
 
 ## Start again

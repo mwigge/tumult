@@ -3,17 +3,12 @@
     // coverage gaps first (the passive scan runs with no faults), then the
     // continuous resilience score per target (/api/posture). Operators can
     // accept a finding for a while; suppressions are hash-chained server side.
-    import { onMount } from 'svelte';
     import { goto } from '$app/navigation';
     import { api, fmtAgo } from '#lib/api.js';
     import { authorHref, launchHref, type Aim } from '#lib/author.js';
     import { draftHref } from '#lib/drafts.js';
     import { errorText } from '#lib/manual.js';
-    import type { EChartsCoreOption } from '#lib/echarts.js';
-    import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
-    import type { LegendItem } from '#lib/legend.js';
-    import { coverageLabels, disciplineLabel, stackedLabel } from '#lib/coverage.js';
-    import { fmtValue } from '#lib/evidence.js';
+    import { disciplineLabel } from '#lib/coverage.js';
     import { sparkTrend } from '#lib/org-score.js';
     import {
         COMPLIANCE_SCORE,
@@ -21,7 +16,6 @@
         RESILIENCE_SCORE,
         RESILIENCE_SCORE_LINE,
     } from '#lib/score-names.js';
-    import { strong, tip, tipFormatter } from '#lib/tooltip.js';
     import type {
         ConformanceReport,
         MeResponse,
@@ -30,11 +24,13 @@
         RiskReport,
         ScoreTree,
     } from '#lib/types.js';
+    import AlertSuggestions from '#lib/components/AlertSuggestions.svelte';
     import Badge from '#lib/components/Badge.svelte';
-    import ChartLegend from '#lib/components/ChartLegend.svelte';
-    import EChart from '#lib/components/EChart.svelte';
+    import CoverageTable from '#lib/components/CoverageTable.svelte';
     import FanChart from '#lib/components/FanChart.svelte';
     import type { FanSeries } from '#lib/components/FanChart.svelte';
+    import MoreRows, { FIRST_ROWS, isLong } from '#lib/components/MoreRows.svelte';
+    import ObjectivesTable from '#lib/components/ObjectivesTable.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
@@ -48,6 +44,7 @@
     let error: string | null = $state(null);
     let me = $state<MeResponse | null>(null);
     let showSuppressed = $state(false);
+    let allRisks = $state(false);
 
     // Suppression form state: which risk, the reason and the expiry.
     let suppressing: string | null = $state(null);
@@ -142,193 +139,7 @@
         environment: r.environment ?? '',
     });
 
-    // The charts are drawn in the colours of the theme in force.
-    let theme = $state(chartTheme());
-    onMount(() => followTheme((next) => (theme = next)));
-    const t = $derived(chartTokens(theme));
-    // The three states of a coverage cell in the order of their value, each
-    // in the colour the heatmap and its legend draw it in.
-    const coverageStates: LegendItem[] = $derived([
-        { label: 'missing', color: t.fail },
-        { label: 'stale', color: t.warn },
-        { label: 'covered', color: t.ok },
-    ]);
-    const statusValue: Record<string, number> = $derived(
-        Object.fromEntries(coverageStates.map((state, value) => [state.label, value])),
-    );
-    const axisName = $derived({ color: t.text });
-
-    // Coverage heatmap: targets × disciplines, hue = covered / stale / missing.
-    const heatmapOption: EChartsCoreOption | null = $derived.by(() => {
-        if (!report) return null;
-        const kinds = report.coverage.kinds;
-        const targets = coverageLabels(report.coverage.targets);
-        const data = report.coverage.targets.flatMap((c, y) =>
-            c.cells.map((cell) => [kinds.indexOf(cell.kind), y, statusValue[cell.status] ?? 0]),
-        );
-        return {
-            grid: { left: 150, right: 16, top: 26, bottom: 58 },
-            tooltip: {
-                formatter: tipFormatter((p: { data?: number[] }) => {
-                    const [x, y, v] = p.data ?? [0, 0, 0];
-                    const status = coverageStates[v]?.label ?? '';
-                    return tip([strong(targets[y]), ` · ${disciplineLabel(kinds[x])}`], status);
-                }),
-            },
-            xAxis: {
-                type: 'category',
-                data: kinds.map(disciplineLabel),
-                name: 'discipline',
-                nameLocation: 'middle',
-                nameGap: 40,
-                nameTextStyle: axisName,
-                // Name every column; a bundled name goes on two lines
-                // instead of being skipped or running into its neighbour.
-                axisLabel: { interval: 0, formatter: stackedLabel },
-            },
-            yAxis: {
-                type: 'category',
-                data: targets,
-                name: 'target',
-                nameTextStyle: { ...axisName, align: 'right' },
-            },
-            visualMap: {
-                show: false,
-                min: 0,
-                max: coverageStates.length - 1,
-                inRange: { color: coverageStates.map((state) => state.color) },
-            },
-            series: [
-                {
-                    type: 'heatmap',
-                    data,
-                    itemStyle: { borderColor: 'transparent', borderWidth: 2 },
-                },
-            ],
-        };
-    });
-
-    // Discipline coverage ratio across the portfolio.
-    const radarOption: EChartsCoreOption | null = $derived.by(() => {
-        if (!report) return null;
-        const kinds = report.coverage.portfolio;
-        return {
-            tooltip: {},
-            radar: {
-                indicator: kinds.map((k) => ({ name: disciplineLabel(k.kind), max: 1 })),
-                axisName: { color: t.text },
-                splitLine: { lineStyle: { color: t.split } },
-                splitArea: { show: false },
-                axisLine: { lineStyle: { color: t.axis } },
-            },
-            series: [
-                {
-                    type: 'radar',
-                    data: [{ value: kinds.map((k) => k.ratio), name: 'coverage' }],
-                    areaStyle: { color: t.accent, opacity: 0.25 },
-                    lineStyle: { color: t.accent },
-                    itemStyle: { color: t.accent },
-                },
-            ],
-        };
-    });
-
     const pct = (v: number | null) => (v == null ? '–' : `${Math.round(v)}`);
-
-    // What the cell of an objective with no margin counts as.
-    const NO_MARGIN = { met: 0.5, breached: -0.5, other: 0 } as const;
-    // The margin scale, low to high, each part in the colour the heatmap
-    // and its legend draw it in.
-    const marginScale: LegendItem[] = $derived([
-        { label: 'margin on the bad side', color: t.fail },
-        { label: 'margin near zero', color: t.warn },
-        { label: 'margin on the good side', color: t.ok },
-    ]);
-    const nfrLegend: LegendItem[] = $derived([
-        ...marginScale,
-        {
-            label: `no margin: met counts as ${NO_MARGIN.met}, breached as ${NO_MARGIN.breached}, any other verdict as ${NO_MARGIN.other}`,
-        },
-    ]);
-
-    // NFR heatmap: targets × objectives, hue = margin (negative = breached).
-    const nfrOption: EChartsCoreOption | null = $derived.by(() => {
-        if (!posture || posture.nfrs.length === 0) return null;
-        const ids = [...new Set(posture.nfrs.map((n) => n.nfr_id))];
-        const targets = [...new Set(posture.nfrs.map((n) => n.target))];
-        const cells = posture.nfrs;
-        const value = (n: (typeof cells)[number]) =>
-            n.margin ??
-            (n.state === 'met'
-                ? NO_MARGIN.met
-                : n.state === 'breached'
-                  ? NO_MARGIN.breached
-                  : NO_MARGIN.other);
-        const span = Math.max(1, ...cells.map((n) => Math.abs(value(n))));
-        return {
-            grid: { left: 110, right: 16, top: 26, bottom: 96 },
-            tooltip: {
-                formatter: tipFormatter((p: { data?: (number | string)[] }) => {
-                    const i = Number(p.data?.[3] ?? -1);
-                    const n = cells[i];
-                    if (!n) return null;
-                    const observed =
-                        n.observed != null
-                            ? ` · observed ${fmtValue(n.observed)} vs ${fmtValue(n.threshold)}`
-                            : '';
-                    const margin = n.margin != null ? ` · margin ${fmtValue(n.margin)}` : '';
-                    return tip(
-                        [strong(n.target), ` · ${n.nfr_id} (${n.experiment})`],
-                        `${n.state}${observed}${margin}`,
-                    );
-                }),
-            },
-            xAxis: {
-                type: 'category',
-                data: ids,
-                name: 'objective',
-                nameLocation: 'middle',
-                nameGap: 78,
-                nameTextStyle: axisName,
-                // Every objective is a named column. An id is long and has
-                // no place to break at, so the ids are written at a slant,
-                // and a very long one is cut (the tooltip has all of it).
-                axisLabel: {
-                    interval: 0,
-                    rotate: 40,
-                    width: 96,
-                    overflow: 'truncate',
-                },
-            },
-            yAxis: {
-                type: 'category',
-                data: targets,
-                name: 'target',
-                nameTextStyle: { ...axisName, align: 'right' },
-            },
-            visualMap: {
-                show: false,
-                // The margin of a cell. Without this the scale reads the
-                // last value of a cell, which is its place in the list.
-                dimension: 2,
-                min: -span,
-                max: span,
-                inRange: { color: marginScale.map((part) => part.color) },
-            },
-            series: [
-                {
-                    type: 'heatmap',
-                    data: cells.map((n, i) => [
-                        ids.indexOf(n.nfr_id),
-                        targets.indexOf(n.target),
-                        value(n),
-                        i,
-                    ]),
-                    itemStyle: { borderColor: 'transparent', borderWidth: 2 },
-                },
-            ],
-        };
-    });
 
     // Score trend over the range: bucket indices become timestamps ending now.
     const trend: FanSeries | null = $derived.by(() =>
@@ -341,6 +152,8 @@
         <span class="muted">scanned {fmtAgo(report.as_of_ns)}</span>
     {/if}
 </PageHeader>
+
+<AlertSuggestions canAct={canSuppress} {authOpen} />
 
 {#if error}
     <State kind="error">{error}</State>
@@ -363,7 +176,7 @@
                 <State kind="empty">No open findings.</State>
             {/if}
             <ol class="risks">
-                {#each report.risks as r (r.id)}
+                {#each allRisks || !isLong(report.risks.length) ? report.risks : report.risks.slice(0, FIRST_ROWS) as r (r.id)}
                     <li>
                         <div class="row">
                             <Badge kind="finding" value={r.severity} />
@@ -458,6 +271,7 @@
                     </li>
                 {/each}
             </ol>
+            <MoreRows total={report.risks.length} what="risks" bind:open={allRisks} />
             {#if showSuppressed && report.suppressed.length > 0}
                 <h2>Accepted for now</h2>
                 <ol class="risks muted">
@@ -482,48 +296,23 @@
             {/if}
         </Panel>
 
-        <Panel tag="section" title="Coverage gaps">
+        <Panel tag="section" title="Coverage gaps" style="min-width: 0">
             {#if report.coverage.targets.length === 0}
                 <State kind="empty">
                     Nothing is tested yet. Run an experiment that names its target, and it shows
                     here.
                 </State>
             {:else}
-                {#if heatmapOption}
-                    <EChart
-                        option={heatmapOption}
-                        id="coverage"
-                        label="Evidence coverage per target and discipline"
-                        height={Math.max(160, 28 * report.coverage.targets.length + 94)}
-                    />
-                    <ChartLegend id="coverage" items={coverageStates} />
-                {/if}
-                {#if radarOption}
-                    <EChart
-                        option={radarOption}
-                        id="coverage-radar"
-                        height={240}
-                        label="Evidence coverage per discipline: the share of targets covered, from 0 to 1"
-                    />
-                {/if}
+                <CoverageTable coverage={report.coverage} />
             {/if}
         </Panel>
     </div>
 
-    {#if nfrOption || trend}
+    {#if posture.nfrs.length > 0 || trend}
         <div class="grid cols-2 below">
-            {#if nfrOption}
-                <Panel tag="section" title="Objectives" data-testid="nfrs">
-                    <EChart
-                        option={nfrOption}
-                        id="nfr"
-                        label="Objective verdicts per target"
-                        height={Math.max(
-                            160,
-                            28 * new Set(posture.nfrs.map((n) => n.target)).size + 132,
-                        )}
-                    />
-                    <ChartLegend id="nfr" items={nfrLegend} />
+            {#if posture.nfrs.length > 0}
+                <Panel tag="section" title="Objectives" data-testid="nfrs" style="min-width: 0">
+                    <ObjectivesTable cells={posture.nfrs} />
                 </Panel>
             {/if}
             {#if trend}

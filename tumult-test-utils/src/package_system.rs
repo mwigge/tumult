@@ -22,7 +22,7 @@ case "${0##*/} $1" in
   "dpkg-query "*) known || exit 1; echo "installed 1.2.3-test"; exit 0 ;;
   "rpm "*) known || exit 1; echo "1.2.3-test"; exit 0 ;;
   "apk info") known || exit 1; echo "$last-1.2.3-test"; exit 0 ;;
-  "pacman -Q"|"brew list") known || exit 1; echo "$last 1.2.3-test"; exit 0 ;;
+  "pacman -Q") known || exit 1; echo "$last 1.2.3-test"; exit 0 ;;
   "dnf "*)
     for word in "$@"; do
       [ "$word" != -- ] || { echo "Unknown argument \"--\" for command \"$1\"."; exit 2; }
@@ -66,8 +66,8 @@ pub struct PackageSystem {
 }
 
 impl PackageSystem {
-    /// A system of the family `family` (`debian`, `alpine`, `fedora`,
-    /// `arch` or `macos`) in `folder`, whose user is root. Its package
+    /// A system of the family `family` (`debian`, `alpine`, `fedora`
+    /// or `arch`) in `folder`, whose user is root. Its package
     /// `stress-ng` holds `stress-ng`, and the one of redis `redis-cli`.
     ///
     /// # Panics
@@ -76,15 +76,7 @@ impl PackageSystem {
     #[must_use]
     pub fn make(folder: &Path, family: &str) -> Self {
         let root = folder.to_path_buf();
-        for made in [
-            "etc",
-            "run",
-            "usr/bin",
-            "usr/local/bin",
-            "gives",
-            "installed",
-            "programs",
-        ] {
+        for made in ["etc", "run", "usr/bin", "gives", "installed", "programs"] {
             std::fs::create_dir_all(root.join(made)).expect("a folder of the system");
         }
         let system = Self { root };
@@ -98,7 +90,6 @@ impl PackageSystem {
         for name in ["apt-get", "dpkg-query", "apk", "dnf", "rpm", "pacman"] {
             write_executable(system.root.join("usr/bin").join(name), &script);
         }
-        write_executable(system.root.join("usr/local/bin/brew"), &script);
         system
     }
 

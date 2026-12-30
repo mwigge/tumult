@@ -9,8 +9,8 @@
 //! five-phase experiment lifecycle:
 //!
 //! 1. **Estimate** (Phase 0) — record the operator's predicted outcome.
-//! 2. **Baseline** (Phase 1) — not taken by a run. A `baseline:` block is
-//!    declared only, and the tolerances stay as written.
+//! 2. **Baseline** (Phase 1) — with a `baseline:` block, measure what is
+//!    normal before the fault. The tolerances stay as written.
 //! 3. **Method / During** (Phase 2) — execute chaos actions while sampling probes.
 //! 4. **Post** (Phase 3) — measure recovery after actions complete.
 //! 5. **Analysis** (Phase 4): compare estimate vs. actual, and record whether

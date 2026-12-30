@@ -8,7 +8,7 @@ use tumult_auth::SignInRules;
 const SETTING: &str = "KRONIKA_DEMO_SIGN_IN";
 
 /// The one environment where that sign-in works.
-const DEMO: &str = "demo";
+pub(crate) const DEMO: &str = "demo";
 
 /// The rules of this process, from [`SETTING`] and `TUMULT_ENVIRONMENT`.
 ///

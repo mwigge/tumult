@@ -62,7 +62,7 @@ fn inside(part: &str) {
         let traces: RunTraces = serde_json::from_slice(&traces).expect("the traces");
         let said = match executor.end_left_behind(&traces) {
             Ok(()) => "gone",
-            Err(NotEnded::Unknown(_)) => "can not tell",
+            Err(NotEnded::Unknown(_)) => "cannot tell",
             Err(NotEnded::StillRuns(_)) => "still runs",
         };
         write_whole(&file_of(SAID), said);
@@ -136,9 +136,9 @@ fn a_restart_took_the_run_with_it_only_when_its_init_waited_for_the_service() {
     for (init, script, part, want) in [
         ("tini", DIRECT, "run", "gone"),
         ("tini", DIRECT, "same", "gone"),
-        ("an-init", DIRECT, "run", "can not tell"),
-        ("tini", BEHIND_A_SHELL, "run", "can not tell"),
-        ("tini", LEFT_ALONE, "left alone", "can not tell"),
+        ("an-init", DIRECT, "run", "cannot tell"),
+        ("tini", BEHIND_A_SHELL, "run", "cannot tell"),
+        ("tini", LEFT_ALONE, "left alone", "cannot tell"),
     ] {
         let dir = tempfile::tempdir().expect("a temp dir");
         let init = dir.path().join(init);

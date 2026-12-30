@@ -393,6 +393,7 @@ pub(crate) fn journal_with_failure() -> tumult_core::types::Journal {
         slo_impacts: vec![],
         tool_policy: None,
         people: None,
+        planned_outages: vec![],
     }
 }
 

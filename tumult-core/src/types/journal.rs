@@ -45,6 +45,25 @@ pub struct HypothesisResult {
     pub probe_results: Vec<ActivityResult>,
 }
 
+/// The planned outage of a guard with `back_within_s`, as its own looks at
+/// the target saw it. The times are seconds from the start of the method, the
+/// clock the guard judges by.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlannedOutage {
+    /// Name of the guard.
+    pub guard: String,
+    /// When the target had to be healthy again: the `back_within_s` of the
+    /// guard.
+    pub allowed_s: f64,
+    /// When the first look that found the target down began.
+    pub down_after_s: f64,
+    /// When the first healthy look after that ended. A look that began before
+    /// the limit and ended past it counts as back at the limit. `None` when
+    /// the target was not seen back in its time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_after_s: Option<f64>,
+}
+
 /// Record of an auto-halt: which guard breached, what it observed, and the
 /// timing of the halt. Present on a [`Journal`] only when
 /// `status == ExperimentStatus::Halted`.
@@ -445,6 +464,11 @@ pub struct Journal {
     /// did not run it, and in a journal written before 3.1.2.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub people: Option<RunPeople>,
+    /// What each guard with `back_within_s` measured of the outage it waited
+    /// for. Empty when no guard saw one, and in a journal written before
+    /// 3.1.4.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub planned_outages: Vec<PlannedOutage>,
 }
 
 impl Journal {
@@ -489,6 +513,7 @@ impl Journal {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         }
     }
 
@@ -738,6 +763,7 @@ mod tests {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         };
         let decoded: Journal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);
@@ -917,6 +943,7 @@ mod tests {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         };
         let decoded: Journal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);

@@ -47,14 +47,14 @@ struct Cli {
     /// Port for the /health endpoint (default: port + 1)
     #[arg(long)]
     health_port: Option<u16>,
-    /// Require this bearer token (sets `TUMULT_MCP_TOKEN`). Over HTTP every
-    /// request needs it, and it only reads. Over stdio it has the role
-    /// operator: every tool and resource request needs it, and `initialize`
-    /// does not
+    /// Over stdio only: require this bearer token (sets
+    /// `TUMULT_MCP_TOKEN`). It has the role operator: every tool and
+    /// resource request needs it, and `initialize` does not. Over HTTP the
+    /// server does not start with it: set `TUMULT_DAEMON_URL`
     #[arg(long)]
     token: Option<String>,
-    /// Path to a TOML auth config file granting per-token roles (viewer,
-    /// operator, approver or admin). Overrides --token; sets
+    /// Over stdio only: path to a TOML auth config file granting per-token
+    /// roles (viewer, operator, approver or admin). Overrides --token; sets
     /// `TUMULT_MCP_AUTH_CONFIG`. A file that cannot be read stops the start
     #[arg(long)]
     auth_config: Option<std::path::PathBuf>,

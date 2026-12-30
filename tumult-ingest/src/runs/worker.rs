@@ -191,7 +191,7 @@ pub(super) async fn process(item: WorkItem, shared: &Shared, factory: &ExecutorF
                 full: refusal.named_in(&experiment),
             })?;
         let people = people_of(shared, &run_id).map_err(|error| Refused {
-            caller: "who asked for the run and who approved it can not be read".into(),
+            caller: "who asked for the run and who approved it cannot be read".into(),
             full: error.to_string(),
         })?;
         Ok::<_, Refused>((slos, people))

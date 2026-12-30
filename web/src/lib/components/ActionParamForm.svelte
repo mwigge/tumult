@@ -70,6 +70,10 @@
 </div>
 
 <style>
+    /* The fields of the action follow the first two as one more row. */
+    .grid + .grid {
+        margin-top: var(--space-4);
+    }
     label span i {
         text-transform: none;
         letter-spacing: 0;

@@ -215,8 +215,9 @@ fn links(incident: &Value) -> String {
 fn listed(list: &Value) -> String {
     let lei = list["lei"].as_str().unwrap_or("-");
     let incidents = items(&list["incidents"]);
+    let from_tools = of_tools(list);
     if incidents.is_empty() {
-        return format!("Incidents of {lei}: none\n");
+        return format!("Incidents of {lei}: none\n{from_tools}");
     }
     let mut text = format!("Incidents of {lei}: {}\n", incidents.len());
     for incident in incidents {
@@ -229,6 +230,74 @@ fn listed(list: &Value) -> String {
             text_of(&incident["submitted_at"]),
             links(incident)
         );
+    }
+    text + &from_tools
+}
+
+/// The incidents that connectors read from incident tools, a line each.
+/// Nothing when there are none.
+fn of_tools(list: &Value) -> String {
+    let incidents = items(&list["from_tools"]["incidents"]);
+    if incidents.is_empty() {
+        return String::new();
+    }
+    let mut text = format!("Incidents of your tools: {}\n", incidents.len());
+    for incident in incidents {
+        let _ = writeln!(
+            text,
+            "{}  {}  {}  {}  {}",
+            text_of(&incident["lei"]),
+            text_of(&incident["reference"]),
+            text_of(&incident["status"]),
+            text_of(&incident["started_at"]),
+            links(incident)
+        );
+    }
+    text
+}
+
+/// An incident of a tool, with the test it leads to and its post-mortem.
+fn tool_shown(detail: &Value) -> String {
+    let incident = &detail["tool_incident"];
+    let or_none = |name: &str| incident[name].as_str().unwrap_or("-").to_owned();
+    let mut text = format!(
+        "{} of {}, {}\n",
+        text_of(&incident["reference"]),
+        text_of(&incident["connector"]),
+        text_of(&incident["tool"])
+    );
+    for (says, name) in [
+        ("title", "title"),
+        ("environment", "environment"),
+        ("status", "status"),
+        ("severity", "severity"),
+        ("started", "started_at"),
+        ("ended", "ended_at"),
+        ("page", "link"),
+    ] {
+        let _ = writeln!(text, "{says}: {}", or_none(name));
+    }
+    let _ = writeln!(text, "links: {}", links(incident));
+    let leads_to = &incident["test"];
+    let _ = if leads_to["can_make"] == true {
+        writeln!(
+            text,
+            "test: Tumult can make one. It {}",
+            text_of(&leads_to["does"])
+        )
+    } else {
+        let (why, what) = (
+            text_of(&leads_to["why_not"]),
+            text_of(&leads_to["what_to_do"]),
+        );
+        writeln!(text, "test: none. {why} {what}")
+    };
+    if detail["view"] == "outline" {
+        text.push_str("the text of the incident is for the operator role and up\n");
+        return text;
+    }
+    if let Some(post_mortem) = incident["post_mortem"].as_str() {
+        let _ = writeln!(text, "post-mortem, text of the tool:\n{post_mortem}");
     }
     text
 }
@@ -275,6 +344,9 @@ fn entries(text: &mut String, indent: &str, object: &Value) {
 }
 
 fn shown(detail: &Value) -> String {
+    if detail["tool_incident"].is_object() {
+        return tool_shown(detail);
+    }
     let incident = &detail["incident"];
     let mut text = format!(
         "{} of {}\n",
@@ -313,4 +385,56 @@ fn shown(detail: &Value) -> String {
         let _ = writeln!(text, "  {at}  {said}");
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn incident() -> Value {
+        json!({"lei": "tool:pager", "connector": "pager", "tool": "PagerDuty",
+            "reference": "P1", "environment": "staging", "status": "over", "severity": null,
+            "title": "Shop is down", "link": null, "started_at": "2026-12-01T10:00:00Z",
+            "ended_at": "2026-12-01T10:42:00Z",
+            "links": [{"kind": "service", "target": "shop"}],
+            "test": {"can_make": true, "does": "stops the container"},
+            "post_mortem": "A lock."})
+    }
+
+    #[test]
+    fn the_incidents_of_tools_are_listed_after_those_of_the_legal_entity() {
+        let none = json!({"lei": null, "incidents": [],
+            "from_tools": {"incidents": [], "truncated": false}});
+        assert_eq!(listed(&none), "Incidents of -: none\n");
+        let line = "Incidents of your tools: 1\n\
+                    tool:pager  P1  over  2026-12-01T10:00:00Z  service shop\n";
+        let mut some = none;
+        some["from_tools"]["incidents"] = json!([incident()]);
+        assert_eq!(listed(&some), format!("Incidents of -: none\n{line}"));
+        some["incidents"] = json!([{"reference": "INC-1", "stage": "final", "major": true,
+            "submitted_at": "2026-03-02T12:30:00Z", "links": []}]);
+        assert!(listed(&some).ends_with(&format!("  -\n{line}")));
+    }
+
+    #[test]
+    fn an_incident_of_a_tool_is_shown_with_its_test_and_its_text() {
+        let mut detail = json!({"view": "full", "tool_incident": incident()});
+        assert_eq!(
+            shown(&detail),
+            "P1 of pager, PagerDuty\ntitle: Shop is down\nenvironment: staging\n\
+             status: over\nseverity: -\nstarted: 2026-12-01T10:00:00Z\n\
+             ended: 2026-12-01T10:42:00Z\npage: -\nlinks: service shop\n\
+             test: Tumult can make one. It stops the container\n\
+             post-mortem, text of the tool:\nA lock.\n"
+        );
+        detail["view"] = json!("outline");
+        detail["tool_incident"]["test"] =
+            json!({"can_make": false, "why_not": "No service.", "what_to_do": "Add a link."});
+        let text = shown(&detail);
+        assert!(
+            text.contains("test: none. No service. Add a link.\n"),
+            "{text}"
+        );
+        assert!(text.ends_with("operator role and up\n") && !text.contains("A lock"));
+    }
 }

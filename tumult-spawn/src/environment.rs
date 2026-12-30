@@ -15,7 +15,6 @@ use std::path::Path;
 
 /// The folders of the `PATH` a step gets, in order. A folder that is not
 /// there, or that the group or others may write, is left out.
-#[cfg(not(target_os = "macos"))]
 pub const STEP_PATH: &[&str] = &[
     "/usr/local/sbin",
     "/usr/local/bin",
@@ -23,20 +22,6 @@ pub const STEP_PATH: &[&str] = &[
     "/usr/bin",
     "/sbin",
     "/bin",
-];
-
-/// The folders of the `PATH` a step gets, in order. A folder that is not
-/// there, or that the group or others may write, is left out.
-#[cfg(target_os = "macos")]
-pub const STEP_PATH: &[&str] = &[
-    "/opt/homebrew/bin",
-    "/opt/homebrew/sbin",
-    "/usr/local/bin",
-    "/usr/local/sbin",
-    "/usr/bin",
-    "/bin",
-    "/usr/sbin",
-    "/sbin",
 ];
 
 /// The locale a step gets, in `LANG` and `LC_ALL`.
@@ -567,7 +552,7 @@ pub fn left_out(folders: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
 }
 
 /// Whether `folder` is a folder that neither its group nor others may
-/// write, but for the group of the admins of macOS (see [`ADMINS`]).
+/// write.
 fn safe_folder(folder: &Path) -> bool {
     #[cfg(unix)]
     // SAFETY: geteuid has no preconditions and can not fail.
@@ -577,27 +562,8 @@ fn safe_folder(folder: &Path) -> bool {
     safe_folder_for(folder, reader)
 }
 
-/// The group whose members may write a folder of the `PATH` of a step: on
-/// macOS the group `admin`. The installer of Homebrew lets that group write
-/// `/opt/homebrew/bin`, and each member of it may become root with `sudo`,
-/// so it can do no more there than root can. No other system has one.
-const ADMINS: Option<u32> = if cfg!(target_os = "macos") {
-    Some(80)
-} else {
-    None
-};
-
-/// Whether a folder of the mode `mode`, whose group is `group`, may be
-/// written by nobody but its owner and the group `admins`.
-#[cfg_attr(not(unix), allow(dead_code))]
-fn only_its_owner_writes(mode: u32, group: u32, admins: Option<u32>) -> bool {
-    let kept = if admins == Some(group) { 0o002 } else { 0o022 };
-    mode & kept == 0
-}
-
 /// Whether `folder` is a folder that neither its group nor others may
-/// write (see [`only_its_owner_writes`]), owned by root or by the user
-/// `reader`.
+/// write, owned by root or by the user `reader`.
 #[cfg_attr(not(unix), allow(unused_variables))]
 fn safe_folder_for(folder: &Path, reader: u32) -> bool {
     let Ok(metadata) = std::fs::metadata(folder) else {
@@ -609,8 +575,7 @@ fn safe_folder_for(folder: &Path, reader: u32) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        only_its_owner_writes(metadata.permissions().mode(), metadata.gid(), ADMINS)
-            && owner_may_hold(metadata.uid(), reader)
+        metadata.permissions().mode() & 0o022 == 0 && owner_may_hold(metadata.uid(), reader)
     }
     #[cfg(not(unix))]
     {
@@ -731,19 +696,6 @@ mod tests {
         assert!(owner_may_hold(0, 1000));
         assert!(owner_may_hold(1000, 1000));
         assert!(!owner_may_hold(1001, 1000));
-    }
-
-    /// The folders Homebrew makes on macOS have the mode 775 and the group
-    /// `admin`, whose members may become root anyway.
-    #[test]
-    fn the_group_of_the_admins_of_macos_may_write_a_folder_of_the_path_and_no_other_group() {
-        let admins = Some(80);
-        assert!(only_its_owner_writes(0o40775, 80, admins));
-        assert!(!only_its_owner_writes(0o40777, 80, admins), "others too");
-        assert!(!only_its_owner_writes(0o40775, 20, admins), "staff");
-        assert!(only_its_owner_writes(0o40755, 20, admins));
-        assert!(!only_its_owner_writes(0o40775, 80, None), "not on Linux");
-        assert_eq!(ADMINS.is_some(), cfg!(target_os = "macos"));
     }
 
     #[cfg(unix)]

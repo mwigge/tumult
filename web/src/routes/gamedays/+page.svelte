@@ -86,8 +86,8 @@
             </thead>
             <tbody>
                 {#each days as d (d.id)}
-                    {@const s = scores.get(d.id)}
-                    {@const change = scoreDelta(s?.delta)}
+                    {const s = $derived(scores.get(d.id))}
+                    {const change = $derived(scoreDelta(s?.delta))}
                     <tr
                         class="clickable"
                         onclick={onRow(() => (window.location.href = `/gamedays/${d.id}`))}

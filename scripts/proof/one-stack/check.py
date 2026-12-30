@@ -38,6 +38,8 @@ HEALTHY = {
     "demo-app",
     "demo-sshd",
     "signoz",
+    "signoz-clickhouse",
+    "signoz-ingester",
     "tumult-mcp",
     "tumultd",
     "docker-proxy",
@@ -59,7 +61,9 @@ PORTS = {
     "tumultd": {14317, 14318},
 }
 # The exporters of the collector that reach SigNoz (docker/tumult-collector).
-SIGNOZ_EXPORTERS = ("otlp/signoz", "clickhouse")
+SIGNOZ_EXPORTERS = ("otlp_grpc/signoz", "clickhouse")
+# The services that SIGNOZ=0 leaves out.
+SIGNOZ_SERVICES = ("signoz", "signoz-clickhouse", "signoz-ingester")
 # A demo experiment that needs no outside service: a fake adapter.
 EXPERIMENT = "/demo/experiments/demo-agentic.toon"
 VIA_DAEMON = "via daemon (http://tumultd:4318)"
@@ -266,10 +270,18 @@ def restart_mcp(stack, token, wait=180):
     return False
 
 
-def refused_run(stack, name, how):
-    status, output, _ = run_in_mcp(stack, name)
-    refused = "daemon rejected journal import: HTTP 401" in output
-    stack.line(status != 0 and refused, f"tumultd refuses the journal of a run {how}")
+def refused_run(stack, name, says, how):
+    """The CLI asks tumultd before the fault, so a refused run never starts."""
+    status, output, run_id = run_in_mcp(stack, name)
+    refused = (
+        status != 0
+        and run_id is None
+        and "the run did not start, because the Tumult daemon" in output
+        and says in output
+    )
+    stack.line(refused, f"a run {how} does not start, as tumultd refuses it")
+    if not refused:
+        print(f"exit {status}", output[-2000:], sep="\n")
 
 
 def check_no_token_is_no_admin(stack):
@@ -278,15 +290,18 @@ def check_no_token_is_no_admin(stack):
         "exec", "-T", "tumult-mcp", "sh", "-c", 'echo "token=[$TUMULT_DAEMON_TOKEN]"'
     ).stdout.strip()
     stack.line(shown == "token=[]", "tumult-mcp holds no token of the daemon")
-    refused_run(stack, "no-token", "with no token")
+    refused_run(stack, "no-token", "TUMULT_DAEMON_TOKEN is not set", "with no token")
 
 
 def check_a_wrong_token_is_refused(stack):
     started = restart_mcp(stack, f"kro_proof_wrong_{secrets.token_hex(16)}")
     stack.line(started, "tumult-mcp starts again with a wrong daemon token")
-    refused_run(stack, "wrong-token", "with a wrong token")
-    # The run's spans still reach Krönika through the collector, so the run
-    # may show from telemetry; the check is that its journal was refused.
+    refused_run(
+        stack,
+        "wrong-token",
+        "does not take the token in TUMULT_DAEMON_TOKEN",
+        "with a wrong token",
+    )
 
 
 def operator_token(stack):
@@ -457,7 +472,7 @@ def in_signoz_store(stack, trace_id, wait=120):
             "-sf",
             "-m",
             "10",
-            "http://signoz:8123/",
+            "http://signoz-clickhouse:8123/",
             "--data-binary",
             "@-",
             stdin=query,
@@ -498,17 +513,21 @@ def check_without_signoz(stack, wait):
     label = "SIGNOZ=0: "
     stack.set_value("TUMULT_MCP_DAEMON_TOKEN", "")
     stack.run("--profile", "forecast", "down", "-v", "--remove-orphans")
-    up = stack.run("up", "-d", "--scale", "signoz=0", env={"SIGNOZ": "0"}, timeout=1800)
+    left_out = [word for name in SIGNOZ_SERVICES for word in ("--scale", f"{name}=0")]
+    up = stack.run("up", "-d", *left_out, env={"SIGNOZ": "0"}, timeout=1800)
     tail = (up.stdout + up.stderr).strip().splitlines()[-3:]
     stack.line(
         up.returncode == 0,
-        f"{label}the stack starts from nothing with --scale signoz=0"
+        f"{label}the stack starts from nothing without the services of SigNoz"
         + ("" if up.returncode == 0 else f": {tail}"),
     )
-    check_services(stack, wait, without={"signoz"}, label=label)
+    check_services(stack, wait, without=set(SIGNOZ_SERVICES), label=label)
     rows = stack.services()
     stack.line(
-        "signoz" not in rows and inspect("{{.Name}}", "demo-signoz") is None,
+        not set(SIGNOZ_SERVICES) & set(rows)
+        and all(
+            inspect("{{.Name}}", f"demo-{name}") is None for name in SIGNOZ_SERVICES
+        ),
         f"{label}no SigNoz container",
     )
     check_the_collector(stack, "signoz-0.yaml", label)

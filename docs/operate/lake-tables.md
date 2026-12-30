@@ -7,7 +7,7 @@ summary: "The tables of the lake, what one row is, and how the tables link, with
 
 # What the lake holds
 
-The lake is one DuckDB file with 72 tables and 6 views. Read this before
+The lake is one DuckDB file with 82 tables and 6 views. Read this before
 you write a query, an export job or a report.
 
 ## How the tables link
@@ -142,6 +142,7 @@ only. See [Data portability](../guides/data-portability.md).
 | `run_slo_impacts` | SLO a run named: bad events, budget burned, band at start | `experiment_id`, `slo_id` | yes |
 | `evidence_attachments` | File or link added to a run or a manual record | `experiment_id` | yes |
 | `graph_nodes`, `graph_edges` | Node and edge of the ChaosGraph. A run is the node `run:<experiment_id>` | `id`, `src`, `dst`, `run_id` | yes |
+| `topology_services`, `topology_dependencies` | Service, or dependency, that one source declares. The declared nodes and edges of the graph are made from them | `source`, `service` | yes |
 | `agentic_runs` and three `agentic_*` tables | Run of an AI agent test, its contracts, faults and replays | `run_id`, `experiment_id` | yes |
 
 Every column, its type and an example: [Lake column reference](../reference/lake/index.md).
@@ -171,6 +172,10 @@ How a draft, an approval and a token link to a run:
 | `metric_sums`, `metric_gauges`, `metric_histograms` | Point of a metric | `metric_name`, `experiment_name` | yes |
 | `service_version_sightings` | Version of a service seen in an environment | `service_name`, `environment` | yes |
 | `service_changes` | Change of a service that a person or a CI job recorded | `service_name` | yes |
+| `alert_events` | Alert that Alertmanager or Grafana sent, or that a connector found, from its start to its end. See [Receive alerts](../guides/receive-alerts.md) | `service`, `environment` | yes |
+| `outside_services`, `outside_calls` | Service, or pair of services, that a [connector](connect-your-tools.md) saw in its tool | `service`; `client`, `server` | yes |
+| `outside_series_hourly` | Hour of a series of a service, from a connector | `service` | yes |
+| `connector_feeds`, `connector_runs` | Thing a connector does, with how far it is; run it sent back | `connector`, `run_id` | yes |
 | `entity_versions` | Version of an entity the OTel Collector reported. See [Entity events](../guides/entity-events.md) | `entity_key`, `environment` | yes |
 
 ### The register, the score and DORA
@@ -183,7 +188,9 @@ How a draft, an approval and a token link to a run:
 | `ict_register_history`, `house_params_history` | Version of the register and of the house parameters a score used | `version`, `params_hash` | yes |
 | `requirement_status_daily` | Status of one requirement of one function on one day | `function_id`, `requirement_id` | yes |
 | `maturity_daily` | Level and index of one legal entity on one day | `lei` | yes |
-| `incident_imports`, `incident_versions`, `incident_links` | Import of an incident file, each report of an incident, each link to a function, service, workload or test | `lei`, `incident_ref`, `import_id` | yes |
+| `incident_imports`, `incident_versions`, `incident_links` | Import of an incident file or read of an incident tool, each report of an incident or each incident of a tool, each link to a function, service, workload or test | `lei`, `incident_ref`, `import_id` | yes |
+| `incident_causes` | Cause of an incident that a person confirmed from a [post-mortem](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem), without the text | `lei`, `incident_ref` | yes |
+| `incident_texts` | Title and post-mortem of an incident of a tool. No SQL of a caller reads it, and no snapshot has it | `lei`, `incident_ref` | no |
 | `roi_imports` and four `roi_*` tables | Import of a register of information, with the rows of B_06.01, B_05.01, B_02.02 and B_07.01 | `import_id` | yes |
 
 ### SLOs
@@ -237,7 +244,7 @@ A view is a query the lake keeps. Read it as a table.
 | `experiment_runs` | Run: start, end, outcome and hypothesis, rolled up from its spans | `run_roots`, `run_completions` |
 | `dr_tests` | DR test: a run of kind `dr`, or a manual DR record, with a `verdict`. See [DR tests](../guides/analytics-guide.md#dr-tests) | `experiments`, `nfr_verdicts`, `manual_experiments` |
 | `entities_current` | Entity: its newest version, with `liveness` | `entity_versions` |
-| `incident_latest` | Incident: its newest stage and merged fields | `incident_versions` |
+| `incident_latest` | Incident that a legal entity reported: its newest stage and merged fields | `incident_versions` |
 
 ## Ask the lake yourself
 

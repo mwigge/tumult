@@ -53,7 +53,7 @@ VIA_DAEMON = "via daemon (http://tumultd:4318)"
 # The people of the demo. Each signs in with DEMO_PASSWORD of .env.
 PEOPLE = ("admin", "learner", "reviewer", "second-admin", "bob")
 # Volumes that hold the data of Krönika and of SigNoz.
-DATA_VOLUMES = ("tumult-demo_tumult-kronika-data", "tumult-demo_signoz-data")
+DATA_VOLUMES = ("tumult-demo_tumult-kronika-data", "tumult-demo_signoz-telemetry")
 SECRETS = (
     "KRONIKA_BOOTSTRAP_TOKEN",
     "KRONIKA_INGEST_TOKEN",
@@ -169,6 +169,10 @@ def check_addresses(clone):
     clone.line(
         "  User:      admin\n  Password:  admin\n" in hints,
         "the hints say to sign in as admin with the password admin",
+    )
+    clone.line(
+        "  User:      admin@tumult.local\n  Password:  Tumult-local-1\n" in hints,
+        "the hints say how to sign in to SigNoz",
     )
 
 

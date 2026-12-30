@@ -1236,6 +1236,7 @@ fn the_daemon_of_the_demo_reaches_the_demo_targets_and_no_other_container() {
             "tumult-kronika-tumultd",
             "demo-mcp",
             "demo-signoz",
+            "demo-signoz-clickhouse",
             "a-container-of-another-project",
             "0123456789ab",
             "re2:.*",

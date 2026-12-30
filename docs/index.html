@@ -3,7 +3,7 @@ title: "Tumult: resilience intelligence in Rust"
 layout: default
 nav_exclude: true
 nav_enabled: false
-description: "Tumult breaks your systems on purpose, in a safe way, and keeps what happened as evidence. Learn in the labs, follow one path from SLI to DORA, and run only what you allow."
+description: "Tumult breaks your systems on purpose, in a safe way, and keeps what happened as evidence. Turn an alert into a tested fix, learn in the labs, and follow one path from SLI to DORA."
 image: /images/tumult-banner.png
 ---
 
@@ -34,15 +34,20 @@ image: /images/tumult-banner.png
     <a href="https://github.com/mwigge/tumult" class="btn-secondary-custom">GitHub</a>
   </div>
   <p class="release">
-    Free and open source. Latest release: <a href="/releases/3.1.3.html">3.1.3</a>
+    Free and open source. Latest release: <a href="/releases/3.1.4.html">3.1.4</a>
   </p>
   <img src="/images/3.0/screenshots/starmap.png" class="hero-shot" alt="The Star Map in Krönika, the web UI of Tumult: teams, systems and services as one graph, coloured by what was tested">
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
-<!-- The three stories                                    -->
+<!-- The four stories                                     -->
 <!-- ════════════════════════════════════════════════════ -->
-<nav class="features glance" aria-label="On this page">
+<nav class="features glance four" aria-label="On this page">
+  <a class="feature-card" href="#alert-to-test">
+    <span class="piece">New in 3.1.4</span>
+    <h3>From an alert to a tested fix</h3>
+    <p>Your tools say what went wrong. Tumult suggests the test for it.</p>
+  </a>
   <a class="feature-card" href="#labs">
     <span class="piece">Learn</span>
     <h3>Break a small system first</h3>
@@ -73,6 +78,62 @@ image: /images/tumult-banner.png
     <img src="/images/3.0/diagrams/flow-evidence-loop.svg" alt="The evidence loop: plan, run, observe, store, score, find risks, pick the next test">
   </div>
   <p class="more"><a href="/guides/platform-walkthrough.html">See every page in the platform walkthrough</a></p>
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
+<!-- New: from an alert to a tested fix                   -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section" id="alert-to-test">
+  <h2>From an alert to a tested fix</h2>
+  <p class="lead">
+    Last night the database was down. Would you cope next time? Tumult suggests
+    a test that repeats it. You read it, start it and approve it.
+  </p>
+  <div class="wide-diagram" tabindex="0" role="region" aria-label="Diagram, scroll sideways on a small screen">
+    <img src="/images/3.0/diagrams/flow-alert-to-test.svg" alt="From an alert to a passed test: an alert or an incident leads to a suggested test, you read it, start it and approve it, and the run passes">
+  </div>
+</section>
+<section class="shots shots-even">
+  <div class="shot-card">
+    <img src="/images/3.1.4/screenshots/alerts.png" alt="The page Alerts: a line for each connected tool, and the alerts with the test each one leads to" loading="lazy">
+    <div class="caption"><b>Something went wrong</b>The alerts and incidents of the tools you have.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/posture.png" alt="The page Resilience: the suggested test at the top, then the risks and the coverage" loading="lazy">
+    <div class="caption"><b>Tumult suggests a test</b>Two lines: what it does, and when it passes.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.1.4/screenshots/suggested-test.png" alt="The page of a suggested test: the button Start this test, why, and what it does step by step" loading="lazy">
+    <div class="caption"><b>Read it, then start it</b>Nothing happens before a person approves the run.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.0/screenshots/performance.png" alt="The page Performance: a service that will reach its limit, one that answered slower than usual, and two versions compared" loading="lazy">
+    <div class="caption"><b><a href="/guides/odd-behaviour.html">See it early</a></b>What is not as usual, and what will reach its limit.</div>
+  </div>
+</section>
+<section class="features glance">
+  <a class="feature-card" href="/operate/connect-your-tools.html">
+    <span class="piece">Connect</span>
+    <h3>SigNoz and Grafana</h3>
+    <p>Alerts, services, calls and metrics, with a key that can only read. Tested with the real tools.</p>
+  </a>
+  <a class="feature-card" href="/operate/connect-your-tools.html">
+    <span class="piece">Connect</span>
+    <h3>Dynatrace, PagerDuty, incident.io</h3>
+    <p>Problems, incidents and post-mortems. Tested against stand-ins of our own only, never the real services.</p>
+  </a>
+  <a class="feature-card" href="/get-started/tumult-on-windows-with-wsl.html">
+    <span class="piece">Linux</span>
+    <h3>Linux, and Windows with WSL</h3>
+    <p>3.1.3 was the last release for macOS. On Windows, Tumult runs in WSL 2. The demo is not tested there yet.</p>
+  </a>
+</section>
+<section class="arch-section after-cards">
+  <p class="lead">
+    A finished run says it in words, such as "back in time after 4.1 s, of 10 s
+    allowed".
+  </p>
+  <p class="more"><a href="/guides/alert-to-passed-test.html">Try it in the demo: six steps, a picture each</a></p>
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
@@ -258,7 +319,7 @@ image: /images/tumult-banner.png
     <div class="caption"><b><a href="/guides/star-map.html">Star Map</a></b>What you run, what it calls, and what no one tested.</div>
   </div>
   <div class="shot-card">
-    <img src="/images/3.0/screenshots/performance.png" alt="The Performance page: two versions compared, with a verdict" loading="lazy">
+    <img src="/images/3.0/screenshots/performance-verdicts.png" alt="The Performance page: the runs of two versions, and the stored verdicts" loading="lazy">
     <div class="caption"><b><a href="/guides/performance-regression.html">Performance</a></b>Did the new version get slower?</div>
   </div>
 </section>
@@ -272,7 +333,7 @@ image: /images/tumult-banner.png
   <div class="hero-buttons">
     <a href="/get-started/first-hour.html" class="btn-primary-custom">Your first hour</a>
     <a href="/watch/" class="btn-secondary-custom">Watch the terminal demo</a>
-    <a href="/security/upgrade-to-3-1-2.html" class="btn-secondary-custom">Upgrade to 3.1.2</a>
+    <a href="/security/upgrade-to-3-1-4.html" class="btn-secondary-custom">Upgrade to 3.1.4</a>
   </div>
 </section>
 

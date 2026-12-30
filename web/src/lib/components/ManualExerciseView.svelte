@@ -89,7 +89,7 @@
             <thead><tr><th></th><th>Planned</th><th>Actual</th><th></th></tr></thead>
             <tbody>
                 {#each recovery as r (r.name)}
-                    {@const verdict = recoveryVerdict(r.target, r.actual)}
+                    {const verdict = $derived(recoveryVerdict(r.target, r.actual))}
                     <tr>
                         <td>{r.name}</td>
                         <td class="mono">{secs(r.target)}</td>

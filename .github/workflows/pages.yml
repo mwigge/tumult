@@ -1,14 +1,16 @@
 name: Deploy GitHub Pages
 
+# The site tells of the newest release. release.yml starts this run with its
+# tag; a change of the docs on main waits for the next release. By hand, from
+# main: with a tag to publish the docs of that release again, or with no ref to
+# publish the docs of main.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "docs/**"
-
-  # Allow manual trigger
   workflow_dispatch:
+    inputs:
+      ref:
+        description: "The tag or branch whose docs to publish. Empty: main"
+        required: false
+        default: ""
 
 # The build reads the repository and the settings of Pages. Only the deploy
 # job writes.
@@ -29,6 +31,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Setup Pages

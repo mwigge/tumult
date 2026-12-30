@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use tumult_cli::commands::SuggestRange;
+use tumult_graph::topology::{TopologySource, DEFAULT_SOURCE};
 
 /// Rendering for `topology` command output.
 ///
@@ -33,9 +34,37 @@ impl TopologyFormat {
 #[derive(clap::Subcommand, Debug)]
 pub(crate) enum TopologyAction {
     /// Import a declared topology TOML (services + `depends_on`) into the store
+    ///
+    /// It replaces what its source declared before. What other sources
+    /// declare stays.
     Import {
         /// Path to the topology TOML file (e.g. ~/.tumult/topology.toml)
         path: PathBuf,
+        /// Who declares it, such as `team-shop`
+        #[arg(long, default_value = DEFAULT_SOURCE)]
+        source: TopologySource,
+        /// Analytics store path (default: ~/.tumult/lake.duckdb, override with
+        /// `TUMULT_LAKE_PATH`)
+        #[arg(long)]
+        store: Option<PathBuf>,
+    },
+    /// Show who declared what: each source, and the sources of each service
+    List {
+        /// Output format (text or json; Mermaid is `topology map` only)
+        #[arg(long, value_enum, default_value_t = TopologyFormat::Text)]
+        format: TopologyFormat,
+        /// Analytics store path (default: ~/.tumult/lake.duckdb, override with
+        /// `TUMULT_LAKE_PATH`)
+        #[arg(long)]
+        store: Option<PathBuf>,
+    },
+    /// Take away what one source declared
+    ///
+    /// A service that another source declares stays, and so does one that a
+    /// run links to.
+    Remove {
+        /// The source, as `topology list` names it
+        source: TopologySource,
         /// Analytics store path (default: ~/.tumult/lake.duckdb, override with
         /// `TUMULT_LAKE_PATH`)
         #[arg(long)]
@@ -56,8 +85,8 @@ pub(crate) enum TopologyAction {
     /// Propose a topology TOML from the calls between services, for human
     /// review before `topology import` (never writes the store)
     ///
-    /// The file is the declared topology, kept as it is, plus each call
-    /// between services that it does not declare, as a `depends_on` entry
+    /// The file is what one source declares, kept as it is, plus each call
+    /// between services that no source declares, as a `depends_on` entry
     /// with a comment that counts the calls. A suggestion is never
     /// evidence: an edge is declared only once a person imports the file.
     /// It asks the daemon at `--daemon-url` or `TUMULT_DAEMON_URL`. With no
@@ -67,6 +96,9 @@ pub(crate) enum TopologyAction {
         /// Window of calls to read, as the API takes it
         #[arg(long, value_enum, default_value_t = SuggestRange::Week)]
         range: SuggestRange,
+        /// The source the file is for
+        #[arg(long, default_value = DEFAULT_SOURCE)]
+        source: TopologySource,
         /// Write the proposed TOML to this file instead of stdout
         #[arg(long)]
         output: Option<PathBuf>,

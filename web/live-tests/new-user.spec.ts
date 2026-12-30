@@ -264,6 +264,7 @@ test('a finding of a target that Tumult knows leads to a draft of its test', asy
         .click();
     await expect(page).toHaveURL(/\/drafts\//);
     await page.screenshot({ path: info.outputPath('draft.png'), fullPage: true });
+    await page.getByTestId('for-a-reviewer').locator('summary').click();
     await page.getByRole('link', { name: 'open it in New run' }).click();
     await expect(page.getByLabel('Target', { exact: true })).toHaveValue('demo-postgres');
     await expect(page.getByLabel('Environment', { exact: true })).toHaveValue('dev');

@@ -622,8 +622,9 @@ pub(crate) async fn posture(
     Ok(Json(body))
 }
 
-fn validate_suppression(req: &SuppressRequest) -> Result<(String, Option<i64>), ApiError> {
-    let reason = req.reason.trim().to_string();
+/// The reason that a person gave as `text`, without the space around it.
+pub(crate) fn reason_in(text: &str) -> Result<String, ApiError> {
+    let reason = text.trim().to_string();
     if reason.is_empty() {
         return Err(bad_request("reason must not be empty"));
     }
@@ -632,6 +633,57 @@ fn validate_suppression(req: &SuppressRequest) -> Result<(String, Option<i64>), 
             "reason too long (max {MAX_REASON_CHARS} chars)"
         )));
     }
+    Ok(reason)
+}
+
+/// The name on record for what `principal` does: `named` counts only while
+/// sign-in is off.
+pub(crate) fn who_acts(principal: &Principal, named: Option<&str>) -> Result<String, ApiError> {
+    principal
+        .actor()
+        .or_else(|| {
+            let named = named.map(str::trim).filter(|name| !name.is_empty());
+            named.map(str::to_owned)
+        })
+        .ok_or_else(|| bad_request("actor is required while auth is open"))
+}
+
+/// Keep that `actor` put the finding or the suggestion `id` aside for
+/// `reason`, for `expires_in_ns` or for good.
+pub(crate) async fn keep_suppression(
+    state: &ApiState,
+    id: String,
+    reason: String,
+    actor: String,
+    expires_in_ns: Option<i64>,
+) -> Result<tumult_lake::RiskSuppressionRow, ApiError> {
+    let Some(ingest) = state.ingest_handle() else {
+        return Err(unavailable(
+            "risk suppressions are not wired (no ingest handle)",
+        ));
+    };
+    let at_ns = now_ns();
+    let expires_at_ns = expires_in_ns.map(|d| at_ns + d);
+    let row_id = uuid::Uuid::new_v4().to_string();
+    let (kept, answer) = tokio::sync::oneshot::channel();
+    ingest
+        .write(tumult_ingest::Batch::Exec(Box::new(move |writer| {
+            let row = writer
+                .insert_risk_suppression(&row_id, &id, &reason, &actor, at_ns, expires_at_ns)
+                .map_err(|e| e.to_string())?;
+            // The one who asked may be gone.
+            let _ = kept.send(row);
+            Ok(())
+        })))
+        .await
+        .map_err(|e| internal(e.to_string()))?;
+    answer
+        .await
+        .map_err(|e| internal(format!("the suppression was not recorded: {e}")))
+}
+
+fn validate_suppression(req: &SuppressRequest) -> Result<(String, Option<i64>), ApiError> {
+    let reason = reason_in(&req.reason)?;
     let expires_in_ns = match req.expires_in_days {
         None => None,
         Some(0) => return Err(bad_request("expires_in_days must be at least 1")),
@@ -652,21 +704,7 @@ pub(crate) async fn suppress(
     Json(req): Json<SuppressRequest>,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let (reason, expires_in_ns) = validate_suppression(&req)?;
-    let actor = match principal.actor() {
-        Some(a) => a,
-        None => req
-            .actor
-            .as_deref()
-            .map(str::trim)
-            .filter(|a| !a.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| bad_request("actor is required while auth is open"))?,
-    };
-    let Some(ingest) = state.ingest_handle() else {
-        return Err(unavailable(
-            "risk suppressions are not wired (no ingest handle)",
-        ));
-    };
+    let actor = who_acts(&principal, req.actor.as_deref())?;
     // A suppression must name a finding the principal can currently see.
     let (_, report) = scan_for(&state, &principal, None).await?;
     let known = report
@@ -677,29 +715,7 @@ pub(crate) async fn suppress(
     if !known {
         return Err(not_found(format!("no current risk with id {id}")));
     }
-    let at_ns = now_ns();
-    let expires_at_ns = expires_in_ns.map(|d| at_ns + d);
-    let row_id = uuid::Uuid::new_v4().to_string();
-    let risk_id = id.clone();
-    let reason2 = reason.clone();
-    let actor2 = actor.clone();
-    let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let slot2 = std::sync::Arc::clone(&slot);
-    ingest
-        .write(tumult_ingest::Batch::Exec(Box::new(move |writer| {
-            let row = writer
-                .insert_risk_suppression(&row_id, &risk_id, &reason2, &actor2, at_ns, expires_at_ns)
-                .map_err(|e| e.to_string())?;
-            *slot2.lock().map_err(|e| e.to_string())? = Some(row);
-            Ok(())
-        })))
-        .await
-        .map_err(|e| internal(e.to_string()))?;
-    let row = slot
-        .lock()
-        .map_err(|e| internal(e.to_string()))?
-        .take()
-        .ok_or_else(|| internal("suppression was not recorded".into()))?;
+    let row = keep_suppression(&state, id, reason, actor, expires_in_ns).await?;
     // Every Star Map counts suppressions: none may outlive this write.
     state.starmap_cache.clear();
     Ok((

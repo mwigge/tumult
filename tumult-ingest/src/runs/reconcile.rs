@@ -362,7 +362,7 @@ fn injected_nothing(prepared: &Prepared, db_path: &Path, run_id: &str) -> bool {
             tracing::error!(
                 name: "runs.orphan.audit_unreadable",
                 { resilience.run.id = %run_id, error.message = %error },
-                "the audit of an orphan can not be read; it is rolled back"
+                "the audit of an orphan cannot be read; it is rolled back"
             );
             false
         }
@@ -590,7 +590,7 @@ async fn trapped(ingest: &IngestWriter, run_id: &str, error: &str, full: &str) -
     } else {
         error.to_string()
     };
-    let reason = format!("the stored rollback can not run: {cause}");
+    let reason = format!("the stored rollback cannot run: {cause}");
     still_active(ingest, run_id, &reason, full).await
 }
 

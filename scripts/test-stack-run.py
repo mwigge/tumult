@@ -360,7 +360,7 @@ class StackRunTests(unittest.TestCase):
     def test_one_user_can_not_ask_and_approve(self):
         self.stack.me = "demo-tour"
         self.refused(
-            f"the one who asked for the run {RUN} (demo-tour) can not approve it"
+            f"the one who asked for the run {RUN} (demo-tour) cannot approve it"
         )
         self.assertEqual(self.stack.posts(f"/api/runs/{RUN}/approve"), [])
 

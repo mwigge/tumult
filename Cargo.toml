@@ -28,6 +28,8 @@ members = [
     # "tumult-kafka",
     # HTTP check, send and wait, under the host rules of the tool policy
     "tumult-http",
+    # The one way out to the observability and incident tools of a team
+    "tumult-connect",
     # Phase 3
     "tumult-mcp",
     # Phase 4
@@ -63,7 +65,7 @@ members = [
 ]
 
 [workspace.package]
-version = "3.1.3"
+version = "3.1.4"
 edition = "2021"
 rust-version = "1.92.0"
 license = "Apache-2.0"

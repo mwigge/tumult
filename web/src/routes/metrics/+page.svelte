@@ -5,12 +5,13 @@
     import { api } from '#lib/api.js';
     import type { ExperimentWindow, MetricCatalogEntry, MetricQueryResult } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
+    import ChartLegend from '#lib/components/ChartLegend.svelte';
     import RangeSwitch from '#lib/components/RangeSwitch.svelte';
     import Segmented from '#lib/components/Segmented.svelte';
     import EChart from '#lib/components/EChart.svelte';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { EChartsCoreOption } from '#lib/echarts.js';
-    import { experimentOverlay, labelGap, overlayRunId } from '#lib/overlays.js';
+    import { experimentOverlay, labelGap, outcomeLineLegend, overlayRunId } from '#lib/overlays.js';
     import { RANGE_SECONDS, rangeAxis } from '#lib/ranges.js';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
@@ -18,18 +19,15 @@
 
     const INTERVALS = ['5m', '1h', '1d'];
     const CHART_TYPES = ['line', 'area', 'bar'] as const;
+    // Room under the legend for the upright run labels.
+    const GRID = { left: 56, right: 20, top: 48, bottom: 24 };
 
     // The chart is drawn in the colours of the theme in force.
     let theme = $state(chartTheme());
     onMount(() => followTheme((next) => (theme = next)));
     const tokens = $derived(chartTokens(theme));
-    const palette = $derived([
-        tokens.accent,
-        tokens.ok,
-        tokens.warn,
-        tokens.fail,
-        ...tokens.extraSeries,
-    ]);
+    // A series is a name and no verdict: its colour is none of ok, warn or fail.
+    const palette = $derived([...tokens.series, ...tokens.extraSeries]);
 
     const filters = $derived({
         name: page.url.searchParams.get('name') ?? '',
@@ -48,6 +46,8 @@
     let series: { name: string; data: [number, number][] }[] = $state([]);
     // Experiment runs overlapping the visible window (chart overlay bands).
     let runs: ExperimentWindow[] = $state([]);
+    // The width of the chart in pixels: a phone has room for fewer names.
+    let chartWidth = $state(0);
 
     $effect(() => {
         const name = filters.name;
@@ -133,14 +133,20 @@
             runs,
             tokens,
             undefined,
-            labelGap([axis.min, axis.max]),
+            labelGap(axis, chartWidth - GRID.left - GRID.right),
             axis,
         );
         return {
-            // Room under the legend for the upright run labels.
-            grid: { left: 56, right: 20, top: 48, bottom: 24 },
+            grid: GRID,
             tooltip: { trigger: 'axis' },
-            legend: { top: 0 },
+            // One line: more series are a click away, and none is over the run labels.
+            legend: {
+                top: 0,
+                type: 'scroll',
+                pageTextStyle: { color: tokens.text },
+                pageIconColor: tokens.accent,
+                pageIconInactiveColor: tokens.axis,
+            },
             xAxis: { type: 'time', ...axis },
             yAxis: { type: 'value' },
             series: [
@@ -231,13 +237,19 @@
     {:else if series.length === 0}
         <State kind="empty">No points for this metric in the selected window.</State>
     {:else}
-        <EChart
-            id="metric"
-            option={chartOption}
-            height={360}
-            onclick={onChartClick}
-            label="Metric values over time"
-        />
+        <div bind:clientWidth={chartWidth}>
+            <EChart
+                id="metric"
+                option={chartOption}
+                height={360}
+                onclick={onChartClick}
+                label="Metric values over time"
+            />
+        </div>
+        {#if runs.length > 0}
+            <p class="runs">Runs in this time, by how they ended. The line is the start:</p>
+            <ChartLegend id="metric" items={outcomeLineLegend(tokens)} />
+        {/if}
     {/if}
 </Panel>
 
@@ -249,6 +261,11 @@
 {/if}
 
 <style>
+    .runs {
+        margin: var(--space-3) 0 0;
+        color: var(--text-dim);
+        font-size: var(--font-size-xs);
+    }
     .controls {
         margin-left: auto;
         display: flex;

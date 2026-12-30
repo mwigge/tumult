@@ -158,6 +158,15 @@ describe('componentsOption', () => {
         const option = componentsOption(report(), 'tumult-dark') as unknown as Bars;
         expect(option.xAxis).toMatchObject({ name: 'score (0 to 100)', min: 0, max: 100 });
     });
+
+    it('says in words which component caps the level', () => {
+        const option = componentsOption(report(), 'tumult-dark') as unknown as {
+            yAxis: { data: string[] };
+        };
+        expect(option.yAxis.data.filter((name) => name.endsWith('\ncaps the level'))).toEqual([
+            expect.stringContaining('Test coverage (T)'),
+        ]);
+    });
 });
 
 describe('componentsLegend', () => {

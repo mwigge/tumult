@@ -127,6 +127,16 @@
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚑ Incidents\" > span": {
       "display": "block"
     },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚠ Alerts\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚠ Alerts\" > span": {
+      "display": "block"
+    },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◴ SLOs\"": {
       "color": "rgb(139, 152, 165)",
       "display": "flex",
@@ -454,6 +464,9 @@
       "border-left": "1px solid rgb(36, 45, 54)",
       "border-radius": "6px",
       "padding": "16px"
+    },
+    "div.shell > main[main].main > div.panel > div": {
+      "display": "block"
     },
     "div.shell > main[main].main > div.panel > div[image] \"Metric values over time\"": {
       "display": "block"

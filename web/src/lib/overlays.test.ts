@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
+import { BAND } from '#lib/chart-theme.js';
 import { chartTokens } from '#lib/echarts.js';
 import {
     experimentOverlay,
     labelGap,
+    outcomeBarLegend,
     outcomeBars,
     outcomeColor,
     outcomeLegend,
+    outcomeLineLegend,
     spacedLabels,
 } from './overlays';
 import type { DayRuns, ExperimentWindow } from './types';
@@ -33,7 +36,7 @@ interface Marker {
     xAxis: number | string;
     name: string;
     runId: string | null;
-    lineStyle: { color: string };
+    lineStyle: { color: string; type?: string };
     label?: { show?: boolean; align?: string };
 }
 interface Overlay {
@@ -62,7 +65,7 @@ describe('experimentOverlay', () => {
         const markers = overlayOf([run(1), run(2, 'failed')]).markLine.data;
         expect(markers.map((m) => m.name)).toEqual(['exp-1 — completed', 'exp-2 — failed']);
         expect(markers.map((m) => m.runId)).toEqual(['run-1', 'run-2']);
-        expect(markers[1]?.lineStyle.color).toBe(DARK.fail);
+        expect(markers[1]?.lineStyle.color).toBe(BAND.poor);
     });
 
     it('GIVEN many runs on one day column WHEN building THEN one marker counts them', () => {
@@ -91,10 +94,10 @@ describe('experimentOverlay', () => {
     it('GIVEN the light tokens WHEN building THEN bands, lines and labels are drawn in them', () => {
         const overlay = overlayOf([run(1), run(2, 'failed')], undefined, 0, undefined, LIGHT);
         expect(overlay.markArea.data.map(([from]) => from?.itemStyle?.color)).toEqual([
-            `${LIGHT.ok}1a`,
-            `${LIGHT.fail}1a`,
+            `${BAND.good}1a`,
+            `${BAND.poor}1a`,
         ]);
-        expect(overlay.markLine.data.map((m) => m.lineStyle.color)).toEqual([LIGHT.ok, LIGHT.fail]);
+        expect(overlay.markLine.data.map((m) => m.lineStyle.color)).toEqual([BAND.good, BAND.poor]);
         expect(overlay.markLine.label.color).toBe(LIGHT.text);
     });
 });
@@ -114,14 +117,17 @@ describe('spacedLabels', () => {
 });
 
 describe('labelGap', () => {
-    it('GIVEN the x values of a chart WHEN measured THEN the gap is a share of the visible span', () => {
-        const gap = labelGap([1000, 5000, 11_000]);
-        expect(gap).toBeGreaterThan(0);
-        expect(gap).toBeLessThan(10_000);
+    it('GIVEN a time axis WHEN measured THEN the gap is a share of the visible span', () => {
+        expect(labelGap({ min: 1000, max: 11_000 }, 1600)).toBe(1000);
     });
 
-    it('GIVEN no x values WHEN measured THEN there is no gap', () => {
-        expect(labelGap([])).toBe(0);
+    it('GIVEN a narrow chart WHEN measured THEN a name takes more of it', () => {
+        expect(labelGap({ min: 0, max: 10_000 }, 320)).toBe(5000);
+    });
+
+    it('GIVEN a chart narrower than a name, or not measured yet WHEN measured THEN there is room for one', () => {
+        expect(labelGap({ min: 0, max: 10_000 }, 100)).toBe(10_000);
+        expect(labelGap({ min: 0, max: 10_000 }, -76)).toBe(10_000);
     });
 });
 
@@ -188,6 +194,15 @@ describe('experimentOverlay labels at the edge of the axis', () => {
         expect(markers.map((m) => m.label)).toEqual([{ align: 'right' }, { show: false }]);
     });
 
+    it('GIVEN a name that is moved to end at its line WHEN it would cover the one before THEN it is hidden', () => {
+        // The first name takes 9:30 to 11:30, the second would take 10:30 to 12:30.
+        const near = { ...run(12), start_ns: run(12).start_ns + 30 * 60e9 };
+        const wide = { min: at(0), max: at(13) };
+        const first = { ...run(10), start_ns: run(10).start_ns + 30 * 60e9 };
+        const markers = overlayOf([first, near], undefined, GAP, wide).markLine.data;
+        expect(markers.map((m) => m.label)).toEqual([undefined, { show: false }]);
+    });
+
     it('GIVEN no axis WHEN building THEN names stay centred', () => {
         expect(overlayOf([run(12)], undefined, GAP).markLine.data[0]?.label).toBeUndefined();
     });
@@ -196,16 +211,16 @@ describe('experimentOverlay labels at the edge of the axis', () => {
 describe('outcomeLegend', () => {
     it('names each band colour with the statuses it stands for', () => {
         expect(outcomeLegend(DARK)).toEqual([
-            { label: 'completed', color: DARK.ok },
-            { label: 'deviated, failed, halted', color: DARK.fail },
+            { label: 'completed', color: BAND.good },
+            { label: 'deviated, failed, halted', color: BAND.poor },
             { label: 'aborted, interrupted, not ended', color: DARK.text },
         ]);
     });
 
     it('names the band colours in the tokens of the light theme', () => {
         expect(outcomeLegend(LIGHT).map((item) => item.color)).toEqual([
-            LIGHT.ok,
-            LIGHT.fail,
+            BAND.good,
+            BAND.poor,
             LIGHT.text,
         ]);
     });
@@ -245,5 +260,52 @@ describe('outcomeBars', () => {
                 parts.map((part) => ({ label: part.name, color: part.itemStyle.color })),
             ).toEqual(outcomeLegend(tokens));
         }
+    });
+
+    it('GIVEN a failed run WHEN stacked THEN its part has stripes in the bar and in the legend', () => {
+        const parts = outcomeBars(days, DARK) as { itemStyle: { decal?: object } }[];
+        expect(parts.map((part) => part.itemStyle.decal !== undefined)).toEqual([
+            false,
+            true,
+            false,
+        ]);
+        expect(outcomeBarLegend(DARK).map((item) => item.mark)).toEqual([
+            undefined,
+            'stripes',
+            undefined,
+        ]);
+    });
+});
+
+// A band of a run is a light tint, and its name is hidden where names would
+// touch: the line at its start says how the run ended without a colour.
+describe('the line at the start of a run', () => {
+    const lineOf = (...outcomes: (string | null)[]) =>
+        overlayOf(
+            outcomes.map((outcome, i) => run(i, outcome)),
+            undefined,
+            HOUR_MS * 100,
+        ).markLine.data.map((marker) => marker.lineStyle.type);
+
+    it('GIVEN runs that ended in each way WHEN building THEN each way has a line of its own', () => {
+        expect(lineOf('completed', 'failed', 'aborted', null)).toEqual([
+            'solid',
+            'dashed',
+            'dotted',
+            'dotted',
+        ]);
+    });
+
+    it('GIVEN runs on one place that ended in more than one way WHEN building THEN the line is plain', () => {
+        const [marker] = overlayOf([run(1), run(2, 'failed')], toDay).markLine.data;
+        expect(marker?.lineStyle).toMatchObject({ color: DARK.text, type: 'solid' });
+    });
+
+    it('GIVEN the legend WHEN shown THEN it has the line of each way and its words', () => {
+        expect(outcomeLineLegend(DARK)).toEqual([
+            { label: 'completed', color: BAND.good, mark: 'line' },
+            { label: 'deviated, failed, halted', color: BAND.poor, mark: 'dashed' },
+            { label: 'aborted, interrupted, not ended', color: DARK.text, mark: 'dotted' },
+        ]);
     });
 });

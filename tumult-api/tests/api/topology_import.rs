@@ -59,6 +59,7 @@ async fn a_posted_topology_is_on_the_star_map_at_once() {
     assert_eq!(
         body,
         json!({
+            "source": "file",
             "services": 2,
             "dependencies": 1,
             "service_ids": ["svc:orders-db", "svc:shop"],
@@ -73,7 +74,7 @@ async fn a_posted_topology_is_on_the_star_map_at_once() {
     assert_eq!(edge["source"], "declared");
 }
 
-/// An import replaces the whole declared topology, as the command does.
+/// An import replaces what its source declared, as the command does.
 #[tokio::test]
 async fn a_second_topology_takes_the_place_of_the_first() {
     let srv = spawn_server().await;
@@ -187,6 +188,7 @@ async fn an_import_is_logged_with_the_name_of_the_admin() {
     assert_eq!(imported.len(), 1, "{}", logs.raw);
     assert_eq!(imported[0]["user.name"], "root");
     assert_eq!(imported[0]["resilience.topology.services"], 2);
+    assert_eq!(imported[0]["resilience.topology.source"], "file");
 }
 
 #[tokio::test]

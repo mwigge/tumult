@@ -244,6 +244,8 @@ export interface RunEvidence {
         /** When the probes saw the outage start, and when they saw the target back. */
         outage_started_at_ns: number | null;
         recovered_at_ns: number | null;
+        /** What each guard measured; `null` when no guard waited for an outage. */
+        planned_outages?: PlannedOutage[] | null;
     };
     steps: EvidenceStep[];
     objectives: EvidenceObjective[];
@@ -438,6 +440,33 @@ export type StarDetailKey =
     | 'phase'
     | 'image';
 
+/** A source of the declared topology, and what it says of a service. */
+export interface StarDeclaredBy {
+    source: string;
+    /** Only on a node; null when the source names none. */
+    owner?: string | null;
+    tier?: string | null;
+    /** Null for an import before 3.1.4, which kept no time. */
+    imported_at_ns: number | null;
+}
+
+/**
+ * A connected tool, such as SigNoz, that saw a service or a call. The numbers
+ * are of its last window; those of two tools are never added up.
+ */
+export interface StarSeenBy {
+    /** The name of the connector. */
+    source: string;
+    first_seen_ns: number;
+    last_seen_ns: number;
+    /** When Tumult last asked the tool, and it was there. */
+    confirmed_ns: number;
+    calls_per_s: number | null;
+    /** The share of the calls that failed, from 0 to 1. */
+    error_share: number | null;
+    p99_ns: number | null;
+}
+
 /** One fact telemetry reported about a node, as the senders said it. */
 export interface StarDetail {
     key: StarDetailKey;
@@ -473,11 +502,15 @@ export interface StarNode {
     /** Reserved for the maturity source; null until it exists. */
     maturity: unknown;
     conflict: boolean;
-    /** `malformed_id`, `multiple_owners`, `owner_conflict`; sorted. */
+    /** `malformed_id`, `multiple_owners`, `owner_conflict`, `sources_differ`; sorted. */
     flags: string[];
     /** Counted below an entity or an org unit; null on every other kind. */
     rollup: StarRollup | null;
     declared: boolean;
+    /** The sources of the declared topology that declare a service, the one that counts first. */
+    declared_by: StarDeclaredBy[];
+    /** The connected tools that saw a service, by name. */
+    seen_by: StarSeenBy[];
     /** How recently entity events reported a workload or a host; null when none did. */
     liveness: StarLiveness | null;
     /** Addresses, versions and identifiers of a host, a service or an external peer. */
@@ -525,7 +558,11 @@ export interface StarEdge {
     from: string;
     to: string;
     rel: StarRel;
-    source: 'telemetry' | 'observed' | 'evidence' | 'declared';
+    source: 'telemetry' | 'observed' | 'evidence' | 'reported' | 'declared';
+    /** The sources that declare a `depends_on` edge; left out on every other edge. */
+    declared_by?: StarDeclaredBy[];
+    /** The connected tools that saw a `calls` edge; left out when none did. */
+    seen_by?: StarSeenBy[];
     weight?: number;
     errors?: number;
     avg_duration_ns?: number;
@@ -1201,6 +1238,281 @@ export interface CreateUserResponse {
     one_time_password?: string;
 }
 
+/** The alerts to list: the open ones, or the others. */
+export type AlertState = 'open' | 'past';
+
+/** What another tool sent of one alert, for Operator and up. */
+export interface AlertSent {
+    labels: Record<string, string>;
+    description: string | null;
+    runbook_url: string | null;
+    source_url: string | null;
+}
+
+/** An alert of another tool. Its texts come from outside. */
+export interface Alert {
+    id: string;
+    source: 'alertmanager' | 'grafana' | 'signoz' | 'dynatrace';
+    environment: string;
+    fingerprint: string;
+    name: string;
+    service: string | null;
+    severity: string | null;
+    summary: string | null;
+    started_at_ns: number;
+    resolved_at_ns: number | null;
+    /** `unknown`: no connector reads it any more, so nobody can tell if it ended. */
+    state: AlertState | 'unknown';
+    first_seen_ns: number;
+    last_seen_ns: number;
+    /** How many messages told of it: 0 when only a connector found it. */
+    notices: number;
+    /** The connector that found it in its tool; null when only messages told of it. */
+    connector: string | null;
+    /** When that connector last found it. */
+    confirmed_ns: number | null;
+    /** The run it was noticed in, with the time from the fault to the alert. */
+    run: { id: string; name: string | null; detected_after_ns: number } | null;
+    /** The test it leads to. `null` for one that came during a run. */
+    test: AlertTest | null;
+    sent: AlertSent | null;
+}
+
+/** Whether Tumult can make a test of an alert, and else why not. */
+export type AlertTest =
+    | { can_make: true; suggestion: string; candidate: string; summary: TestSummary }
+    | {
+          can_make: false;
+          why_not: string;
+          what_to_do: string;
+          suggestion?: string;
+          put_away?: PutAway;
+      };
+
+/** That a person put a suggestion away, and why. */
+export interface PutAway {
+    reason: string;
+    actor: string;
+    at_ns: number;
+}
+
+/** One kind of alert on one service, and the test that repeats it. */
+export interface AlertSuggestion {
+    id: string;
+    service: string;
+    environment: string;
+    symptom: string;
+    /** What the alerts say of the service, such as "it went down". */
+    says: string;
+    alerts: {
+        alerts: number;
+        open: number;
+        /** The incidents of incident tools that show the same. */
+        incidents: number;
+        open_incidents: number;
+        /** The newest of them, at most three. */
+        incidents_named: { owner: string; reference: string }[];
+        first_started_at_ns: number;
+        last_started_at_ns: number;
+        /** Text of others, the newest first. */
+        names: string[];
+        more_names: number;
+    };
+    /** Put away before, and an alert came since. */
+    came_back: boolean;
+    put_away: PutAway | null;
+    /** Absent for one that is put away. */
+    test?: {
+        candidate: string;
+        function: string;
+        summary: TestSummary;
+        blast_radius: string;
+        on_a_service: string | null;
+    };
+}
+
+/** `GET /api/alerts/suggestions`. */
+export interface AlertSuggestions {
+    suggestions: AlertSuggestion[];
+    total: number;
+    put_away: AlertSuggestion[];
+    /** How many kinds of alert lead to no test. */
+    without_a_test: number;
+}
+
+/** How the receiver of alerts is: `off` with no token, `unknown` before the first alert. */
+export interface AlertReceiver {
+    state: 'off' | 'unknown' | 'degraded' | 'up';
+    last_notice_ns: number | null;
+}
+
+/** `GET /api/alerts`. */
+export interface AlertList {
+    count: number;
+    alerts: Alert[];
+    truncated: boolean;
+    view: 'full' | 'outline';
+    receiver: AlertReceiver;
+}
+
+/** How a connector, or one feed of it, is: `unknown` before the first try. */
+export type ConnectorState = 'unknown' | 'degraded' | 'up';
+
+/** One thing a connector does: a feed it reads, or `runs` that it sends back. */
+export interface ConnectorFeed {
+    feed: string;
+    state: ConnectorState;
+    /** The end of the last window that was read. */
+    read_to_ns: number | null;
+    last_good_ns: number | null;
+    last_try_ns: number | null;
+    next_try_ns: number | null;
+    /** How many facts the last good try brought; for `runs`, all that were sent. */
+    facts: number | null;
+    note: string | null;
+    /** Why the last try failed, for Operator and up. */
+    problem: string | null;
+}
+
+/** A tool of others that Tumult reads. */
+export interface Connector {
+    name: string;
+    kind: string;
+    environment: string;
+    state: ConnectorState;
+    feeds: ConnectorFeed[];
+}
+
+/** `GET /api/connectors`. */
+export interface ConnectorList {
+    /** `not_taken`: the operator named a file that breaks a rule. */
+    file: 'none' | 'not_taken' | 'taken';
+    view: 'full' | 'outline';
+    connectors: Connector[];
+}
+
+/** One hourly series that a connector reads of a service. */
+export interface OutsideSeries {
+    environment: string;
+    service: string;
+    /** The name of the connector. */
+    source: string;
+    /** What was measured, such as `p99_ns`. */
+    series: string;
+    /** The numbers are made up, in a demo only. */
+    made_up: boolean;
+}
+
+/** A run of Tumult in the time of something odd: a time, never a cause. */
+export interface RunBeside {
+    id: string;
+    name: string | null;
+    target: string | null;
+    started_ns: number;
+    ended_ns: number;
+}
+
+/** Hours that are not like the same hours of the weeks before. */
+export interface OddHours extends OutsideSeries {
+    from_ns: number;
+    to_ns: number;
+    direction: 'above' | 'below';
+    value: number;
+    usual: number;
+    /** How far off the usual a typical hour is, as a share of it. */
+    spread: number;
+    runs: RunBeside[];
+    more_runs: number;
+}
+
+/** Whether a series reaches its limit in the next seven days. */
+export type ReachState = 'past' | 'expected' | 'possible' | 'no';
+
+/** The next seven days of a series, by its worst hour of each day. */
+export interface SeriesAhead extends OutsideSeries {
+    last: number;
+    days: { day_ns: number; low: number; expected: number; high: number }[];
+    model: string;
+    /** The threshold of an SLO on the service. */
+    limit: { value: number; slo: string } | null;
+    reach: { state: ReachState; day_ns: number | null } | null;
+}
+
+/** `GET /api/odd-behaviour`. */
+export interface OddBehaviour {
+    as_of_ns: number;
+    /** `silent`: the series whose newest hour is more than 3 hours old. */
+    compared: { series: number; hours: number; hours_not_judged: number; silent: number };
+    odd_total: number;
+    odd: OddHours[];
+    ahead: SeriesAhead[];
+    too_little: (OutsideSeries & { hours: number; hours_missing: number })[];
+}
+
+/** A symptom that a text about an incident may speak of. */
+export interface CauseProposal {
+    symptom: string;
+    says: string;
+    words: string[];
+    /** The sentence it comes from: text of others. */
+    sentence: string;
+    under_a_cause: boolean;
+    sentences: number;
+}
+
+/** What the read of a text found. Nothing of it is stored. */
+export interface CausesRead {
+    text_sha256: string;
+    proposals: CauseProposal[];
+}
+
+/** A cause that a person confirmed. */
+export interface IncidentCause {
+    symptom: string;
+    /** `null` for a symptom that this build does not know. */
+    says: string | null;
+    words: string[];
+    from_a_text: boolean;
+    confirmed_by: string;
+    confirmed_at: string;
+}
+
+/** A missing test, with the id of its page. */
+export interface TestToMake {
+    candidate: string;
+    environment: string;
+    summary: TestSummary;
+}
+
+/** The test of one cause on one service. */
+export type CauseTest = { service: string; symptom: string; says: string } & (
+    | { state: 'tested'; at_ns: number }
+    | { state: 'missing'; tests: TestToMake[] }
+    | { state: 'run_again' }
+    | { state: 'no_test'; why_not: string; what_to_do: string }
+);
+
+/** `GET /api/incidents/{lei}/{ref}/causes`. */
+export interface IncidentCauses {
+    causes: IncidentCause[];
+    services: string[];
+    tests: CauseTest[];
+    /** Why no test is looked for: nobody can tell if the incident is over, or
+        its tool took it back. */
+    no_test: { why_not: string; what_to_do: string } | null;
+    symptoms: { symptom: string; says: string }[];
+}
+
+/** The filters of `GET /api/alerts`; an empty one is left out. */
+export interface AlertQuery {
+    state?: AlertState;
+    source?: Alert['source'];
+    service?: string;
+    environment?: string;
+    range?: string;
+    run?: string;
+}
+
 /** `GET /api/tokens` row — never carries the token hash. */
 export interface ApiToken {
     id: string;
@@ -1211,7 +1523,13 @@ export interface ApiToken {
     last_used_at_ns: number | null;
     revoked: boolean;
     expires_at_ns: number | null;
+    kind: TokenKind;
+    /** The one environment of a token for alerts, `null` for every other. */
+    environment: string | null;
 }
+
+/** What a token opens: the API, MCP, or only the receiver of alerts. */
+export type TokenKind = 'api' | 'mcp' | 'alerts';
 
 /** `POST /api/tokens` 201 body — `token` is the plaintext, returned exactly once. */
 export interface CreateTokenResponse {
@@ -1509,19 +1827,25 @@ export interface DraftVersion {
     drafted_at_ns: number;
 }
 
-/** `GET /api/drafts/{id}`: a draft of an experiment with its reasons.
-    `client` is the name the client of an agent gave itself. */
-export interface DraftDetail extends DraftVersion {
-    id: string;
-    kind: string;
+/** What a suggested test does, as the daemon tells it everywhere. */
+export interface TestSummary {
+    /** Such as "Freeze shop for 4 seconds". */
+    does: string;
+    /** Such as "It must be back within 10 seconds." */
+    passes: string;
+    steps: string[];
+}
+
+/** What a suggested test and the draft of it both say. */
+export interface SuggestedTest {
     name: string;
     environment: string;
     target: string | null;
     definition_toon: string;
-    drafted_by: string;
-    client: string | null;
     candidate: string;
     reasons: {
+        /** Missing from a draft that was made before 3.1.4. */
+        summary?: TestSummary;
         function: string;
         why: { rule: string; says: string; inputs: Record<string, string> }[];
         proves: { hypothesis: string; probe: string };
@@ -1531,11 +1855,29 @@ export interface DraftDetail extends DraftVersion {
     tier: string | null;
     bound: boolean | null;
     next: string[];
+}
+
+/** `GET /api/candidates/{id}`: a suggested test that nobody made a draft of
+    to look at it. `drafts` are those that were made of it. */
+export interface CandidateDetail extends SuggestedTest {
+    drafts: { id: string; says: string }[];
+}
+
+/** `GET /api/drafts/{id}`: a draft of an experiment with its reasons.
+    `client` is the name the client of an agent gave itself. */
+export interface DraftDetail extends SuggestedTest, DraftVersion {
+    id: string;
+    kind: string;
+    drafted_by: string;
+    client: string | null;
     versions: DraftVersion[];
     /** The number of the newest text; the shown one can be older. */
     newest_version: number;
     came_of_it: DraftOutcome;
 }
+
+/** `POST /api/drafts`: the draft, or why the daemon would not run it. */
+export type MadeDraft = ({ valid: true } & DraftDetail) | { valid: false; error: string };
 
 /** What came of a draft: its runs, the open risks that rest on them, and the
     re-test of the last run that broke something. */
@@ -1755,6 +2097,8 @@ export interface AllowedTest {
     bound_at_ns: number | null;
     /** It was allowed with an API token, and not by a person who signed in. */
     with_token: boolean;
+    /** The values that fill the test. None for a line of 3.1.2 or of the operator. */
+    vars?: Record<string, string>;
 }
 
 /** `GET /api/bindings`. */
@@ -2084,7 +2428,7 @@ export interface TargetPosture {
 }
 
 /** One objective verdict from the latest run of an experiment, for the
-    NFR heatmap (targets × objectives, hue = margin). */
+    table of objectives. */
 export interface NfrCell {
     target: string;
     environment: string | null;
@@ -2611,15 +2955,44 @@ export interface ForecastSeries {
     bands: { level: number; lower: (number | null)[]; upper: (number | null)[] }[];
 }
 
+/** What a guard with `back_within_s` measured of the outage it waited for, in
+    seconds from the start of the method. */
+export interface PlannedOutage {
+    guard: string;
+    allowed_s: number;
+    down_after_s: number;
+    /** Absent: the target was not seen back. */
+    back_after_s?: number | null;
+}
+
+/** What a check read, in `unit`: `ms`, `s`, `requests/s`, `requests` or `share` (0 to 1). */
+export interface ProbeValues {
+    unit: string;
+    /** `null`: it was not read before the fault. */
+    before: number | null;
+    /** The highest and the lowest since the fault began. */
+    highest: number | null;
+    highest_ts_ms: number | null;
+    lowest: number | null;
+    last: number | null;
+}
+
 /** One probe's counterfactual in `GET /api/runs/{id}/impact`. A probe that
     could not be compared carries only `probe` and `error`. */
 export interface ProbeImpact {
     probe: string;
     error?: string;
+    values: ProbeValues;
+    /** How many of its reads failed; `null` for a number of the load. */
+    checks: { total: number; failed: number } | null;
+    /** Whether there is a usual range to compare with. */
+    comparison?: 'usable' | 'flat' | 'too_few_samples';
+    /** Why there is none. */
+    comparison_reason?: string | null;
     reference?: 'baseline' | 'post_backcast';
     step_ns?: number;
     /** The reference band had no width (a flat or exactly periodic series)
-        and was floored: the multiples below are lower bounds on a guess. */
+        and was floored: no multiple of it is given. */
     degenerate_band?: boolean;
     /** Epoch ms. The API also sends `*_ns`, which a double cannot hold. */
     fault?: { start_ms: number; end_ms: number };
@@ -2661,17 +3034,22 @@ export interface RunImpact {
     experiment_id: string;
     as_of_ms: number;
     stable_steps: number;
+    /** What each guard measured of the outage it waited for. */
+    planned_outages: PlannedOutage[];
     /**
-     * The slowest probe's recovery; null when any evaluated probe never
-     * recovered, or when none was watched long enough to be seen recovering.
+     * Where the recovery comes from: the `checks` of the run, or for a run
+     * stored before 3.0.4 the `usual_range` of its readings.
      */
+    recovery_from: 'checks' | 'usual_range';
+    /** From the first failed check to the first good one, as on every page. */
     recovery_time_s: number | null;
     /**
-     * What `recovery_time_s` means: `recovered` (a time), `unrecovered` (a
-     * probe never settled), `undetermined` (no probe was watched long enough
-     * to say) or `not_measurable` (no probe could be evaluated at all).
+     * What `recovery_time_s` means: `recovered` (a time), `no_outage` (no
+     * check failed), `unrecovered` (the target was not seen back),
+     * `undetermined` (the run can not say) or `not_measurable` (no probe
+     * could be evaluated at all).
      */
-    recovery_status: 'recovered' | 'unrecovered' | 'undetermined' | 'not_measurable';
+    recovery_status: 'recovered' | 'no_outage' | 'unrecovered' | 'undetermined' | 'not_measurable';
     /** Evaluated probes that never settled back inside their band. */
     unrecovered_probes?: number;
     /** Evaluated probes not sampled long enough after the fault to say. */
@@ -2788,12 +3166,50 @@ export interface IncidentList {
     /** Absent with no register; `null` for a legal entity not in it. */
     feed?: IncidentFeed | null;
     incidents: Incident[];
+    /** The incidents that connectors read from incident tools, the newest first. */
+    from_tools: { incidents: ToolIncident[]; truncated: boolean };
+}
+
+/** How an incident is in its tool. `withdrawn`: the tool says it was none, or
+    no longer shows it. `unknown`: it was open, and no connector reads it any
+    more, so nobody can tell if it ended. */
+export type ToolIncidentStatus = 'open' | 'over' | 'withdrawn' | 'unknown';
+
+/** An incident that a connector read from an incident tool. */
+export interface ToolIncident {
+    /** `tool:` and the name of the connector, where another incident has its LEI. */
+    lei: string;
+    connector: string;
+    /** The kind of tool, such as `PagerDuty`. */
+    tool: string;
+    reference: string;
+    environment: string;
+    status: ToolIncidentStatus;
+    /** Whether a connector reads it now. */
+    is_read: boolean;
+    /** When its connector last read the incidents of its tool. */
+    last_read_at: string | null;
+    severity: string | null;
+    /** Text of others; `null` for a Viewer, and when the tool took it back. */
+    title: string | null;
+    link: string | null;
+    started_at: string;
+    ended_at: string | null;
+    changed_at: string;
+    first_seen_at: string;
+    links: IncidentLink[];
+    /** The test it leads to. */
+    test: AlertTest;
+    /** Text of others: only in the detail, and only for an Operator and up. */
+    post_mortem?: string | null;
 }
 
 export interface IncidentDetail {
     lei: string;
     view: IncidentView;
-    incident: Incident & { history: IncidentVersion[] };
+    /** Absent for an incident of a tool. */
+    incident?: Incident & { history: IncidentVersion[] };
+    tool_incident?: ToolIncident;
 }
 
 // --- The DR view: `GET /api/dr` -------------------------------------------

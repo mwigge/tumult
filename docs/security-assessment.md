@@ -144,7 +144,7 @@ so.
 | A user makes a token for MCP only for themselves. An admin with no environments set makes any token. A token for MCP lives 90 days at most | `tumult-api/src/auth/tokens.rs` | Pass |
 | A token for MCP opens a short list of routes. None of them approves, rejects or stops a run, or breaks the glass | `tumult-api/src/auth/middleware.rs`, `tumult-api/src/mcp_reads.rs` | Pass |
 | The MCP server asks the daemon about the token on each request, so a revoked token stops at once. The token goes to the daemon only: no proxy, no redirect | `tumult-mcp/src/server/identity.rs` | Pass |
-| A caller can not use up the memory of the MCP server with sessions | `tumult-mcp/src/server/sessions.rs` | Found in this pass and fixed: one user holds at most 64 sessions, and the server 1024. One more is refused with what to do |
+| A caller cannot use up the memory of the MCP server with sessions | `tumult-mcp/src/server/sessions.rs` | Found in this pass and fixed: one user holds at most 64 sessions, and the server 1024. One more is refused with what to do |
 | An approval binds the plan, its values, the environment, the target and the digest of each tool. They are read again before the run starts | `tumult-ingest/src/runs/binding.rs` | Pass |
 | Who may approve a run in production, and outside it | `tumult-api/src/release.rs` | Pass. In production another person approves. Outside it the one who asked may approve, so there one admin can start a T3 run alone. The records say so. An environment name that Tumult does not know counts as not production, and the daemon warns of it |
 | A tool policy is read only when no other user may write the file or a folder on its way | `tumult-core/src/tool_policy/file.rs` | Found in this pass and fixed: a link that takes the place of the file while it is read is not followed |
@@ -180,7 +180,7 @@ alerts stay in the Security tab of the repository.
   `scripts/test-distribution.py` holds both rules.
 - No checkout keeps its credential, except in the job that pushes the
   recorded journals.
-- A release restores no cache: what another run wrote to a cache can not
+- A release restores no cache: what another run wrote to a cache cannot
   reach a release binary or image.
 - A release ships a CycloneDX SBOM of the source and of each image and
   platform. `SHA256SUMS.txt` holds their checksums too.
@@ -240,10 +240,10 @@ and `tumult-test-utils`. No crate forbids unsafe code.
 
 | Pin | Images |
 |---|---|
-| By digest | `python:3.13-slim` of the labs and their targets, `alpine:3.25.1` of the SSH test server, `postgres:16-alpine` of the DR lab, `python:3.12-slim-trixie` of forecastd |
-| To a version | `rust:1.92.0-trixie`, the OpenTelemetry Collector, Jaeger, Grafana, Tempo, Mimir, Loki, Prometheus, Kafka, curl |
+| By digest | `python:3.13-slim` of the labs and their targets, `alpine:3.25.1` of the SSH test server, `postgres:16-alpine` of the DR lab, `python:3.12-slim-trixie` of forecastd, the OpenTelemetry Collector, SigNoz and its ClickHouse, Jaeger, Grafana, Tempo, Mimir, Loki |
+| To a version | `rust:1.92.0-trixie`, Kafka, curl |
 | A tag that moves | `debian:trixie-slim`, `node:22-trixie-slim`, `postgres:16-alpine`, `redis:7-alpine`, `mysql:8.4`, `python:3.13-slim` of the OTel example |
-| `latest` | SigNoz in `docker/docker-compose.demo.yml` and `docker/docker-compose.observability.yml`, the Collector in `docker/docker-compose.kronika-collector.yml`, `ghcr.io/mwigge/tumult-mcp` in `docker/docker-compose.tumult.yml`, `ghcr.io/mwigge/tumult` in `deploy/ci/` |
+| `latest` | `ghcr.io/mwigge/tumult-mcp` in `docker/docker-compose.tumult.yml`, `ghcr.io/mwigge/tumult` in `deploy/ci/` |
 
 ### Who the images run as
 
@@ -256,6 +256,8 @@ An empty cell means this pass has no note on it.
 | `tumultd` | Not root | Read-only in the compose files | Writes only its volumes and `/tmp` |
 | forecastd, the Chaos Lab, the demo app, the demo traffic | Not root | | |
 | The SSH test server, the OTel example app | Root | | |
+| SigNoz: its database and its collector | Not root | Read-only | Every capability dropped, no new privileges |
+| SigNoz: its UI | Root, as the image has it | Read-only | Every capability dropped, no new privileges. It writes its volume and `/tmp` |
 | Every service of the learn labs (`docker/docker-compose.labs.yml`) | 10001. The three setup jobs run as root, to write the folders of the tokens | Read-only | Every capability dropped, no new privileges. The labs shell listens on 127.0.0.1 only |
 | The pods of `deploy/k8s/` | Not root | Read-only | Every capability dropped |
 | The units of `deploy/systemd/` | `DynamicUser` | `ProtectSystem=strict` | `NoNewPrivileges` |
@@ -265,16 +267,19 @@ An empty cell means this pass has no note on it.
 | Compose file | Port 3100 of MCP | Docker socket | Tokens and passwords |
 |---|---|---|---|
 | `docker/docker-compose.demo.yml` | On 127.0.0.1 only | None. In the demo stack only the Docker proxy of `docker/docker-compose.labs.yml` has it. `tumultd` asks the proxy, on a network of the two alone | No shared token: MCP asks tumultd which user each token names. Fixed passwords such as `demo` |
-| `docker/docker-compose.tumult.yml` | On 127.0.0.1, unless `TUMULT_BIND_ADDRESS` names another address | None | No daemon beside it. Without `TUMULT_MCP_TOKEN` it uses the fixed shared token `tumult-dev`, which only reads: the experiments, the journals and the lake of the server |
+| `docker/docker-compose.tumult.yml` | On 127.0.0.1, unless `TUMULT_BIND_ADDRESS` names another address | None | No shared token and no daemon beside it: it starts only with a `tumultd` that you name, which says who each token names |
 | `docker/docker-compose.kronika.yml` | | None | Needs its tokens set. Its people have a [known password](#the-sign-in-of-the-demo). Its ports are on 127.0.0.1 only |
 
-- Before you set `TUMULT_BIND_ADDRESS`, set a strong `TUMULT_MCP_TOKEN`, or
-  name a daemon and turn the shared token off. See
+- Before you set `TUMULT_BIND_ADDRESS`, see
   [who can reach the ports](https://github.com/mwigge/tumult/blob/main/docker/README.md#who-can-reach-the-ports).
 - The test targets, SigNoz and the Grafana stack follow the same variable and
   are on 127.0.0.1 without it.
 - The demo and test compose files use fixed passwords: `admin`, `demo`,
   `tumult` and `tumult_test`.
+- SigNoz has a known password too, in the demo and in the observe bundle:
+  `Tumult-local-1` of `admin@tumult.local`, unless `SIGNOZ_PASSWORD` names
+  another. In the demo its port is on 127.0.0.1 only. In the observe bundle,
+  set your own password before you open the port with `TUMULT_BIND_ADDRESS`.
 
 The demo has tokens of users for MCP:
 
@@ -329,7 +334,7 @@ So:
 | The code of the dependencies | The 884 packages in `Cargo.lock`, unsafe code included, beyond what `cargo deny` and `cargo audit` report |
 | The images of the labs, by any tool | `labs`, `shop`, `chaos-target`, `dr-orders` and `lab-pg`. Each install builds them from the Dockerfiles below, and no release publishes them. The Labs workflow has no pinned trivy to scan them with |
 | CodeQL and zizmor, by hand | Their results come from CI |
-| PyTorch in forecastd | Its CPU build is not on PyPI, so pip-audit can not look it up |
+| PyTorch in forecastd | Its CPU build is not on PyPI, so pip-audit cannot look it up |
 | SQL | Not every statement was read to check that it binds its values |
 | The web UI code | Such as cross-site scripting, beyond CodeQL and the headers above |
 | Plugins and stores | The cloud, Kubernetes and Windows plugins, ClickHouse, and the scripts in `plugins/`, beyond CodeQL |

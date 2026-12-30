@@ -136,8 +136,7 @@ fn recommend_adds_the_candidates_and_keeps_every_field_it_had() {
         .collect();
     assert_eq!(
         reasons,
-        ["tumult-db-redis::block-clients cannot be aimed at redis: Tumult knows no host of it. Name \
-          one in a step of its experiment"]
+        ["Tumult knows no host of redis. Name one in a step of its experiment"]
     );
     assert!(
         functions.contains(&"tumult-containers::pause-container"),
@@ -163,6 +162,16 @@ fn recommend_adds_the_candidates_and_keeps_every_field_it_had() {
         recommend(&options).unwrap()
     };
     assert!(text.contains("Suggested experiments"), "{text}");
+    let summary = |candidate: &Value| {
+        let words = |name: &str| candidate["summary"][name].as_str().unwrap().to_string();
+        (words("does"), words("passes"))
+    };
+    let (does, passes) = summary(&with["candidates"][0]);
+    let lines = format!(
+        "1. {does}\n   {passes}\n   Test: {} on def:redis-chaos\n",
+        with["candidates"][0]["function"].as_str().unwrap()
+    );
+    assert!(text.contains(&lines), "{lines} is not in {text}");
     assert!(
         text.contains("tumult-containers::pause-container on def:redis-chaos"),
         "{text}"
@@ -425,7 +434,7 @@ fn a_lake_the_generator_can_not_read_is_named_without_its_path() {
         refused = tumult_intelligence::generator::suggest(&missing, 10).unwrap_err();
     });
 
-    assert_eq!(refused, "the lake can not be read");
+    assert_eq!(refused, "the lake cannot be read");
     let event = &logs.named("intelligence.generator.lake_unreadable")[0];
     assert_eq!(event["level"], "WARN");
     assert!(event["error.message"]

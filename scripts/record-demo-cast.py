@@ -116,11 +116,11 @@ run(
 
 section("4 · weight decisions by real traffic (OTel span rates, straight from SigNoz)")
 run(
-    "docker exec demo-signoz clickhouse client -q 'SELECT serviceName, count() FROM ...'",
+    "docker exec demo-signoz-clickhouse clickhouse client -q 'SELECT serviceName, count() FROM ...'",
     [
         "docker",
         "exec",
-        "demo-signoz",
+        "demo-signoz-clickhouse",
         "clickhouse",
         "client",
         "-q",
@@ -132,7 +132,7 @@ crit = subprocess.run(
     [
         "docker",
         "exec",
-        "demo-signoz",
+        "demo-signoz-clickhouse",
         "clickhouse",
         "client",
         "-q",

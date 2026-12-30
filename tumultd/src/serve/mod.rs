@@ -4,6 +4,7 @@
 //! in [`browser_policy`], tests in `tests`.
 
 mod browser_policy;
+mod runs_at_stop;
 #[cfg(test)]
 mod tests;
 mod tls;
@@ -356,6 +357,39 @@ fn announce_tool_policy(reader: &tumult_core::tool_policy::Reader) {
     }
 }
 
+/// The tools of others that the daemon reads, from the file that
+/// `TUMULT_CONNECTORS_FILE` names, and what the API says of that file. The
+/// log says it at the start. A file that can not be taken gives none; the
+/// daemon still serves.
+fn read_connectors() -> (tumult_api::ConnectorsFile, Vec<tumult_connect::Connector>) {
+    let Some(path) = tumult_connect::named_file(None) else {
+        return (tumult_api::ConnectorsFile::None, Vec::new());
+    };
+    match tumult_connect::Connectors::read(&path) {
+        Ok(connectors) => {
+            let names: Vec<&str> = connectors.all().iter().map(|c| c.name.as_str()).collect();
+            tracing::info!(
+                name: "connectors.loaded",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
+                { file.path = %path.display(), connector.names = %names.join(", ") },
+                "the daemon knows these connectors"
+            );
+            let all = connectors.all().to_vec();
+            (crate::connectors::as_the_api_shows(&all), all)
+        }
+        Err(error) => {
+            tracing::error!(
+                name: "connectors.not_taken",
+                target: tumult_core::tool_policy::SERVICE_ONLY,
+                { error.message = %error, file.path = %path.display() },
+                "the connectors file was not taken; the daemon runs with no connector until it is \
+                 fixed and the daemon starts again"
+            );
+            (tumult_api::ConnectorsFile::NotTaken, Vec::new())
+        }
+    }
+}
+
 /// [`serve`], on the listeners in `bound`, with the tool policy file of
 /// `TUMULT_TOOL_POLICY`.
 #[cfg(test)]
@@ -482,6 +516,7 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     // resolved TUMULT_CONFIG_* / TUMULT_SECRET_* environment injected,
     // under the tool policy, read again for each run.
     announce_tool_policy(&tool_policy);
+    let (connectors_file, connectors) = read_connectors();
     // The build an approval binds a native plugin to, read while the file
     // of this process is the one that started.
     std::thread::spawn(tumult_exec::of_this_build);
@@ -598,6 +633,7 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
     )
     .with_sign_in_rules(sign_in_rules)
     .with_entity_events(entities_on_map)
+    .with_connectors(connectors_file)
     .forecast_from_env()
     .map_err(anyhow::Error::msg)?;
     if let Some(interval) = report_interval_from_env() {
@@ -651,6 +687,10 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         ingest.clone(),
         background_shutdown.clone(),
     );
+    // The made-up hours that a demo shows on the page Performance. No other
+    // server starts this. Same shutdown-drain contract.
+    let demo_task = (sign_in_rules == tumult_auth::SignInRules::Demo)
+        .then(|| crate::demo_hours::spawn_demo_hours(ingest.clone(), background_shutdown.clone()));
     // Schedule scheduler: fires due interval schedules through the normal
     // run path every tick. Holds an IngestWriter clone, so it is cancelled
     // and awaited before the writer drain below, like the lake task.
@@ -686,6 +726,30 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         tumult_ingest::retention::retention_days_from_env(),
         background_shutdown.clone(),
     );
+    // Connector job: reads the tools of the connectors file, such as SigNoz,
+    // and tells them of finished runs. Same shutdown-drain contract.
+    let connector_task = (!connectors.is_empty()).then(|| {
+        let tools = connectors.into_iter().map(|connector| {
+            let source = tumult_connect::open(&connector);
+            crate::connectors::Tool { connector, source }
+        });
+        crate::connectors::spawn_connector_job(
+            crate::connectors::ConnectorJob {
+                db_path: config.db_path.clone(),
+                tools: tools.collect(),
+                labels: tumult_api::AlertLabels::from_env(),
+                look: crate::connectors::LOOK,
+                now: crate::score_jobs::now_ns,
+            },
+            ingest.clone(),
+            background_shutdown.clone(),
+        )
+    });
+    // Says which runs a stop waits for, and ends them at a second signal.
+    let runs_task = tokio::spawn(runs_at_stop::wait_for_the_runs(
+        run_queue.clone(),
+        background_shutdown.clone(),
+    ));
     let ops_db_path = config.db_path.clone();
     let ops_ingest = ingest.clone();
     let http_server = tokio::spawn(async move {
@@ -768,8 +832,11 @@ async fn serve_with(bound: Bound, tool_policy: tumult_core::tool_policy::Reader)
         ("version backfill", backfill_task),
         ("score jobs", score_task),
         ("slo days", slo_task),
+        ("runs at the stop", runs_task),
     ];
     tasks.extend(lake_task.map(|task| ("lake scheduler", task)));
+    tasks.extend(connector_task.map(|task| ("connectors", task)));
+    tasks.extend(demo_task.map(|task| ("demo hours", task)));
     let workers = Workers {
         shutdown: background_shutdown,
         tasks,

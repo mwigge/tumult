@@ -178,14 +178,27 @@ owner = "runtime-team"
 ```
 
 While tumultd runs, an admin with no environment scopes sends it. It
-replaces the whole declared topology and answers with the counts of
-`services` and `dependencies`; an error is `400`, or `413` for a file over 2 MiB, and changes nothing.
+replaces what its source declared, and answers with the `source` and the
+counts of `services` and `dependencies`. An error is `400`, or `413` for a
+file over 2 MiB, and changes nothing.
 
 ```bash
 curl -X POST --data-binary @topology.toml \
   -H "Authorization: Bearer $TUMULT_DAEMON_TOKEN" \
-  "$TUMULT_DAEMON_URL/api/topology"
+  "$TUMULT_DAEMON_URL/api/topology?source=team-shop"
 ```
+
+Without `?source=` the source is `file`. Two teams can keep a file each:
+
+| Ask | Answer |
+|---|---|
+| `GET /api/topology/sources` | Each source with its time, and who declares each service and dependency |
+| `DELETE /api/topology/sources/team-shop` | What that source declared is gone. A service that another source declares stays |
+
+The drawer of a service, and the tooltip of a `depends_on` edge, name each
+source that declares it and when. Two sources can name another owner or tier
+for one service. The drawer then lists both, with the flag `sources_differ`.
+Which one counts: [Who declared what](chaosgraph.md#who-declared-what).
 
 These two commands write the lake themselves, so stop tumultd first: a
 lake has [one writer](../operate/lake.md#one-writer-per-lake).
@@ -201,8 +214,8 @@ topology file are on
 
 ### Suggest a topology
 
-A suggestion keeps the declared topology and adds each call between
-services the spans show, with a count. Calls to external peers are left
+A suggestion keeps what the source `file` declares and adds each call
+between services that the spans show and no source declares, with a count. Calls to external peers are left
 out.
 
 ```sh

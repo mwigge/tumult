@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { installChartHooks } from './charts';
+import { NOTHING_ODD } from './odd-data';
 
 // The API is mocked. The distribution chart renders to canvas, so it is
 // asserted through its accessible name, the option mirrored at
@@ -188,6 +189,7 @@ async function mockApi(page: Page, mock: Mock = {}): Promise<Calls> {
         const path = url.pathname;
         let reply: Reply = { status: 200, body: {} };
         if (path === '/api/me') reply = { status: 200, body: mock.me ?? openMe };
+        else if (path === '/api/odd-behaviour') reply = { status: 200, body: NOTHING_ODD };
         else if (path === '/api/perf') reply = mock.targets?.() ?? { status: 200, body: targets };
         else if (path.startsWith('/api/perf/') && path.endsWith('/verdicts')) {
             if (req.method() === 'POST') calls.stores.push(url);

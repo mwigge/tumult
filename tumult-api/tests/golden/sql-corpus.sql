@@ -26,6 +26,12 @@ SELECT DISTINCT src, dst FROM graph_edges WHERE rel = 'depends_on';
 -- tumult-api/src/sql.rs:DECLARED_SERVICES
 SELECT id FROM graph_nodes WHERE kind = 'service' AND json_extract_string(attrs, '$.declared') = 'true';
 
+-- tumult-api/src/sql.rs:SERVICE_DECLARATIONS
+SELECT service, source, owner, tier, imported_at_ns FROM topology_services;
+
+-- tumult-api/src/sql.rs:DEPENDENCY_DECLARATIONS
+SELECT service, depends_on, source, imported_at_ns FROM topology_dependencies;
+
 -- tumult-api/src/approvals.rs:runs_since_sql(1_774_900_000_000_000_000)
 SELECT COUNT(*) AS n FROM runs WHERE started_at_ns > 1774900000000000000;
 
@@ -163,7 +169,13 @@ ORDER BY bucket_s;
 SELECT r.experiment_id FROM runs r LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id WHERE r.id = $1 AND (COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) IN ($2));
 
 -- tumult-api/src/forecast/run_impact.rs:samples_sql("exp-1")
-SELECT probe_name, phase, ts_ns, value FROM probe_samples WHERE experiment_id = $1 ORDER BY ts_ns ASC;
+SELECT probe_name, phase, ts_ns, value, ok FROM probe_samples WHERE experiment_id = $1 ORDER BY ts_ns ASC;
+
+-- tumult-api/src/forecast/run_measured.rs:run_sql("exp-1")
+SELECT impact_observed, recovered_at_ns, mttr_s, CAST(planned_outages AS JSON) AS planned_outages FROM experiments WHERE experiment_id = $1;
+
+-- tumult-api/src/forecast/run_measured.rs:before_sql("exp-1")
+SELECT name, CAST(duration_ms AS DOUBLE) AS duration_ms FROM activity_results WHERE experiment_id = $1 AND phase = 'hypothesis_before' ORDER BY started_at_ns ASC;
 
 -- tumult-api/src/backlog.rs:runs_sql()
 SELECT r.id, g.content_hash, COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) AS environment, r.state, r.experiment_id, (SELECT any_value(x.status) FROM experiments x WHERE x.experiment_id = r.experiment_id) AS evidence, r.queued_at_ns, r.ended_at_ns FROM runs r INNER JOIN run_registry g ON g.id = r.registry_id LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id WHERE EXISTS (SELECT 1 FROM experiment_drafts d INNER JOIN run_registry t ON t.id = d.registry_id WHERE t.content_hash = g.content_hash);
@@ -229,7 +241,8 @@ SELECT
         'rpo_measured_s': rpo_measured_s,
         'impact_observed': impact_observed,
         'outage_started_at_ns': outage_started_at_ns,
-        'recovered_at_ns': recovered_at_ns
+        'recovered_at_ns': recovered_at_ns,
+        'planned_outages': CAST(planned_outages AS JSON)
     } AS recovery
 FROM experiments
 WHERE experiment_id = $1 LIMIT 1;
@@ -913,6 +926,12 @@ SELECT DISTINCT service_name AS service, resource_attrs[CAST($1 AS VARCHAR)] AS 
 -- tumult-api/src/handlers/starmap.rs:capped_sql(&service_hosts_sql(&prod).sql, 5_000)
 SELECT DISTINCT service_name AS service, resource_attrs[CAST($1 AS VARCHAR)] AS host_id FROM spans WHERE ts_ns >= CAST($2 AS BIGINT) AND ts_ns < CAST($3 AS BIGINT) AND service_name <> '' AND span_name <> CAST($4 AS VARCHAR) AND resource_attrs[CAST($1 AS VARCHAR)] <> '' AND target_environment IN ($5) ORDER BY ALL LIMIT 5001;
 
+-- tumult-api/src/handlers/starmap.rs:capped_sql(&outside_services_sql(&prod).sql, 5_000)
+SELECT service, environment, source, first_seen_ns, last_seen_ns, confirmed_ns, calls_per_s, error_share, p99_ns FROM outside_services WHERE last_seen_ns >= CAST($1 AS BIGINT) AND environment IN ($2) ORDER BY ALL LIMIT 5001;
+
+-- tumult-api/src/handlers/starmap.rs:capped_sql(&outside_calls_sql(&prod).sql, 5_000)
+SELECT client, server, server_kind, environment, source, first_seen_ns, last_seen_ns, confirmed_ns, calls_per_s, error_share, p99_ns FROM outside_calls WHERE last_seen_ns >= CAST($1 AS BIGINT) AND environment IN ($2) ORDER BY ALL LIMIT 5001;
+
 -- tumult-api/src/handlers/topology.rs:service_nodes_sql(&window)
 SELECT 'svc:' || replace(replace(replace(service_name, '%', '%25'), '/', '%2F'), '|', '%7C') AS id, service_name AS name, 'service' AS type, COUNT(*) AS runs, COUNT(*) FILTER (WHERE status_code = 'Error') AS errors, AVG(duration_ns) AS avg_duration_ns FROM spans WHERE service_name <> '' AND ts_ns >= 1774900000000000000 AND ts_ns < 1774986400000000000 AND EXISTS (SELECT 1 FROM spans se WHERE se.trace_id = spans.trace_id AND se.target_environment IN ($1)) GROUP BY 1, 2;
 
@@ -965,10 +984,10 @@ SELECT id FROM runs WHERE state IN ($1, $2, $3, $4, $5);
 SELECT r.id FROM runs r LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id WHERE r.state IN ($1, $2, $3, $4, $5) AND (COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) IN ($6));
 
 -- tumult-api/src/runs/read.rs:list(&[])
-SELECT r.*, g.name AS definition_name FROM "runs" AS "r" LEFT JOIN "run_registry" AS "g" ON g.id = r.registry_id WHERE "r"."state" = $1 AND "r"."gameday_id" = $2 ORDER BY "r"."queued_at_ns" DESC LIMIT $3;
+SELECT r.*, g.name AS definition_name, COALESCE((SELECT q.requested_by FROM approval_requests q WHERE q.run_id = r.id), (SELECT arg_min(a.actor, a.at_ns) FROM run_audit a WHERE a.run_id = r.id AND a.event IN ('requested', 'enqueued'))) AS requested_by FROM "runs" AS "r" LEFT JOIN "run_registry" AS "g" ON g.id = r.registry_id WHERE "r"."state" = $1 AND "r"."gameday_id" = $2 ORDER BY "r"."queued_at_ns" DESC LIMIT $3;
 
 -- tumult-api/src/runs/read.rs:list(&prod)
-SELECT r.*, g.name AS definition_name FROM "runs" AS "r" LEFT JOIN "run_registry" AS "g" ON g.id = r.registry_id LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) AS "e" ON e.experiment_id = r.experiment_id WHERE (COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) IN ($1)) AND "r"."state" = $2 AND "r"."gameday_id" = $3 ORDER BY "r"."queued_at_ns" DESC LIMIT $4;
+SELECT r.*, g.name AS definition_name, COALESCE((SELECT q.requested_by FROM approval_requests q WHERE q.run_id = r.id), (SELECT arg_min(a.actor, a.at_ns) FROM run_audit a WHERE a.run_id = r.id AND a.event IN ('requested', 'enqueued'))) AS requested_by FROM "runs" AS "r" LEFT JOIN "run_registry" AS "g" ON g.id = r.registry_id LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) AS "e" ON e.experiment_id = r.experiment_id WHERE (COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) IN ($1)) AND "r"."state" = $2 AND "r"."gameday_id" = $3 ORDER BY "r"."queued_at_ns" DESC LIMIT $4;
 
 -- tumult-api/src/runs/read.rs:run_sql("run-1", &prod)
 SELECT r.*, g.name AS definition_name FROM runs r LEFT JOIN run_registry g ON g.id = r.registry_id LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id WHERE r.id = $1 AND (COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) IN ($2));

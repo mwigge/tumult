@@ -23,7 +23,8 @@
 FROM postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
 
 # python3 runs the control program.
-RUN apk add --no-cache python3 \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache python3 \
     && sed -i -e 's/^postgres:x:70:70:/postgres:x:10001:10001:/' /etc/passwd \
     && sed -i -e 's/^postgres:x:70:/postgres:x:10001:/' /etc/group \
     && test "$(id -u postgres):$(id -g postgres)" = "10001:10001" \

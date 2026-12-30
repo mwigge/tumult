@@ -41,9 +41,13 @@
 //!   for a baseline, the settled post samples for a backcast, never the
 //!   fault's own; the rest of the series only lends its step to a
 //!   reference that never moved — and an [`Impact`] whose band had to be
-//!   widened says so in
-//!   [`Impact::degenerate_band`]: its impact numbers are in units of that
-//!   floor, not of an observed spread, and can be very large.
+//!   widened says so in [`Impact::degenerate_band`].
+//! * **No range, no multiple.** An impact is a multiple of the reference's
+//!   band. A floor is next to nothing, and fewer than [`MIN_HISTORY`]
+//!   samples do not show a range at all: a run that passed read as thousands
+//!   of times its band that way. [`Impact::comparison`] says which it is, and
+//!   without a usable range every multiple and the share outside the band
+//!   are `NaN`. With too few samples there is no recovery to read either.
 //! * **Strays are gapped sparingly.** A post sample is left out of the
 //!   backcast's context when it lies more than [`FENCE_WIDTHS`] widths
 //!   outside the middle half of the kept samples (the width is their
@@ -65,10 +69,10 @@
 
 use serde::Serialize;
 
-use crate::recovery::{recovery_time, Recovery};
+use crate::recovery::{recovery_time, Recovery, Verdict};
 use crate::{
     band, stats, Covariates, Forecast, ForecastError, ForecastProvider, ForecastRequest,
-    DEFAULT_LEVELS,
+    DEFAULT_LEVELS, MIN_HISTORY,
 };
 
 /// Which samples the counterfactual was built from.
@@ -79,6 +83,20 @@ pub enum Reference {
     Baseline,
     /// Backcast from the post-phase samples (no pre-fault samples).
     PostBackcast,
+}
+
+/// Whether the reference has a usual range to compare with. An impact is a
+/// multiple of that range, so without one there is no impact to give.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Comparison {
+    /// The reference has a range of its own.
+    Usable,
+    /// The band of the reference is a floor of next to nothing, as when it did
+    /// not vary: a multiple of it says nothing.
+    Flat,
+    /// Fewer than [`MIN_HISTORY`] samples: too few to know a range.
+    TooFewSamples,
 }
 
 /// Where the fault was, as step indices into the series: `[start, end)`.
@@ -107,7 +125,8 @@ pub struct ImpactSample {
 pub struct ImpactSummary {
     /// Mean normalised impact across the fault window (gaps excluded).
     pub during_mean: f64,
-    /// Largest absolute normalised impact in the fault window.
+    /// Largest absolute normalised impact in the fault window. Like the other
+    /// numbers that rest on the band, `NaN` without a usable range.
     pub during_peak: f64,
     /// Index into the full series of that peak.
     pub during_peak_index: Option<usize>,
@@ -134,8 +153,25 @@ pub struct Impact {
     pub recovery: Recovery,
     /// A band the samples were judged against (the forecast's, or the post
     /// phase's own) was narrower than the reference's [`band::floor`] and
-    /// was widened to it: the impact is in units of that floor.
+    /// was widened to it.
     pub degenerate_band: bool,
+    /// Whether there is a range to compare with. Without one no multiple of it
+    /// is given: they are all `NaN`.
+    pub comparison: Comparison,
+    /// How many samples the reference has, gaps excluded.
+    pub reference_samples: usize,
+}
+
+impl Impact {
+    /// Whether the series was seen back in its range. A reference with too few
+    /// samples has no range to be back in.
+    #[must_use]
+    pub fn verdict(&self) -> Verdict {
+        if self.comparison == Comparison::TooFewSamples {
+            return Verdict::Undetermined;
+        }
+        self.recovery.verdict()
+    }
 }
 
 /// A counterfactual ready for its forecast.
@@ -208,6 +244,15 @@ impl Plan {
                 Some(own) => (own.lower, own.median, own.upper),
             }
         };
+        let degenerate_band = forecast.degenerate_band || post.is_some_and(|own| own.floored);
+        let reference_samples = stats::finite(self.reference_samples(values)).len();
+        let comparison = if reference_samples < MIN_HISTORY {
+            Comparison::TooFewSamples
+        } else if degenerate_band {
+            Comparison::Flat
+        } else {
+            Comparison::Usable
+        };
         let samples: Vec<ImpactSample> = (fault.start..values.len())
             .map(|i| {
                 let (lo, med, hi) = band_at(i);
@@ -217,20 +262,32 @@ impl Plan {
                     median: med,
                     lower: lo,
                     upper: hi,
-                    impact: normalised(values[i], med, lo, hi),
+                    impact: match comparison {
+                        Comparison::Usable => normalised(values[i], med, lo, hi),
+                        Comparison::Flat | Comparison::TooFewSamples => f64::NAN,
+                    },
                 }
             })
             .collect();
         let during = fault.end - fault.start;
-        let summary = summarise(&samples, during);
+        let mut summary = summarise(&samples, during);
+        if comparison != Comparison::Usable {
+            summary.during_outside_ratio = f64::NAN;
+        }
         let observed: Vec<f64> = samples.iter().map(|s| s.observed).collect();
         let lower_all: Vec<f64> = samples.iter().map(|s| s.lower).collect();
         let upper_all: Vec<f64> = samples.iter().map(|s| s.upper).collect();
-        let recovery = recovery_time(&observed, &lower_all, &upper_all, during, stable_steps);
+        let mut recovery = recovery_time(&observed, &lower_all, &upper_all, during, stable_steps);
+        if comparison == Comparison::TooFewSamples {
+            recovery.recovered_at = None;
+            recovery.steps_after_fault = None;
+        }
         Ok(Impact {
             reference: self.reference,
             fault,
-            degenerate_band: forecast.degenerate_band || post.is_some_and(|own| own.floored),
+            degenerate_band,
+            comparison,
+            reference_samples,
             forecast,
             samples,
             summary,
@@ -533,8 +590,12 @@ mod tests {
 
     #[test]
     fn impact_is_normalised_by_the_band_and_summarised() {
-        // 4 pre-fault, fault over 4..7 (3 steps), 3 post steps.
+        // 8 pre-fault, fault over 8..11 (3 steps), 3 post steps.
         let values = [
+            10.0,
+            10.0,
+            10.0,
+            10.0,
             10.0,
             10.0,
             10.0,
@@ -546,10 +607,10 @@ mod tests {
             10.0,
             10.0,
         ];
-        let impact = counterfactual(&Flat, &values, FaultWindow { start: 4, end: 7 }, 2).unwrap();
+        let impact = counterfactual(&Flat, &values, FaultWindow { start: 8, end: 11 }, 2).unwrap();
         assert_eq!(impact.forecast.horizon(), 6);
         assert_eq!(impact.samples.len(), 6);
-        assert_eq!(impact.samples[0].index, 4);
+        assert_eq!(impact.samples[0].index, 8);
         assert!(
             (impact.samples[0].impact - 2.0).abs() < 1e-9,
             "14 is two half-widths up"
@@ -559,16 +620,18 @@ mod tests {
         let s = &impact.summary;
         assert!((s.during_mean - 2.5).abs() < 1e-9);
         assert!((s.during_peak - 3.0).abs() < 1e-9);
-        assert_eq!(s.during_peak_index, Some(5));
+        assert_eq!(s.during_peak_index, Some(9));
         assert!((s.during_outside_ratio - 1.0).abs() < 1e-9);
         assert_eq!(s.samples_during, 3);
         assert_eq!(s.samples_post, 3);
         assert!((s.post_mean - (0.5 / 3.0)).abs() < 1e-9);
         assert_eq!(impact.recovery.recovered_at, Some(3));
         assert_eq!(impact.recovery.steps_after_fault, Some(0));
-        assert_eq!(impact.fault, FaultWindow { start: 4, end: 7 });
+        assert_eq!(impact.fault, FaultWindow { start: 8, end: 11 });
         assert_eq!(impact.forecast.provenance.model, "flat");
         assert_eq!(impact.reference, Reference::Baseline);
+        assert_eq!(impact.comparison, Comparison::Usable);
+        assert_eq!(impact.reference_samples, 8);
     }
 
     #[test]
@@ -613,10 +676,10 @@ mod tests {
 
     #[test]
     fn backcast_uses_the_post_phase_as_the_reference() {
-        // No pre-fault samples: fault over 0..3, then eight post samples
+        // No pre-fault samples: fault over 0..3, then nine post samples
         // settling around 10 (the settled ones' 10–90 band is 9.6–10.4).
         let values = [
-            14.0, 16.0, 13.0, 11.5, 10.0, 9.0, 10.0, 10.0, 11.0, 10.0, 10.0,
+            14.0, 16.0, 13.0, 11.5, 10.0, 9.0, 10.0, 10.0, 11.0, 10.0, 10.0, 10.0,
         ];
         let impact = counterfactual(&Flat, &values, FaultWindow { start: 0, end: 3 }, 2).unwrap();
         assert_eq!(impact.reference, Reference::PostBackcast);
@@ -625,13 +688,13 @@ mod tests {
             3,
             "backcast covers the fault window"
         );
-        assert_eq!(impact.samples.len(), 11);
+        assert_eq!(impact.samples.len(), 12);
         assert!(
             (impact.samples[0].impact - 2.0).abs() < 1e-9,
             "flat provider: 14 vs 10±2"
         );
         assert_eq!(impact.summary.samples_during, 3);
-        assert_eq!(impact.summary.samples_post, 8);
+        assert_eq!(impact.summary.samples_post, 9);
         let post = &impact.samples[3];
         assert!(post.lower < 10.0 && post.upper > 10.0);
         assert!(post.observed > post.upper, "11.5 is above the post band");
@@ -735,9 +798,57 @@ mod tests {
         assert_eq!(p.horizon, 4);
     }
 
+    /// Every number that is a multiple of the range is left out.
+    fn has_no_multiple(impact: &Impact) {
+        let summary = &impact.summary;
+        assert!(summary.during_peak.is_nan(), "{summary:?}");
+        assert!(summary.during_mean.is_nan(), "{summary:?}");
+        assert!(summary.post_mean.is_nan(), "{summary:?}");
+        assert!(summary.during_outside_ratio.is_nan(), "{summary:?}");
+        assert_eq!(summary.during_peak_index, None);
+        assert!(impact.samples.iter().all(|s| s.impact.is_nan()));
+    }
+
+    /// A run that passed: its check took 3134 ms longer while the container was
+    /// paused, and the run read it once after that, for it was back. One sample
+    /// has no range, and half a step of it is not one: this read as an impact
+    /// of 6268.
+    #[test]
+    fn one_sample_after_the_fault_is_no_range_to_compare_with() {
+        let values = [80.0, 3_214.0, 81.0, 80.0, 80.0];
+        let fault = FaultWindow { start: 0, end: 4 };
+        let impact = counterfactual(&HoltWinters::new(), &values, fault, 3).unwrap();
+        assert_eq!(impact.comparison, Comparison::TooFewSamples);
+        assert_eq!(impact.reference_samples, 1);
+        has_no_multiple(&impact);
+        assert_eq!(impact.verdict(), Verdict::Undetermined);
+    }
+
+    /// Eight samples are enough to know a range, and seven are not: neither to
+    /// say how far a sample is from it, nor whether the series is back in it. A
+    /// gap is no sample.
+    #[test]
+    fn a_range_takes_eight_samples() {
+        let calm = [10.0, 12.0, 9.0, 11.0, 10.5, 9.5, 11.5];
+        for (last, comparison, verdict) in [
+            (10.0, Comparison::Usable, Verdict::Recovered),
+            (f64::NAN, Comparison::TooFewSamples, Verdict::Undetermined),
+        ] {
+            let mut values = calm.to_vec();
+            values.push(last);
+            values.extend([90.0, 95.0, 10.0, 10.0, 10.0]);
+            let fault = FaultWindow { start: 8, end: 10 };
+            let impact = counterfactual(&Flat, &values, fault, 3).unwrap();
+            assert_eq!(impact.comparison, comparison, "{last}");
+            assert_eq!(impact.verdict(), verdict, "{last}");
+            let has_a_peak = impact.summary.during_peak.is_finite();
+            assert_eq!(has_a_peak, comparison == Comparison::Usable, "{last}");
+        }
+    }
+
     /// An HTTP status probe: 200 before and after, 500 while the fault is on.
     #[test]
-    fn a_flat_probe_gets_a_finite_peak_and_a_degenerate_flag() {
+    fn a_flat_probe_gets_no_multiple_of_its_range_and_keeps_its_timing() {
         let mut values = vec![200.0; 20];
         values.extend([500.0, 500.0, 500.0]);
         values.extend([200.0; 6]);
@@ -745,16 +856,12 @@ mod tests {
         let impact = counterfactual(&HoltWinters::new(), &values, fault, 2).unwrap();
         assert!(impact.degenerate_band);
         assert!(impact.forecast.degenerate_band);
-        // The reference never moved, so the band is the floor: 0.1 % of
-        // 200 each way, and 500 is 1500 of those above it.
-        assert!(
-            (impact.summary.during_peak - 1_500.0).abs() < 1e-3,
-            "{:?}",
-            impact.summary
-        );
-        assert!((impact.summary.during_outside_ratio - 1.0).abs() < 1e-9);
+        // The reference never moved, so the band is a floor of 0.1 % of 200
+        // each way: 500 would read as 1500 times it.
+        assert_eq!(impact.comparison, Comparison::Flat);
+        has_no_multiple(&impact);
         assert_eq!(impact.recovery.steps_after_fault, Some(0));
-        assert!(impact.samples.iter().all(|s| s.impact.is_finite()));
+        assert_eq!(impact.verdict(), Verdict::Recovered);
     }
 
     /// No pre-fault samples and a post phase that is exactly constant: the
@@ -767,14 +874,10 @@ mod tests {
         let impact = counterfactual(&HoltWinters::new(), &values, fault, 2).unwrap();
         assert_eq!(impact.reference, Reference::PostBackcast);
         assert!(impact.degenerate_band);
-        assert!(
-            (impact.summary.during_peak - 2.0).abs() < 1e-6,
-            "a boolean flip is two half-widths: {:?}",
-            impact.summary
-        );
+        assert_eq!(impact.comparison, Comparison::Flat);
+        has_no_multiple(&impact);
         let post = &impact.samples[3];
         assert!(post.upper - post.lower >= 1.0 - 1e-9, "{post:?}");
-        assert!(post.impact.abs() < 1e-9);
         assert_eq!(impact.recovery.steps_after_fault, Some(0));
     }
 
@@ -862,9 +965,10 @@ mod tests {
         let fault = FaultWindow { start: 20, end: 23 };
         let impact = counterfactual(&Line, &values, fault, 3).unwrap();
         assert!(impact.degenerate_band);
-        let post = impact.samples[3].impact;
-        assert!(post > 0.5 && post < 2.0, "{post}");
-        assert!(impact.summary.during_peak < 5_000.0, "{:?}", impact.summary);
+        let post = &impact.samples[3];
+        let widths = (post.observed - post.median) / (post.upper - post.median);
+        assert!(widths > 0.5 && widths < 2.0, "{post:?}");
+        has_no_multiple(&impact);
     }
 
     /// Six of forty baseline samples are thirty second timeouts from an
@@ -882,7 +986,7 @@ mod tests {
         let impact = counterfactual(&Line, &values, fault, 3).unwrap();
         assert_eq!(impact.reference, Reference::Baseline);
         assert_eq!(impact.recovery.recovered_at, None, "{:?}", impact.recovery);
-        let outside = impact.samples[3..].iter().filter(|s| s.impact > 1.0);
+        let outside = impact.samples[3..].iter().filter(|s| s.observed > s.upper);
         assert_eq!(outside.count(), 8, "{:?}", impact.samples);
     }
 

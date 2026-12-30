@@ -200,7 +200,7 @@ mod tests {
 
         let other = addr("127.0.0.1:2");
         std::fs::create_dir(run.record(other)).unwrap();
-        assert!(run.proxy_on(other).is_err(), "it can not be read");
+        assert!(run.proxy_on(other).is_err(), "it cannot be read");
     }
 
     /// A step of the run can write in its folder too: what it put under a name

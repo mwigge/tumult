@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mwigge/tumult/actions/workflows/ci.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/ci.yml)
 [![Coverage](https://github.com/mwigge/tumult/actions/workflows/coverage.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/coverage.yml)
-![Version](https://img.shields.io/badge/version-3.1.3-brightgreen)
+![Version](https://img.shields.io/badge/version-3.1.4-brightgreen)
 ![Rust](https://img.shields.io/badge/rust-1.92.0%2B-orange)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
@@ -15,6 +15,7 @@ machine.
 
 | You want to | Tumult gives you | Read |
 |---|---|---|
+| Test what went wrong last night | A test for each alert and incident of the tools you have | [From an alert to a tested fix](#from-an-alert-to-a-tested-fix) |
 | Learn to test for failure | A tour and four labs in your browser, on small systems made to be broken | [Learn labs](#learn-labs) |
 | Show evidence for DORA, the EU law on digital resilience in finance | One path from a number your users feel to the file your supervisor reads | [From SLI to DORA](#from-sli-to-dora) |
 | Break things without fear | Only listed tools run, one person approves, and every run can be stopped | [How Tumult stays safe](#how-tumult-stays-safe) |
@@ -28,6 +29,12 @@ curl -sSL https://raw.githubusercontent.com/mwigge/tumult/main/install.sh | sh
 It builds the `tumult` CLI, starts the demo in Docker and prints the
 addresses and the password. It needs Git, Make, Docker with Compose v2 and the Buildx
 plugin (Docker Desktop has both), and Rust 1.92.0 or newer.
+
+Tumult is for Linux. On Windows, run it in WSL 2:
+[Tumult on Windows with WSL](docs/get-started/tumult-on-windows-with-wsl.md).
+3.1.3 is the last release for macOS. On a Mac, stay on 3.1.3, use the
+[container images](docs/get-started/other-ways-to-run.md#the-cli-in-a-container)
+or use a Linux machine.
 
 Then follow [Your first hour with Tumult](docs/get-started/first-hour.md).
 To run one experiment, from the `tumult` folder:
@@ -45,6 +52,40 @@ result, with the telemetry, in one DuckDB file, the lake. The web UI Krönika
 shows what the result means and what to test next. The
 [platform walkthrough](https://tumult.rs/guides/platform-walkthrough.html)
 shows every page.
+
+## From an alert to a tested fix
+
+New in 3.1.4. Something went wrong. Tumult suggests a test that repeats it, in
+words that need no manual. You start it, approve it, and see if you cope next
+time.
+
+![From an alert to a passed test: an alert or an incident leads to a suggested test, you read it, start it and approve it, and the run passes](docs/images/3.0/diagrams/flow-alert-to-test.svg)
+
+| ![The page Alerts: a line for each connected tool, and the alerts with the test each one leads to](docs/images/3.1.4/screenshots/alerts.png) | ![The page Resilience: the suggested test at the top, then the risks and the coverage](docs/images/3.0/screenshots/posture.png) |
+|---|---|
+| **Something went wrong.** The alerts and incidents of the tools you have. | **Tumult suggests a test.** What it does, and when it passes. |
+| ![The page of a suggested test: the button Start this test, why, and what it does step by step](docs/images/3.1.4/screenshots/suggested-test.png) | ![The page Performance: a service that will reach its limit, and one that answered slower than usual](docs/images/3.0/screenshots/performance.png) |
+| **Read it, then start it.** Nothing happens before a person approves. | **[Odd behaviour](https://tumult.rs/guides/odd-behaviour.html).** What is not as usual, and what will reach its limit. |
+
+The run says it in words, such as "back in time after 4.1 s, of 10 s allowed". It
+also shows [how fast your monitoring saw it](https://tumult.rs/guides/receive-alerts.html).
+
+Try it in the demo, with made-up incidents, and follow
+[six steps with a picture each](https://tumult.rs/guides/alert-to-passed-test.html):
+
+```bash
+COMPOSE_PROFILES=incident-stand-ins make demo
+```
+
+| Connect | It brings | Tested with |
+|---|---|---|
+| [SigNoz](https://tumult.rs/operate/connect-signoz.html) | Alerts, services, calls, metrics | A real SigNoz |
+| [Grafana](https://tumult.rs/operate/connect-grafana.html) | Alerts. With a Tempo the rest too | A real Grafana, not Grafana Cloud |
+| [Dynatrace](https://tumult.rs/operate/connect-dynatrace.html) | Problems, services, calls, metrics | Our own stand-in only |
+| [PagerDuty](https://tumult.rs/operate/connect-pagerduty.html), [incident.io](https://tumult.rs/operate/connect-incident-io.html) | Incidents and post-mortems | Our own stand-ins only |
+
+A connector reads with a key that can change nothing. Alertmanager and Grafana
+can also [send their alerts](https://tumult.rs/guides/receive-alerts.html).
 
 ## Learn labs
 
@@ -135,7 +176,7 @@ Go deeper: [Security](https://tumult.rs/security/). To report a flaw, read
 | ![The due list of the DR page, with the RTO and RPO of each target](docs/images/3.0/screenshots/dr.png) | ![The scoreboard of a GameDay: the score 0.92, gold, and the achievements](docs/images/3.0/screenshots/gameday-scoreboard.png) |
 |---|---|
 | **[Disaster recovery](https://tumult.rs/guides/disaster-recovery.html).** Time down and data lost, measured. | **[GameDays](https://tumult.rs/guides/gamedays.html).** A day of tests, with a score and teams. |
-| ![A database your services call, found on the Star Map](docs/images/3.0/screenshots/starmap-ext-peer.png) | ![Two versions compared, with a verdict](docs/images/3.0/screenshots/performance.png) |
+| ![A database your services call, found on the Star Map](docs/images/3.0/screenshots/starmap-ext-peer.png) | ![Two versions compared, with a verdict](docs/images/3.0/screenshots/performance-verdicts.png) |
 | **[Star Map](https://tumult.rs/guides/star-map.html).** What you run, and what no one tested. | **[Performance](https://tumult.rs/guides/performance-regression.html).** Did the new version get slower? |
 
 ## AI agents
@@ -151,7 +192,7 @@ TUMULT_DAEMON_URL="$DAEMON" tumult mcp serve --transport http --port 3100
 ```
 
 Over HTTP each user makes a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents)
-in the daemon. A shared token (`TUMULT_MCP_TOKEN`) only reads.
+in the daemon.
 
 Ask "what broke, what is due, and what should we test next?" and the agent
 answers from the facts in your lake, with a link to each. Seven
@@ -190,10 +231,10 @@ Go deeper: [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 ## Upgrading
 
-From 3.1.1, read
-[Upgrade from 3.1.1 to 3.1.2](docs/security/upgrade-to-3-1-2.md): one row for
-each change that asks something of you. 3.1.2 moves the lake from v34 to v37.
-Back up the lake first: a 3.1.1 build refuses a v37 lake.
+From 3.1.3, read
+[Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md): one row for
+each change that asks something of you. 3.1.4 moves the lake from v37 to v43.
+Back up the lake first: a 3.1.3 build refuses a v43 lake.
 
 From an older version, read the
 [release notes](https://tumult.rs/releases/) of each version on the way, and
@@ -211,47 +252,52 @@ cannot reach it.
 |---|---|
 | <http://localhost:14318/> | Krönika. Sign in as `admin` with the password `admin` |
 | <http://localhost:8088/> | The learn labs |
-| <http://localhost:3301/> | SigNoz |
+| <http://localhost:3301/> | SigNoz, with the dashboards of Tumult. Sign in as `admin@tumult.local` with the password `Tumult-local-1` |
 
 The other people of the demo have the same password. `DEMO_PASSWORD` in
 `.env` sets another one for a new demo: see
 [the people of the demo](docs/get-started/see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
+`SIGNOZ_PASSWORD` in `.env` sets another one for SigNoz.
 
-The memory limits add up to 11.5 GB, 4 GB of it for SigNoz. With `SIGNOZ=0`
+The memory limits add up to 11 GB, 3.5 GB of it for SigNoz. With `SIGNOZ=0`
 they add up to 7.5 GB. These are limits, not what the stack uses. `make
 demo` warns when Docker has less memory than the limits. **Measured use**
 is the most each service used after a settled `make demo`, with SigNoz:
 `scripts/proof/memory/measure.sh` reads it from `docker stats` for each
 release.
 
-Measured use in all: 3.2 GB.
+Measured use in all: 2.5 GB.
 
 <details>
 <summary>Every service of the stack, its address and its memory</summary>
 
 | Service | What it is for | Address | Memory limit | Measured use |
 |---|---|---|---|---|
-| `tumultd` | Krönika: the web UI, the API and the store of Tumult. It runs the demo experiments once you approve them | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB | 323 MB |
+| `tumultd` | Krönika: the web UI, the API and the store of Tumult. It runs the demo experiments once you approve them | `127.0.0.1:14318` web UI and API, `127.0.0.1:14317` OTLP | 1.5 GB | 316 MB |
 | `docker-proxy` | The one service with the Docker socket. It passes the Docker calls of the demo steps and refuses every other call | none | 64 MB | 19 MB |
 | `seed` | Fills Krönika with demo runs, a GameDay and SLOs, then stops | none | 512 MB | stops when done |
 | `report` | Saves the reports of Krönika in `demo-out/`, then stops | none | 48 MB | stops when done |
 | `report-folder` | Opens `demo-out/` for `report`, then stops | none | 16 MB | stops when done |
 | `forecastd` | Forecasts for Krönika, only with `COMPOSE_PROFILES=forecast` | none | 2 GB | not started |
-| `signoz` | SigNoz: traces, metrics and dashboards | `127.0.0.1:3301` | 4 GB | 2.5 GB |
-| `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | 98 MB |
-| `tumult-mcp` | The MCP server of Tumult. The tour and your agent ask it for a run, and it asks `tumultd` | `127.0.0.1:3100` | 1 GB | 10 MB |
+| `signoz` | SigNoz: the page with the traces, metrics and dashboards | `127.0.0.1:3301` | 512 MB | 55 MB |
+| `signoz-clickhouse` | The database of SigNoz | none | 2.5 GB | 1.6 GB |
+| `signoz-ingester` | The collector of SigNoz: makes the tables, then writes what it gets to the database | none | 512 MB | 108 MB |
+| `dynatrace-stand-in` | A small server of our own in the place of Dynatrace, with made-up values, only with `COMPOSE_PROFILES=dynatrace-stand-in` | `127.0.0.1:3302` | 64 MB | not started |
+| `incident-stand-ins` | A small server of our own in the place of PagerDuty and incident.io, with made-up incidents, only with `COMPOSE_PROFILES=incident-stand-ins` | `127.0.0.1:3303` | 64 MB | not started |
+| `tumult-collector` | Sends the traces to SigNoz and to Krönika | `127.0.0.1:18888` its own metrics | 1 GB | 78 MB |
+| `tumult-mcp` | The MCP server of Tumult. The tour and your agent ask it for a run, and it asks `tumultd` | `127.0.0.1:3100` | 1 GB | 12 MB |
 | `tumult-mcp-volumes` | Gives the volumes of `tumult-mcp` to its user, then stops | none | 64 MB | stops when done |
 | `demo-app` | An order service to test | `127.0.0.1:8080` | 256 MB | 6 MB |
-| `demo-traffic` | Steady load on the order service | none | 128 MB | 2 MB |
-| `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB | 39 MB |
-| `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB | 21 MB |
-| `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB | 3 MB |
-| `labs` | The learn labs: the labs shell, with the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/` and the resilience lab at `/resilience/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB | 48 MB |
-| `chaos-target` | The small API the chaos lab breaks. In the resilience lab it is the payment provider of the shop | none | 128 MB | 16 MB |
-| `shop` | The small shop the performance lab puts under load. In a run of the resilience lab it also calls `dr-orders`, or `chaos-target` as its payment provider, for each checkout | none | 128 MB | 21 MB |
-| `lab-pg-primary` | The Postgres primary the DR lab backs up, breaks and restores | none | 384 MB | 46 MB |
-| `lab-pg-standby` | A standby of that primary, for the failover lessons of the DR lab | none | 384 MB | 53 MB |
-| `dr-orders` | An orders app that writes to the DR pair, so the DR lab can measure what a loss costs | none | 128 MB | 30 MB |
+| `demo-traffic` | Steady load on the order service | none | 128 MB | 1 MB |
+| `demo-postgres` | The database of the order service | `127.0.0.1:5433` | 384 MB | 33 MB |
+| `demo-postgres-standby` | A standby of that database, for failover tests | none | 384 MB | 22 MB |
+| `demo-sshd` | An SSH server to test | `127.0.0.1:2222` | 128 MB | 4 MB |
+| `labs` | The learn labs: the labs shell, with the tour at `/tour/`, the chaos lab at `/chaos/`, the performance lab at `/perf/`, the DR lab at `/dr/` and the resilience lab at `/resilience/`. Each run is saved in Krönika | `127.0.0.1:8088` | 768 MB | 62 MB |
+| `chaos-target` | The small API the chaos lab breaks. In the resilience lab it is the payment provider of the shop | none | 128 MB | 18 MB |
+| `shop` | The small shop the performance lab puts under load. In a run of the resilience lab it also calls `dr-orders`, or `chaos-target` as its payment provider, for each checkout | none | 128 MB | 22 MB |
+| `lab-pg-primary` | The Postgres primary the DR lab backs up, breaks and restores | none | 384 MB | 45 MB |
+| `lab-pg-standby` | A standby of that primary, for the failover lessons of the DR lab | none | 384 MB | 36 MB |
+| `dr-orders` | An orders app that writes to the DR pair, so the DR lab can measure what a loss costs | none | 128 MB | 31 MB |
 | `chaos-setup` | Makes the key the labs and their targets share, then stops | none | 64 MB | stops when done |
 | `dr-setup` | Makes the passwords of the DR pair, then stops | none | 64 MB | stops when done |
 | `lab-setup` | Makes the lab users of Krönika (`learner`, `reviewer`), a second admin (`second-admin`), the token the labs save their runs with and a token of `learner` for the drill by hand and the plan of a fix of the DR lab, and the token the tour calls `tumult-mcp` with, then stops | none | 64 MB | stops when done |
@@ -278,7 +324,7 @@ The install also starts test targets for `tumult run examples/...`
 
 Leave parts out:
 
-- `SIGNOZ=0 make demo`, or `SIGNOZ=0` in `.env`: no SigNoz, and 4 GB less.
+- `SIGNOZ=0 make demo`, or `SIGNOZ=0` in `.env`: no SigNoz, and 3.5 GB less.
 - `TUMULT_SKIP_DEMO=1`: the install starts no container: no demo stack
   and no targets, and it needs no Docker
   (`curl ... | TUMULT_SKIP_DEMO=1 sh`).
@@ -306,7 +352,7 @@ check out its tag:
 
 ```bash
 git fetch --tags
-git checkout v3.1.3
+git checkout v3.1.4
 make demo
 ```
 

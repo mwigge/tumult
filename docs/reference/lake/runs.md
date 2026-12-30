@@ -51,6 +51,7 @@ One row per run of an experiment, from its journal.
 | `requested_by` | `VARCHAR` | yes | Who asked the daemon for the run. NULL on a run the daemon did not run, and on rows stored before schema v36. | `olga` |
 | `approved_by` | `VARCHAR` | yes | Who approved the run. The same name as requested_by when the person who asked approved it, outside production. NULL when it needed no approval, and when an admin started it by break-glass. | `root` |
 | `break_glass_by` | `VARCHAR` | yes | The admin who started the run without an approval. | `NULL` |
+| `planned_outages` | `VARCHAR` | yes | What each guard with back_within_s measured, as a JSON list: the guard, how long it gave the target, and after how many seconds it was down and back. NULL when no guard waited for an outage, and on rows stored before schema v43. | `[{"guard":"db-guard","allowed_s":10.0,"down_after_s":1.0,"back_after_s":5.1}]` |
 
 ## `activity_results`
 
@@ -161,6 +162,31 @@ One row per edge of the ChaosGraph: a link from one node to another, written by 
 | `run_id` | `VARCHAR` | no | The run that wrote the edge. A fixed id such as `__coverage_gaps__` or `__topology__` for edges no run wrote. | `b09beb93-c844-4d46-a631-64bdc94d9c75` |
 | `ts` | `BIGINT` | no | When the run that wrote the edge started, in ns since 1970 UTC. 0 for coverage gap edges. | `1797611217688391000` |
 | `attrs` | `JSON` | yes | More facts about the edge, as JSON, such as the strength of an evidences edge. | `{}` |
+
+## `topology_services`
+
+One row per service that one source of the declared topology declares. A service of two sources has two rows, and one node in graph_nodes.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `source` | `VARCHAR` | no | Who declares it: file for an import that names no source, else the name the import gave. | `team-shop` |
+| `service` | `VARCHAR` | no | The name of the service. Its node is `svc:` and this name. | `checkout` |
+| `owner` | `VARCHAR` | yes | The owner this source names. NULL when it names none. | `team-shop` |
+| `tier` | `VARCHAR` | yes | The tier this source names. NULL when it names none. | `service` |
+| `position` | `BIGINT` | no | The place of the service in the file of the source. | `0` |
+| `imported_at_ns` | `BIGINT` | yes | When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.4. | `1798383845000000000` |
+
+## `topology_dependencies`
+
+One row per dependency that one source of the declared topology declares. It is one depends_on edge in graph_edges, whatever the number of its sources.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `source` | `VARCHAR` | no | Who declares it, as in topology_services. | `team-shop` |
+| `service` | `VARCHAR` | no | The service that needs the other one. | `checkout` |
+| `depends_on` | `VARCHAR` | no | The service it needs. | `ledger` |
+| `position` | `BIGINT` | no | The place of the dependency in the file of the source. | `0` |
+| `imported_at_ns` | `BIGINT` | yes | When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.4. | `1798383845000000000` |
 
 ## `agentic_runs`
 

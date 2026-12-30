@@ -40,7 +40,8 @@ mod tests {
     fn every_read_of_a_pipe_ends_however_many_wait() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("pipe");
-        let made = std::process::Command::new("mkfifo")
+        // A full path: other tests of this process change the environment.
+        let made = std::process::Command::new("/usr/bin/mkfifo")
             .arg(&path)
             .status()
             .unwrap();

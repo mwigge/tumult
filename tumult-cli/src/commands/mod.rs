@@ -9,6 +9,7 @@ mod autopilot;
 mod change;
 mod chaosgraph;
 mod compliance;
+mod connector;
 mod daemon_client;
 mod dora;
 mod events;
@@ -92,6 +93,7 @@ pub use chaosgraph::{
     cmd_chaosgraph_coverage_gaps, cmd_chaosgraph_neighbors, cmd_chaosgraph_query,
 };
 pub use compliance::cmd_compliance;
+pub use connector::{cmd_connector_check, cmd_connector_list};
 pub use dora::{
     cmd_dora_export_catalog, cmd_dora_export_oscal, cmd_dora_export_results, ResultsQuery,
 };
@@ -102,8 +104,9 @@ pub use new::{cmd_new, cmd_templates};
 pub use org::cmd_org_check;
 pub use roi::{cmd_roi_export, cmd_roi_import, cmd_roi_reconcile, cmd_roi_remove};
 pub use topology::{
-    cmd_topology_discover_k8s, cmd_topology_import, cmd_topology_lineage, cmd_topology_map,
-    cmd_topology_recommend, cmd_topology_suggest, SuggestRange,
+    cmd_topology_discover_k8s, cmd_topology_import, cmd_topology_lineage, cmd_topology_list,
+    cmd_topology_map, cmd_topology_recommend, cmd_topology_remove, cmd_topology_suggest,
+    SuggestRange,
 };
 pub use trend::{cmd_export, cmd_trend};
 pub use types::{

@@ -216,6 +216,11 @@ async fn the_cli_the_mcp_server_and_the_daemon_refuse_the_same_files_with_the_sa
             said.contains(" --policy <file>"),
             "{what}: {said}"
         );
+        // A folder that others may write: the CLI names it, a service only
+        // says that there is one.
+        let reason = reason
+            .split_once(". Tumult skipped at least one of those folders")
+            .map_or(reason, |(reason, _)| reason);
         assert!(
             file.starts_with(". <file> is the tool policy file"),
             "{said}"

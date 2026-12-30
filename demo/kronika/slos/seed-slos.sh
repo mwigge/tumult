@@ -13,12 +13,20 @@
 # day, 3 days ago. Then admin saves the SLOs and bob activates two of them
 # (the person who saves a draft may not activate it).
 #
+# The spans say that they are made up: their resource has the attribute
+# tumult.synthetic=true. Nothing sends such spans on to SigNoz.
+#
 # The OTLP/HTTP endpoint takes protobuf only, and this image has no Python,
 # so the request is encoded here: the shell writes each byte as an octal
 # escape into a text file, and one printf turns the file into the bytes.
 #
-# The script does nothing when the first SLO exists already, so a second
-# run of the seed adds no second copy of the spans.
+# The script sends nothing for them when the first SLO exists already, so a
+# second run of the seed adds no second copy of the spans.
+#
+# A fourth SLO, made-up-search-speed, is the limit that the page Performance
+# shows for the made-up service made-up-search. tumultd of a demo writes the
+# hours of that service by itself (tumult-api/src/odd/made_up.rs), and no span
+# of it is ever sent, so the page SLOs has nothing to count for it.
 #
 # Usage: seed-slos.sh <api-base> <admin-auth-header> <approver-auth-header>
 #        seed-slos.sh --print-day <days-ago>   write the request of one day to stdout
@@ -36,6 +44,7 @@ NOW_S=${SEED_NOW_S:-$(date -u +%s)}
 SERVICE=api-worker
 ENVIRONMENT=demo
 FIRST_SLO=api-worker-jobs-availability
+MADE_UP_SLO=made-up-search-speed
 
 fail() {
   echo "=== seed: slos FAILED: $*" >&2
@@ -83,6 +92,11 @@ kv_string() {
 kv_int() {
   field 1 "$(esc "$1")"
   field 2 "\\030$(varint "$2")"
+}
+# KeyValue with the value true.
+kv_true() {
+  field 1 "$(esc "$1")"
+  field 2 "\\020\\001"
 }
 
 # ── One day of requests ───────────────────────────────────────────────────
@@ -167,6 +181,7 @@ RESOURCE=$(field 1 "$(
   field 1 "$(kv_string service.name "$SERVICE")"
   field 1 "$(kv_string service.version 1.4.2)"
   field 1 "$(kv_string deployment.environment.name "$ENVIRONMENT")"
+  field 1 "$(kv_true tumult.synthetic)"
 )")
 
 if [ "${1:-}" = "--print-day" ]; then
@@ -196,9 +211,20 @@ call() {
   esac
 }
 
-code=$(curl -s -o /dev/null -w '%{http_code}' -H "$AUTH" "$API/slos/$FIRST_SLO") \
-  || fail "GET /slos/$FIRST_SLO: daemon unreachable"
-if [ "$code" = 200 ]; then
+# Whether the daemon has the SLO $1.
+has_slo() {
+  code=$(curl -s -o /dev/null -w '%{http_code}' -H "$AUTH" "$API/slos/$1") \
+    || fail "GET /slos/$1: daemon unreachable"
+  [ "$code" = 200 ]
+}
+
+if ! has_slo "$MADE_UP_SLO"; then
+  call POST /slos "$AUTH" "$DIR/made-up/search-speed.json" >/dev/null
+  call POST "/slos/$MADE_UP_SLO/activate" "$APPROVER_AUTH" >/dev/null
+  echo "=== seed: the limit of made-up-search on the page Performance"
+fi
+
+if has_slo "$FIRST_SLO"; then
   echo "=== seed: the demo SLOs exist already, nothing to do"
   exit 0
 fi

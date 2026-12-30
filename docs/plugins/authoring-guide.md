@@ -84,10 +84,10 @@ A step finds only the programs its function lists.
 
 | The program | What happens |
 |---|---|
-| In a folder of the system path: `/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin`, `/usr/bin`, `/sbin`, `/bin` | Found. On macOS the path starts with the two Homebrew folders, `/opt/homebrew/bin` and `/opt/homebrew/sbin`, which the user who installed Homebrew owns, not root |
+| In a folder of the system path: `/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin`, `/usr/bin`, `/sbin`, `/bin` | Found |
 | In a folder the operator lists under `step_path` in the tool policy | Found. The list takes the place of the system path, so it holds the system folders too |
 | In another folder, such as `/snap/bin`, `/opt/<tool>/bin` or a Nix profile | Not found, and the step names it. Link it into a folder of the system path, or let the operator list its folder |
-| In a folder that the group or others may write, or that another user owns (not root, not the user of Tumult) | Not found: the folder is left out. On macOS the group `admin` may write it, as Homebrew sets its folders up: its members may become root anyway |
+| In a folder that the group or others may write, or that another user owns (not root, not the user of Tumult) | Not found: the folder is left out. |
 | A wrapper that starts its own name again through `PATH`, in the same process | Stopped, with a message that names it and its path. In a new process it runs as usual |
 | An interpreter, such as `sh` or `python3` | Found when listed. It can run any code, so an admin who allows the plugin trusts it in full |
 
@@ -135,7 +135,7 @@ Keep `TUMULT_RUN_DIR` in the environment of the process: Tumult signals only a
 process that shows it. Always claim the session of a program that sets its
 title, such as `sshd`, nginx, PostgreSQL or Redis: the title writes over the
 environment, and without a claim nothing shows that it comes from the run. With
-the claim the run waits for a person, and its stop function must end it. A run with a process that Tumult can not end waits in
+the claim the run waits for a person, and its stop function must end it. A run with a process that Tumult cannot end waits in
 `rollback_pending`: see
 [When a run says that it is done](../architecture/runs-and-approvals.md#when-a-run-says-that-it-is-done).
 

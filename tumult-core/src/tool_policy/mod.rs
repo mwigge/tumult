@@ -43,9 +43,9 @@ pub use file::{
 };
 pub use folder::{load_folder_refusal, refuse_system_folder, SYSTEM_FOLDERS};
 pub use http::{
-    body_regex, body_regex_window, carries_server_value, is_a_client_header, is_a_header_token,
-    HostPattern, HttpRule, HttpRules, Seat, BODY_REGEX_CAP, BODY_REGEX_SIZE, BODY_REGEX_WINDOW,
-    CARRIES_SERVER_VALUE, HTTP_PLUGIN,
+    address_kind, body_regex, body_regex_window, carries_server_value, is_a_client_header,
+    is_a_header_token, AddressKind, HostPattern, HttpRule, HttpRules, Seat, BODY_REGEX_CAP,
+    BODY_REGEX_SIZE, BODY_REGEX_WINDOW, CARRIES_SERVER_VALUE, HTTP_PLUGIN,
 };
 pub use install_in::{AskedBy, PackageRecord};
 pub use judge::{
@@ -62,7 +62,7 @@ pub use service_entry::{
     split_entry, ServiceEntry, EVERY_ADDRESS, EVERY_ADDRESS_ENTRIES, VALUE_ENTRIES,
 };
 pub use sources::{
-    secret_folder_refusal, SourceRule, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER,
+    read_key_file, secret_folder_refusal, SourceRule, HOW_TO_ALLOW_ENV, HOW_TO_ALLOW_SECRET_FOLDER,
     SECRET_FILE_CAP,
 };
 pub use targets::{

@@ -108,7 +108,7 @@ fn data_loss_correct(estimate: &Estimate, objectives: Option<&ObjectiveOutcome>)
 
 /// Run every hypothesis probe once, returning the sample results and
 /// whether all probes passed their tolerance in this round.
-fn sample_probe_round(
+pub(super) fn sample_probe_round(
     hypothesis: &Hypothesis,
     executor: &dyn ActivityExecutor,
 ) -> (Vec<ActivityResult>, bool) {
@@ -149,7 +149,7 @@ pub(crate) fn samples_for_journal(
 }
 
 /// The number a sample read, when its probe reads one.
-fn reading_of(sample: &ActivityResult, reads_number: bool) -> Option<f64> {
+pub(super) fn reading_of(sample: &ActivityResult, reads_number: bool) -> Option<f64> {
     if !reads_number {
         return None;
     }
@@ -158,7 +158,7 @@ fn reading_of(sample: &ActivityResult, reads_number: bool) -> Option<f64> {
 
 /// Whether the probe `name` of `hypothesis` has a tolerance that reads a
 /// number.
-fn reads_number(hypothesis: &Hypothesis, name: &str) -> bool {
+pub(super) fn reads_number(hypothesis: &Hypothesis, name: &str) -> bool {
     hypothesis
         .probes
         .iter()
@@ -172,7 +172,7 @@ fn reads_number(hypothesis: &Hypothesis, name: &str) -> bool {
 }
 
 /// Append one round of samples to the per-probe map.
-fn append_round(per_probe: &mut ProbeSampleMap, round: Vec<ActivityResult>) {
+pub(super) fn append_round(per_probe: &mut ProbeSampleMap, round: Vec<ActivityResult>) {
     for sample in round {
         per_probe
             .entry(sample.name.clone())

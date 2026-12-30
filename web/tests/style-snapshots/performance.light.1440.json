@@ -127,6 +127,16 @@
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚑ Incidents\" > span": {
       "display": "block"
     },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚠ Alerts\"": {
+      "color": "rgb(59, 71, 81)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚠ Alerts\" > span": {
+      "display": "block"
+    },
     "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◴ SLOs\"": {
       "color": "rgb(59, 71, 81)",
       "display": "flex",
@@ -337,6 +347,100 @@
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
       "display": "block"
+    },
+    "div.shell > main[main].main > section.panel": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px",
+      "margin": "0px 0px 16px"
+    },
+    "div.shell > main[main].main > section.panel > h2[heading] \"ODD BEHAVIOUR AND LIMITS\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list]": {
+      "display": "grid",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > strong[strong]": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > span.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph]": {
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] > a[link] \"orders-fast\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > strong[strong]": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > span.dim": {
+      "color": "rgb(97, 109, 121)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph]": {
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph].dim": {
+      "color": "rgb(97, 109, 121)",
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph].dim > a[link] \"Stop the cache\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > p[paragraph].dim": {
+      "color": "rgb(97, 109, 121)",
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > p[paragraph].dim > a[link] \"How Tumult compares\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > details[group]": {
+      "font-size": "12px",
+      "display": "block",
+      "margin": "12px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > details[group] > summary[DisclosureTriangle] \"1 series has too little history: 3 weeks…\"": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > section.panel > details[group] #2": {
+      "font-size": "12px",
+      "display": "block",
+      "margin": "12px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > details[group] #2 > summary[DisclosureTriangle] \"The next 7 days of 2 series\"": {
+      "display": "list-item"
     },
     "div.shell > main[main].main > div.controls": {
       "display": "flex",

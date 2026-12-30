@@ -128,7 +128,7 @@ A view. One row per entity and environment: its newest row of `entity_versions`,
 
 ## `incident_latest`
 
-A view. One row per incident, a pair of LEI and reference: its newest version. A version is newer when its stage ranks higher, then when it was sent later, then when it was stored later.
+A view. One row per incident that a legal entity reported, a pair of LEI and reference: its newest version. A version is newer when its stage ranks higher, then when it was sent later, then when it was stored later.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|

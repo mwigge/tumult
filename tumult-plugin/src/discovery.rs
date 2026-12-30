@@ -250,7 +250,7 @@ fn read_admin_plugin(folder: &Path, listed: &str) -> Result<DiscoveredPlugin, Re
     // The guard and the read see one folder: its real path.
     let real = std::fs::canonicalize(folder).map_err(|error| {
         unknown(format!(
-            "the plugin folder {} can not be read: {error}",
+            "the plugin folder {} cannot be read: {error}",
             folder.display()
         ))
     })?;

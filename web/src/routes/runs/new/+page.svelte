@@ -238,8 +238,7 @@
             <tbody>
                 {#each entries as e (e.id)}
                     <tr
-                        class="clickable"
-                        class:selected={selectedId === e.id}
+                        class={['clickable', { selected: selectedId === e.id }]}
                         onclick={onRow(() => select(e.id))}
                     >
                         <td style="color: var(--accent)">{selectedId === e.id ? '●' : '○'}</td>
@@ -324,7 +323,7 @@
             {/if}
             <PlanRefusals refusals={dry.refusals ?? []} />
         {:else if dry && dry.valid}
-            {@const plan = dry.plan}
+            {const plan = $derived(dry.plan)}
             {#if dry.execution_context}
                 <p>
                     Environment: <b>{dry.execution_context.env}</b> · Target: {dry.execution_context

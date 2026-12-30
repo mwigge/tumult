@@ -70,12 +70,16 @@
 //!   compatibility view of the Star Map: nodes from `service_name` and the
 //!   target system of the naming contract (ids as on the Star Map),
 //!   edges from parent→child span joins and service→target calls.
-//! * `POST /api/topology` (Admin, unscoped): a topology TOML in the body
-//!   replaces the declared topology, as `tumult topology import` does
-//!   while the daemon is stopped. `400` names what the parser refused.
-//! * `GET /api/topology/suggest?range=` (Operator, unscoped): the
-//!   declared topology with the calls between services it does not
-//!   declare, as a topology TOML to review before `tumult topology
+//! * `POST /api/topology?source=` (Admin, unscoped): a topology TOML in the
+//!   body replaces what the source declared, `file` when none is named, as
+//!   `tumult topology import` does while the daemon is stopped. `400` names
+//!   what the parser refused.
+//! * `GET /api/topology/sources` (Viewer, unscoped): who declared what.
+//!   `DELETE /api/topology/sources/{source}` (Admin, unscoped) takes away
+//!   what one source declared.
+//! * `GET /api/topology/suggest?range=&source=` (Operator, unscoped): what
+//!   one source declares with the calls between services that no source
+//!   declares, as a topology TOML to review before `tumult topology
 //!   import`. Nothing is stored.
 //! * `GET /api/slo/suggest?service=&range=`: the SLIs the entry spans or
 //!   the request histogram of each service propose, each as an SLO to
@@ -169,6 +173,14 @@
 //!   a new version deployed, from a person or a CI job; `GET
 //!   /api/changes?service=&environment=&from=&to=&limit=` lists them,
 //!   newest first. See `handlers::changes`.
+//! * `POST /api/alerts/alertmanager` (a token for alerts, and nothing
+//!   else): the alerts of Prometheus Alertmanager or Grafana, for the
+//!   environment of the token. `GET /api/alerts` (Viewer) lists them with
+//!   the run each was noticed in. See `handlers::alerts`.
+//! * `GET /api/connectors` (Viewer): how far each connector is with the tool
+//!   it reads, such as `SigNoz`. See `handlers::connectors`.
+//! * `GET /api/odd-behaviour?environment=` (Viewer): the services that are
+//!   not as usual or on their way to a limit. See `odd`.
 //! * `GET /api/dora?lei=&profile=&by=entity|org&env=` — DORA coverage per
 //!   article and function of one legal entity, each number with its
 //!   unknown share, the expectation table (expected against actual
@@ -307,6 +319,7 @@ pub mod manual;
 pub mod manual_files;
 pub mod manual_plans;
 pub mod mcp_reads;
+mod odd;
 pub mod registry;
 mod release;
 pub mod runs;
@@ -325,6 +338,8 @@ use axum::extract::DefaultBodyLimit;
 use axum::routing::{delete, get, post};
 use axum::Router;
 
+pub use handlers::alerts::{found_alerts, AlertLabels, FoundAlert, MAX_ALERTS};
+pub use handlers::connectors::{ConnectorsFile, KnownConnector};
 use handlers::entities::{entities, entity_history, purge_entities};
 use handlers::experiments::{dimensions, experiment_detail, experiment_windows, experiments};
 use handlers::logs::{logs, logs_volume};
@@ -334,8 +349,10 @@ use handlers::reports::{
     generate_report, generate_report_v2, get_report, get_report_v2_html, get_report_v2_pdf,
     list_reports, list_reports_v2, scores, scores_tree,
 };
+pub use handlers::starmap::RUNNER_SERVICES;
 use handlers::topology::topology;
 use handlers::traces::{trace_detail, trace_durations, traces};
+pub use odd::made_up::{made_up_hours, MADE_UP_SOURCE};
 
 /// Shared handler state: where the store, metric definitions and rendered
 /// reports live, plus the LLM client for `/api/ask`, the org tree for
@@ -385,6 +402,12 @@ pub struct ApiState {
     entity_events: bool,
     /// The tokens for MCP made in the last minute, by user.
     mcp_creations: Arc<auth::McpCreations>,
+    /// Which labels of an alert name its service and its environment.
+    alert_labels: Arc<AlertLabels>,
+    /// How many alerts the receiver takes at once.
+    alert_gate: Arc<handlers::alerts::gate::Gate>,
+    /// The tools of others that this daemon reads.
+    connectors: Arc<ConnectorsFile>,
 }
 
 impl ApiState {
@@ -436,7 +459,17 @@ impl ApiState {
             starmap_cache: Arc::default(),
             entity_events: false,
             mcp_creations: Arc::default(),
+            alert_labels: Arc::default(),
+            alert_gate: Arc::default(),
+            connectors: Arc::default(),
         }
+    }
+
+    /// Say how the connectors of `connectors` are on `GET /api/connectors`.
+    #[must_use]
+    pub fn with_connectors(mut self, connectors: ConnectorsFile) -> Self {
+        self.connectors = Arc::new(connectors);
+        self
     }
 
     /// Score with this runtime (org file, manifests, response cache).
@@ -645,6 +678,13 @@ impl ApiState {
         }
     }
 
+    /// Read the service and the environment of an alert from these labels.
+    #[must_use]
+    pub fn with_alert_labels(mut self, labels: AlertLabels) -> Self {
+        self.alert_labels = Arc::new(labels);
+        self
+    }
+
     /// Point the passive risk scanner at a directory of Kubernetes manifests.
     #[must_use]
     pub fn with_manifests_dir(mut self, dir: Option<PathBuf>) -> Self {
@@ -698,6 +738,7 @@ impl ApiState {
             secure_cookies,
         )
         .with_manifests_dir(manifests_dir.clone())
+        .with_alert_labels(AlertLabels::from_env())
         .with_score_runtime(Arc::new(
             score::ScoreRuntime::open(
                 score_org_file,
@@ -817,6 +858,11 @@ fn routes() -> Router<ApiState> {
                 )),
         )
         .route("/api/topology/suggest", get(handlers::topology::suggest))
+        .route("/api/topology/sources", get(handlers::topology::sources))
+        .route(
+            "/api/topology/sources/{source}",
+            delete(handlers::topology::remove),
+        )
         .route("/api/slo/suggest", get(handlers::slo::suggest))
         .route(
             "/api/slos",
@@ -847,6 +893,22 @@ fn routes() -> Router<ApiState> {
         .route(
             "/api/changes",
             get(handlers::changes::list).post(handlers::changes::record),
+        )
+        .route("/api/alerts", get(handlers::alerts::list))
+        .route("/api/connectors", get(handlers::connectors::list))
+        .route("/api/odd-behaviour", get(odd::behaviour))
+        .route(
+            "/api/alerts/alertmanager",
+            post(handlers::alerts::receive)
+                .layer(DefaultBodyLimit::max(handlers::alerts::MESSAGE_MAX_BYTES)),
+        )
+        .route(
+            "/api/alerts/suggestions",
+            get(handlers::alerts::suggestions::list),
+        )
+        .route(
+            "/api/alerts/suggestions/{id}/put-away",
+            post(handlers::alerts::suggestions::put_away),
         )
         .route("/api/forecast", get(forecast::forecast))
         .route("/api/runs/{id}/impact", get(forecast::run_impact))
@@ -894,6 +956,18 @@ fn routes() -> Router<ApiState> {
             "/api/incidents/{lei}/{reference}/links",
             post(handlers::incidents::add_link).delete(handlers::incidents::remove_link),
         )
+        .route(
+            "/api/incidents/{lei}/{reference}/causes",
+            get(handlers::incidents::causes::list)
+                .post(handlers::incidents::causes::confirm)
+                .delete(handlers::incidents::causes::withdraw),
+        )
+        .route(
+            "/api/incidents/{lei}/{reference}/causes/read",
+            post(handlers::incidents::causes::read).layer(DefaultBodyLimit::max(
+                handlers::incidents::causes::READ_MAX_BYTES,
+            )),
+        )
         .route("/api/perf/{target}", get(handlers::perf::perf))
         .route("/api/perf/{target}/version", get(handlers::perf::version))
         .route("/api/perf/{target}/verdicts", post(handlers::perf::store))
@@ -940,6 +1014,7 @@ fn routes() -> Router<ApiState> {
         .route("/api/authoring/scaffold", post(authoring::scaffold))
         .route("/api/backlog", get(backlog::backlog))
         .route("/api/candidates", get(drafts::candidates))
+        .route("/api/candidates/{id}", get(drafts::candidate))
         .route("/api/drafts", post(drafts::create))
         .route("/api/drafts/{id}", get(drafts::detail))
         .route("/api/registry", get(runs::registry_list))

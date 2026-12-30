@@ -467,7 +467,15 @@ async fn stop_queued_run_cancels_before_start() {
     gate.wait().await;
     await_state(&fx, &r1, run_state::RUNNING).await;
     let r2 = queue.enqueue(request(), None).await.unwrap();
+    // What a daemon that is told to stop waits for: not a run that waits for
+    // a person, which a restart keeps.
+    let asked = queue
+        .request_gated(request(), crate::approvals::Tier::T3, None)
+        .await
+        .unwrap();
+    assert_eq!(queue.unfinished().unwrap(), [r1.clone(), r2.clone()]);
     queue.stop(&r2, None).await.unwrap();
+    assert_eq!(queue.unfinished().unwrap(), std::slice::from_ref(&r1));
     gate.release();
 
     assert_eq!(await_terminal(&fx, &r2).await, run_state::ABORTED);
@@ -476,6 +484,8 @@ async fn stop_queued_run_cancels_before_start() {
     assert_eq!(await_terminal(&fx, &r1).await, run_state::PASSED);
     // r2 never executed anything: only r1's three method steps ran.
     assert_eq!(fx.executed.lock().unwrap().len(), 3);
+    assert!(queue.unfinished().unwrap().is_empty());
+    assert_eq!(run_row(&fx, &asked)["state"], run_state::PENDING_APPROVAL);
 }
 
 #[tokio::test]

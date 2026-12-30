@@ -57,7 +57,7 @@ runs inside that container, as `docker exec` does, and the step takes no
 
 ### Named questions
 
-`query-scalar` asks one question from a fixed list. A step can not give
+`query-scalar` asks one question from a fixed list. A step cannot give
 SQL.
 
 | `question` | The answer |
@@ -386,7 +386,7 @@ container, so the machine that runs Tumult needs none. `runtime` is `docker`
 (the default) or `podman`.
 
 A newer MariaDB client, such as the one of Debian 13, Fedora or Arch Linux,
-refuses a server whose certificate it can not check: `TLS/SSL error:
+refuses a server whose certificate it cannot check: `TLS/SSL error:
 self-signed certificate`. The machine that runs Tumult decides that in a file
 of the client, such as `/etc/mysql/conf.d/tumult.cnf`:
 

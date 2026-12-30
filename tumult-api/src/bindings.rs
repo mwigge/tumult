@@ -56,13 +56,13 @@ fn require_a_person_who_may(principal: &Principal) -> Result<(), ApiError> {
     let (reason, words) = if principal.is_an_agent() {
         (
             "agent_not_allowed",
-            "An agent can not change which tests are allowed, also not for its user. Open the \
+            "An agent cannot change which tests are allowed, also not for its user. Open the \
              page Approvals in Krönika and decide there.",
         )
     } else {
         (
             "not_an_admin_of_every_environment",
-            "You can not change which tests are allowed: only an admin who may act in every \
+            "You cannot change which tests are allowed: only an admin who may act in every \
              environment can. Ask one of them.",
         )
     };
@@ -106,6 +106,7 @@ fn shown(binding: &Binding) -> Value {
         "bound_by": binding.bound_by,
         "bound_at_ns": binding.bound_at_ns,
         "with_token": binding.with_token,
+        "vars": binding.vars,
     })
 }
 
@@ -153,6 +154,7 @@ pub async fn create(
         version: Some(def.content_hash),
         tools: Some(tools),
         with_token: principal.by_token,
+        vars: req.vars.into_iter().collect(),
     };
     let db_path = std::sync::Arc::clone(&state.db_path);
     let (binding, changed) = on_the_file(move || bindings::add(&db_path, new))

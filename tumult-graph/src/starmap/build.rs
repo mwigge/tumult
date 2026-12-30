@@ -8,10 +8,14 @@ use super::concentration::critical_or_important;
 use super::graph::Graph;
 use super::ids;
 use super::input::{
-    CallRow, DeploymentRow, Details, FunctionRow, HostRow, ObjectRow, PeerRow, RunRow, ServiceRow,
-    SloRow, StarInputs, SystemRow, WorkloadRow, ENTITY_LABEL,
+    CallRow, DeploymentRow, Details, FunctionRow, HostRow, ObjectRow, OutsideCallRow,
+    OutsideServiceRow, PeerRow, RunRow, ServiceRow, SloRow, StarInputs, SystemRow, WorkloadRow,
+    ENTITY_LABEL,
 };
-use super::model::{DetailKey, EdgeSource, Flag, Gap, Posture, StarKind, StarNode, StarRel};
+use super::model::{
+    DetailKey, EdgeSource, Flag, Gap, Posture, SeenBy, StarKind, StarNode, StarRel,
+};
+use crate::topology::sources_differ;
 
 /// Id of the organisation root.
 pub(super) const ROOT: &str = "org:";
@@ -320,6 +324,7 @@ impl<'a> Builder<'a> {
         self.add_depends();
         self.add_functions();
         self.add_slos();
+        self.add_outside();
         self.add_covers();
         self.add_gaps();
     }
@@ -1082,6 +1087,118 @@ impl<'a> Builder<'a> {
             self.graph
                 .link(&from, StarRel::DependsOn, &to, EdgeSource::Declared);
         }
+        self.add_declared_by();
+    }
+
+    /// What other tools saw: the services first, so that a call finds both
+    /// of its ends whatever the order of the rows. It declares nothing, and
+    /// it changes no count of the telemetry of Tumult.
+    fn add_outside(&mut self) {
+        let inputs = self.inputs;
+        let mut services: Vec<&OutsideServiceRow> = inputs.outside_services.iter().collect();
+        services.sort_by(|a, b| (&a.service, &a.environment).cmp(&(&b.service, &b.environment)));
+        for row in services {
+            self.add_outside_service(row);
+        }
+        let mut calls: Vec<&OutsideCallRow> = inputs
+            .outside_calls
+            .iter()
+            .filter(|row| in_scope(self.scope, Some(&row.environment)))
+            .collect();
+        calls.sort_by(|a, b| {
+            (&a.client, &a.server, &a.environment).cmp(&(&b.client, &b.server, &b.environment))
+        });
+        for row in &calls {
+            let seen_ns = row.seen.last_seen_ns;
+            self.outside_service(&row.client, &row.environment, seen_ns);
+            if row.server_is_service == Some(true) {
+                self.outside_service(&row.server, &row.environment, seen_ns);
+            }
+        }
+        for row in calls {
+            self.add_outside_call(row);
+        }
+    }
+
+    fn add_outside_service(&mut self, row: &OutsideServiceRow) {
+        if !in_scope(self.scope, Some(&row.environment)) {
+            return;
+        }
+        let seen_at = row.seen.last_seen_ns;
+        let node = self.outside_service(&row.service, &row.environment, seen_at);
+        add_seen_by(&mut node.seen_by, &row.seen);
+    }
+
+    /// The node of a service that another tool saw.
+    fn outside_service(&mut self, name: &str, env: &str, seen_ns: i64) -> &mut StarNode {
+        let node = self
+            .graph
+            .ensure(&svc_id(name), StarKind::Service, name, false);
+        keep_min(&mut node.env, Some(env));
+        keep_max(&mut node.last_seen_ns, seen_ns);
+        node
+    }
+
+    /// A call that another tool saw. Its called end is a service when the
+    /// tool says so, or when it does not say and the map has one of that
+    /// name; else it is an external peer.
+    fn add_outside_call(&mut self, row: &OutsideCallRow) {
+        let env = row.environment.as_str();
+        let from = svc_id(&row.client);
+        let service = svc_id(&row.server);
+        let is_service = row
+            .server_is_service
+            .unwrap_or_else(|| self.graph.has(&service));
+        let to = if is_service {
+            service
+        } else {
+            let peer = self.peer_by_kind(&from, &row.server);
+            let id = peer.unwrap_or_else(|| ext_id(&row.server));
+            let node = self.graph.ensure(&id, StarKind::Ext, &row.server, false);
+            keep_min(&mut node.env, Some(env));
+            node.parent.get_or_insert_with(|| from.clone());
+            id
+        };
+        let edge = self
+            .graph
+            .link(&from, StarRel::Calls, &to, EdgeSource::Reported);
+        add_seen_by(&mut edge.seen_by, &row.seen);
+    }
+
+    /// The one peer of the kind `kind` that `client` calls. A tool may name
+    /// a database by its kind only, such as `postgresql`, where the spans
+    /// name the database itself. With two of a kind nobody can say which.
+    fn peer_by_kind(&self, client: &str, kind: &str) -> Option<String> {
+        let first = (client.to_owned(), StarRel::Calls, String::new());
+        let mut found = self
+            .graph
+            .edges
+            .range(first..)
+            .take_while(|((from, rel, _), _)| from == client && *rel == StarRel::Calls)
+            .filter_map(|((_, _, to), _)| self.graph.nodes.get(to))
+            .filter(|node| node.kind == StarKind::Ext)
+            .filter(|node| node.technology.as_deref() == Some(kind));
+        let one = found.next()?;
+        found.next().is_none().then(|| one.id.clone())
+    }
+
+    /// Say on each declared service and dependency who declares it.
+    fn add_declared_by(&mut self) {
+        for (name, declared_by) in self.inputs.declarations.services_by_source() {
+            let Some(node) = self.graph.nodes.get_mut(&svc_id(name)) else {
+                continue;
+            };
+            if sources_differ(&declared_by) {
+                flag(node, Flag::SourcesDiffer);
+            }
+            node.declared_by = declared_by;
+        }
+        for ((from, to), declared_by) in self.inputs.declarations.dependencies_by_source() {
+            let key = (svc_id(from), StarRel::DependsOn, svc_id(to));
+            if let Some(edge) = self.graph.edges.get_mut(&key) {
+                edge.declared_by = declared_by;
+            }
+        }
     }
 
     /// Each active function of the register is a declared entity with
@@ -1173,6 +1290,17 @@ impl<'a> Builder<'a> {
             let node = self.graph.ensure(&id, StarKind::Gap, &gap.label, false);
             node.gap = Some(Gap::Missing);
         }
+    }
+}
+
+/// Add `seen` to `list`, which is sorted by source and has each source
+/// once: of two environments, the one that was seen last, and the first of
+/// two that were seen at the same time.
+fn add_seen_by(list: &mut Vec<SeenBy>, seen: &SeenBy) {
+    match list.binary_search_by(|held| held.source.cmp(&seen.source)) {
+        Err(at) => list.insert(at, seen.clone()),
+        Ok(at) if list[at].last_seen_ns < seen.last_seen_ns => list[at] = seen.clone(),
+        Ok(_) => {}
     }
 }
 

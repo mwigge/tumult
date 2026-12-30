@@ -13,8 +13,8 @@
 //! an experiment ([`drafts`]): no other thing is written, each with the token
 //! of the caller, and never without a daemon.
 //!
-//! What comes back is text from journals and telemetry. It is cleaned here,
-//! in one place, before anything reads it (see [`clean`]), and no answer
+//! What comes back is text from journals, telemetry and the tools Tumult
+//! reads. It is cleaned here, in one place, before anything reads it (see [`clean`]), and no answer
 //! leaves over [`answer::MAX_ANSWER_BYTES`]. Every read of one call ends
 //! by one deadline, [`CALL_TIME`] after the call came.
 

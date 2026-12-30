@@ -1,63 +1,48 @@
-//! The proposal of `tumult topology suggest`, read from the lake: the
-//! declared topology in the `ChaosGraph` tables and the calls between
-//! services in a window, merged by
+//! What the sources of the declared topology declare, read from the lake,
+//! and the proposal of `tumult topology suggest`: what one source declares
+//! and the calls between services in a window, merged by
 //! `tumult_graph::topology::suggest_topology`. The daemon serves it at
 //! `GET /api/topology/suggest`, and the CLI reads a stopped lake with the
 //! same reader, so both give the same text. Nothing is written.
 
-use duckdb::{params, params_from_iter, Connection};
-use serde_json::Value;
+use duckdb::{params_from_iter, Connection};
 use tumult_graph::starmap::CallRow;
-use tumult_graph::{sql, topology};
+use tumult_graph::topology::{self, Declarations, TopologySource};
 
 use crate::error::StoreError;
 use crate::Reader;
 
 impl Reader {
-    /// The topology TOML that `tumult topology suggest` proposes: the
-    /// declared topology, with each call between services from `from_ns`
-    /// to `to_ns` that it does not declare. With `envs`, only calls in
+    /// What each source of the declared topology declares.
+    ///
+    /// # Errors
+    /// Returns an error if a table cannot be read.
+    pub fn topology_declarations(&self) -> Result<Declarations, StoreError> {
+        Ok(crate::duckdb_store::read_declarations(&self.conn)?)
+    }
+
+    /// The topology TOML that `tumult topology suggest` proposes: what
+    /// `source` declares, with each call between services from `from_ns`
+    /// to `to_ns` that no source declares. With `envs`, only calls in
     /// those environments count. `window` names that time in the comments
     /// of the file, such as `7d`.
     ///
     /// # Errors
-    /// Returns an error if a table cannot be read, or the attrs of a graph
-    /// node are not JSON.
+    /// Returns an error if a table cannot be read.
     pub fn suggest_topology(
         &self,
+        source: &TopologySource,
         window: &str,
         from_ns: i64,
         to_ns: i64,
         envs: &[String],
     ) -> Result<String, StoreError> {
-        let declared = topology::declared_topology(
-            &service_nodes(&self.conn)?,
-            &depends_on_edges(&self.conn)?,
-        );
+        let declared = self.topology_declarations()?;
         let calls = service_calls(&self.conn, from_ns, to_ns, envs)?;
-        Ok(topology::suggest_topology(&declared, &calls, window))
+        Ok(topology::suggest_topology(
+            &declared, source, &calls, window,
+        ))
     }
-}
-
-/// `(id, attrs)` of every `service` node of the graph.
-fn service_nodes(conn: &Connection) -> Result<Vec<(String, Value)>, StoreError> {
-    let mut stmt = conn.prepare(sql::NODE_ATTRS_BY_KIND)?;
-    let rows = stmt.query_map(params!["service"], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(2)?))
-    })?;
-    let mut nodes = Vec::new();
-    for row in rows {
-        let (id, attrs) = row?;
-        nodes.push((id, serde_json::from_str(&attrs)?));
-    }
-    Ok(nodes)
-}
-
-/// `(src, dst)` of every `depends_on` edge, in the order they were written.
-fn depends_on_edges(conn: &Connection) -> Result<Vec<(String, String)>, StoreError> {
-    let mut stmt = conn.prepare(&sql::edges_by_rels(1))?;
-    let rows = stmt.query_map(params!["depends_on"], |row| Ok((row.get(0)?, row.get(2)?)))?;
-    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// The calls between services from `from_ns` to `to_ns` in `envs`.
@@ -83,6 +68,8 @@ fn service_calls(
 
 #[cfg(test)]
 mod tests {
+    use tumult_graph::topology::TopologySource;
+
     use crate::{SpanRow, Store};
 
     const NS: i64 = 1_000_000_000;
@@ -110,16 +97,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("lake.duckdb")).unwrap();
         let writer = store.writer().unwrap();
-        let seed = "INSERT INTO graph_nodes (id, kind, label, attrs) VALUES \
-             ('svc:gateway', 'service', 'gateway', '{\"declared\": true, \"tier\": \"edge\"}'), \
-             ('svc:auth', 'service', 'auth', '{\"declared\": true}'), \
-             ('svc:ledger', 'service', 'ledger', '{\"declared\": true}'), \
-             ('svc:api', 'service', 'api', '{}'); \
-             INSERT INTO graph_edges (src, rel, dst, run_id, ts) VALUES \
-             ('svc:gateway', 'depends_on', 'svc:auth', '__topology__', 0);";
-        for statement in seed.split(';').filter(|s| !s.trim().is_empty()) {
-            writer.execute(statement, ()).unwrap();
-        }
+        let declared = tumult_graph::parse_topology(
+            "[[service]]\nname = \"gateway\"\ndepends_on = [\"auth\"]\ntier = \"edge\"\n\
+             [[service]]\nname = \"auth\"\n[[service]]\nname = \"ledger\"\n",
+        )
+        .unwrap();
+        writer
+            .import_topology(&TopologySource::default(), &declared)
+            .unwrap();
         writer
             .insert_spans(&[
                 span("g", "gateway", 600, None),
@@ -138,7 +123,13 @@ mod tests {
         let text = store
             .read_only()
             .unwrap()
-            .suggest_topology("7d", to_ns - 7 * 86_400 * NS, to_ns, &[])
+            .suggest_topology(
+                &TopologySource::default(),
+                "7d",
+                to_ns - 7 * 86_400 * NS,
+                to_ns,
+                &[],
+            )
             .unwrap();
 
         let suggested = tumult_graph::parse_topology(&text).expect("the suggestion parses");
@@ -159,10 +150,10 @@ mod tests {
         let (_dir, store) = lake();
         let writer = store.writer().unwrap();
         for statement in [
-            "INSERT INTO graph_nodes (id, kind, label, attrs) VALUES \
-             ('svc:db\u{200b}', 'service', 'db\u{200b}', '{\"declared\": true}')",
-            "INSERT INTO graph_edges (src, rel, dst, run_id, ts) VALUES \
-             ('svc:ledger', 'depends_on', 'svc:db\u{200b}', '__topology__', 0)",
+            "INSERT INTO topology_services (source, service, position) \
+             VALUES ('file', 'db\u{200b}', 9)",
+            "INSERT INTO topology_dependencies (source, service, depends_on, position) \
+             VALUES ('file', 'ledger', 'db\u{200b}', 9)",
         ] {
             writer.execute(statement, ()).unwrap();
         }
@@ -172,7 +163,13 @@ mod tests {
         let text = store
             .read_only()
             .unwrap()
-            .suggest_topology("7d", to_ns - 7 * 86_400 * NS, to_ns, &[])
+            .suggest_topology(
+                &TopologySource::default(),
+                "7d",
+                to_ns - 7 * 86_400 * NS,
+                to_ns,
+                &[],
+            )
             .unwrap();
 
         assert!(text.contains("name = \"db\u{200b}\"\n"), "{text}");
@@ -195,7 +192,13 @@ mod tests {
         let text = store
             .read_only()
             .unwrap()
-            .suggest_topology("7d", to_ns - 7 * 86_400 * NS, to_ns, &["prod".into()])
+            .suggest_topology(
+                &TopologySource::default(),
+                "7d",
+                to_ns - 7 * 86_400 * NS,
+                to_ns,
+                &["prod".into()],
+            )
             .unwrap();
 
         assert!(!text.contains("# observed"), "{text}");

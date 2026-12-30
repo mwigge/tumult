@@ -13,6 +13,10 @@ exclude_globs = [
 
 # Mutants no test can catch, each with its reason.
 exclude_re = [
+    # The twins of Signals::listen and Signals::next for other systems than
+    # Unix are not compiled on Linux. The lines pin them, so the Unix ones are
+    # still mutated.
+    "tumultd/src/serve/runs_at_stop\\.rs:(130|134):9: replace Signals::(listen|next)",
     # The Windows twins of the script executor are not compiled on Linux,
     # so a change to them cannot fail a test there. The POSIX functions of
     # the same name return a type with no default: the same change does not
@@ -20,10 +24,10 @@ exclude_re = [
     "tumult-plugin/src/executor\\.rs.*replace execute_script(_until|_on)? -> Result<ScriptResult, ExecutorError>",
     # The twin of runnable for other systems than Unix is not compiled on
     # Linux. The line pins it, so the Unix one is still mutated.
-    "tumult-plugin/src/programs\\.rs:122:5: replace runnable -> bool",
+    "tumult-plugin/src/programs\\.rs:120:5: replace runnable -> bool",
     # The twin of write_wrapper for other systems than Unix is not compiled
     # on Linux. The line pins it, so the Unix one is still mutated.
-    "tumult-plugin/src/programs\\.rs:351:5: replace write_wrapper -> std::io::Result<\\(\\)>",
+    "tumult-plugin/src/programs\\.rs:335:5: replace write_wrapper -> std::io::Result<\\(\\)>",
     # The twin of file_system_of_the_kernel for other systems than Linux is
     # not compiled on Linux. The line pins it, so the Linux one is still
     # mutated.
@@ -54,6 +58,9 @@ exclude_re = [
     # nothing and succeeds (a journal with no objectives takes that path),
     # so `>=` stores the same rows as `>`.
     "tumult-lake/src/duckdb_store/ingest\\.rs.*replace > with >= in ingest_journal_inner",
+    # An hour at the usual value is no spread off, so it is never odd, and
+    # `above` is read of an odd hour only: `>=` gives the same as `>`.
+    "tumult-api/src/odd/rhythm\\.rs.*replace > with >= in judge",
     # This file is for Windows: Linux does not compile it.
     "tumult-net/src/ending/not_unix\\.rs",
     # This module is for a system that is no Unix: Linux does not compile it.
@@ -165,9 +172,9 @@ exclude_re = [
     "tumult-otel/src/logging/testing\\.rs.*replace never_drop with \\(\\)",
     # The defaults name nothing already, so an empty list is the same code.
     "tumult-plugin/src/native\\.rs.*replace NativeExecutor::(target_ports|absent_means_all) -> .* with Vec::leak\\(Vec::new\\(\\)\\)",
-    # The twins of these for macOS and for other systems than Unix are not
-    # compiled on Linux. The lines pin them, so the Linux ones are mutated.
-    "tumult-plugin/src/programs\\.rs:(122|239|260|261|262|263|264|265|266|267|268|269|274|289|351):.*(runnable|files_may_run_in|no_exec_of|link|write_wrapper)",
+    # The twins of these for other systems than Linux are not compiled on
+    # Linux. The lines pin them, so the Linux ones are mutated.
+    "tumult-plugin/src/programs\\.rs:(120|237|258|273|335):.*(runnable|files_may_run_in|no_exec_of|link|write_wrapper)",
     # Two different open flags again.
     "tumult-lake/src/lake_lock\\.rs.*replace \\| with \\^ in open_regular",
     # `<=` differs at one instant only, and the pause is how often a reader

@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use tumult_lake::RunVerdict;
 
+use super::alerts::{Alerted, Seen};
 use super::knowledge::{FaultRun, Knowledge, Peak, SloOn};
 
 /// Nanoseconds in one day.
@@ -19,8 +20,9 @@ const LONG_AGO_NS: i64 = tumult_risk::model::STALE_AFTER_NS;
 
 /// The rules, the most urgent first. The order of a candidate is the order
 /// of the first rule that fired for it.
-pub const RULES: [&str; 6] = [
+pub const RULES: [&str; 7] = [
     FINDING_WITHOUT_RETEST,
+    ALERTED_WITHOUT_TEST,
     SLO_WITHOUT_EXPERIMENT,
     DEPENDENCY_WITHOUT_FALLBACK,
     PEAK_WITHOUT_LOAD_TEST,
@@ -29,11 +31,15 @@ pub const RULES: [&str; 6] = [
 ];
 
 pub const FINDING_WITHOUT_RETEST: &str = "finding-without-retest";
+pub const ALERTED_WITHOUT_TEST: &str = "alerted-without-test";
 pub const SLO_WITHOUT_EXPERIMENT: &str = "slo-without-experiment";
 pub const DEPENDENCY_WITHOUT_FALLBACK: &str = "dependency-without-fallback";
 pub const PEAK_WITHOUT_LOAD_TEST: &str = "peak-without-load-test";
 pub const NEVER_TESTED: &str = "never-tested";
 pub const TESTED_LONG_AGO: &str = "tested-long-ago";
+
+/// The input that holds the names of alerts: text of others.
+const ALERT_NAMES: &str = "alert_names_from_outside";
 
 /// A rule that fired, with what it read.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -60,7 +66,6 @@ impl Fired {
 /// What the rules read about one fault on one target.
 pub(crate) struct Facts<'a> {
     pub(crate) target: &'a str,
-    pub(crate) function: &'a str,
     /// The runs of this fault on this target that came to a verdict on it,
     /// oldest first. A run that ended before its fault, or was broken off,
     /// tested nothing: the fault is as it was before that run.
@@ -84,9 +89,7 @@ impl<'a> Facts<'a> {
         environment: Option<&'a str>,
         function: &'a str,
     ) -> Self {
-        let there = move |named: Option<&str>| {
-            named.is_none() || environment.is_none() || named == environment
-        };
+        let there = move |named: Option<&str>| is_there(named, environment);
         let on_target = knowledge
             .runs
             .iter()
@@ -103,7 +106,6 @@ impl<'a> Facts<'a> {
         runs.sort_by_key(|run| run.started_at_ns);
         Self {
             target,
-            function,
             runs,
             passed_on_target,
             slos: knowledge
@@ -164,16 +166,99 @@ pub(crate) fn finding_without_retest(facts: &Facts<'_>) -> Option<Fired> {
         ]),
         says: if last.status.eq_ignore_ascii_case(FAILED) {
             format!(
-                "The last run of {} on {} failed: a step of it did not do what the plan says, so \
-                 the run shows nothing yet.",
-                facts.function, facts.target
+                "The last test of this kind on {} failed: a step of it did not do what the plan \
+                 says, so it shows nothing yet.",
+                facts.target
             )
         } else {
             format!(
-                "The last run of {} on {} ended {}, and no run since shows a fix.",
-                facts.function, facts.target, last.status
+                "The last test of this kind on {} did not pass, and no run since shows a fix.",
+                facts.target
             )
         },
+    })
+}
+
+/// The time `ns` as a person reads it.
+fn day_and_time(ns: i64) -> String {
+    chrono::DateTime::from_timestamp_nanos(ns)
+        .format("%Y-%m-%d %H:%M UTC")
+        .to_string()
+}
+
+/// How many alerts and incidents came, and when.
+fn what_came(alerted: &Alerted) -> String {
+    let last = day_and_time(alerted.last_started_at_ns);
+    let one = match (alerted.alerts, alerted.incidents) {
+        (1, 0) => Some("An alert"),
+        (0, 1) => Some("An incident"),
+        _ => None,
+    };
+    if let Some(one) = one {
+        return format!("{one} came on {last}");
+    }
+    let many = |count: i64, one: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        _ => Some(format!("{count} {one}s")),
+    };
+    let both = [
+        many(alerted.alerts, "alert"),
+        many(alerted.incidents, "incident"),
+    ];
+    let both: Vec<String> = both.into_iter().flatten().collect();
+    let first = day_and_time(alerted.first_started_at_ns);
+    format!(
+        "{} came, the first on {first} and the last on {last}",
+        both.join(" and ")
+    )
+}
+
+/// Alerts or incidents of other tools showed the symptom `seen` on the
+/// target, and no run that repeats it passed since. A person who put the
+/// suggestion away stops it until one comes after that.
+///
+/// The sentence holds no text of an alert or an incident.
+pub(crate) fn alerted_without_test(seen: &Seen<'_>) -> Option<Fired> {
+    if seen.is_tested() || seen.is_put_away() {
+        return None;
+    }
+    let alerted = &seen.alerted;
+    let came = what_came(alerted);
+    let noun = alerted.noun();
+    let again = seen.put_away.as_ref().map_or(String::new(), |away| {
+        format!(
+            " A person put this suggestion away on {}, and an {noun} came again after that.",
+            day_and_time(away.at_ns)
+        )
+    });
+    let mut read = inputs([
+        ("symptom", seen.symptom.id.clone()),
+        ("alerts", alerted.alerts.to_string()),
+        ("open", alerted.open.to_string()),
+        (
+            "first_started_at_ns",
+            alerted.first_started_at_ns.to_string(),
+        ),
+        ("last_started_at_ns", alerted.last_started_at_ns.to_string()),
+        (ALERT_NAMES, serde_json::json!(alerted.names).to_string()),
+    ]);
+    if let Some(away) = &seen.put_away {
+        read.insert("put_away_at_ns".to_string(), away.at_ns.to_string());
+    }
+    if alerted.incidents > 0 {
+        read.insert("incidents".to_string(), alerted.incidents.to_string());
+        let open = alerted.open_incidents.to_string();
+        read.insert("open_incidents".to_string(), open);
+    }
+    Some(Fired {
+        rule: ALERTED_WITHOUT_TEST,
+        inputs: read,
+        says: format!(
+            "{came}. What it says of {}: {}. This test repeats the symptom. It does not show what \
+             caused the {noun}.{again}",
+            seen.service, seen.symptom.says
+        ),
     })
 }
 
@@ -216,28 +301,68 @@ pub(crate) fn dependency_without_fallback(facts: &Facts<'_>) -> Option<Fired> {
     })
 }
 
-/// The busiest minute of the service `target` in `environment`, when no run
-/// put a load on it.
-pub(crate) fn peak_without_load_test<'a>(
+/// Whether something of the environment `named` is one of `environment` too.
+fn is_there(named: Option<&str>, environment: Option<&str>) -> bool {
+    named.is_none() || environment.is_none() || named == environment
+}
+
+/// When the last run of one of `functions` on `target` in `environment` that
+/// passed started.
+pub(crate) fn last_pass_of(
+    knowledge: &Knowledge,
+    target: &str,
+    environment: Option<&str>,
+    functions: &[&str],
+) -> Option<i64> {
+    let passed = |run: &&FaultRun| {
+        run.target == target
+            && is_there(run.environment.as_deref(), environment)
+            && functions.contains(&run.function.as_str())
+            && tumult_lake::run_verdict(&run.status) == Some(RunVerdict::Pass)
+    };
+    let passed = knowledge.runs.iter().filter(passed);
+    passed.map(|run| run.started_at_ns).max()
+}
+
+/// When the last load on `target` in `environment` started.
+pub(crate) fn last_load_on(
+    knowledge: &Knowledge,
+    target: &str,
+    environment: Option<&str>,
+) -> Option<i64> {
+    knowledge
+        .loaded
+        .iter()
+        .filter(|run| run.target == target && is_there(run.environment.as_deref(), environment))
+        .map(|run| run.last_at_ns)
+        .max()
+}
+
+/// The busiest minute of the service `target` in `environment`.
+pub(crate) fn busiest_minute<'a>(
     knowledge: &'a Knowledge,
     target: &str,
     environment: Option<&str>,
-) -> Option<(&'a Peak, Fired)> {
-    let there =
-        |named: Option<&str>| named.is_none() || environment.is_none() || named == environment;
-    let loaded = knowledge
-        .loaded
-        .iter()
-        .any(|run| run.target == target && there(run.environment.as_deref()));
-    if loaded {
-        return None;
-    }
-    let peak = knowledge
+) -> Option<&'a Peak> {
+    knowledge
         .peaks
         .iter()
-        .filter(|peak| peak.service == target && there(peak.environment.as_deref()))
-        .max_by_key(|peak| (peak.requests, std::cmp::Reverse(peak.at_ns)))?;
-    let fired = Fired {
+        .filter(|peak| peak.service == target && is_there(peak.environment.as_deref(), environment))
+        .max_by_key(|peak| (peak.requests, std::cmp::Reverse(peak.at_ns)))
+}
+
+/// The busiest minute `peak` of a service in `environment`, when no run put a
+/// load on it.
+pub(crate) fn peak_without_load_test(
+    knowledge: &Knowledge,
+    peak: &Peak,
+    environment: Option<&str>,
+) -> Option<Fired> {
+    let target = &peak.service;
+    if last_load_on(knowledge, target, environment).is_some() {
+        return None;
+    }
+    Some(Fired {
         rule: PEAK_WITHOUT_LOAD_TEST,
         inputs: inputs([
             ("requests_in_a_minute", peak.requests.to_string()),
@@ -248,8 +373,7 @@ pub(crate) fn peak_without_load_test<'a>(
             "The busiest minute of {target} held {} requests, and no run put a load on it.",
             peak.requests
         ),
-    };
-    Some((peak, fired))
+    })
 }
 
 /// No run injected the fault on the target.
@@ -260,7 +384,7 @@ pub(crate) fn never_tested(facts: &Facts<'_>) -> Option<Fired> {
     Some(Fired {
         rule: NEVER_TESTED,
         inputs: inputs([("runs", "0".to_string())]),
-        says: format!("No run tested {} on {}.", facts.function, facts.target),
+        says: format!("No test of this kind ran on {} yet.", facts.target),
     })
 }
 
@@ -282,23 +406,26 @@ pub(crate) fn tested_long_ago(facts: &Facts<'_>) -> Option<Fired> {
             ("days", days.to_string()),
         ]),
         says: format!(
-            "The last run of {} on {} is {days} days older than the newest run.",
-            facts.function, facts.target
+            "The last test of this kind on {} is {days} days older than the newest run.",
+            facts.target
         ),
     })
 }
 
 impl Fired {
-    /// The rule for a reader who sees only the environment of the target:
-    /// the newest run of the lake may be in another one, so its time goes.
-    pub(crate) fn for_one_environment(mut self) -> Self {
+    /// The rule for a reader of a draft, who sees only the environment of the
+    /// target: the newest run of the lake may be in another one, so its time
+    /// goes. The names of alerts go too: SQL that a caller wrote can read a
+    /// stored draft, and may not read an alert.
+    pub(crate) fn for_a_draft(mut self) -> Self {
+        self.inputs.remove(ALERT_NAMES);
         if self.rule != TESTED_LONG_AGO {
             return self;
         }
         self.inputs
             .retain(|name, _| name.as_str() == "last_started_at_ns");
         self.says = format!(
-            "The last run of the fault here is more than {} days old.",
+            "The last test of this kind here is more than {} days old.",
             LONG_AGO_NS / DAY_NS
         );
         self
@@ -348,7 +475,6 @@ mod tests {
     fn facts(runs: &[FaultRun], as_of_day: Option<i64>) -> Facts<'_> {
         Facts {
             target: "cache",
-            function: F,
             runs: runs.iter().collect(),
             passed_on_target: false,
             slos: Vec::new(),
@@ -384,6 +510,32 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The name of the function has a field of its own beside the reasons.
+    #[test]
+    fn a_reason_speaks_of_the_test_and_names_no_function() {
+        let says = |status: &str, as_of| {
+            let fired = fire(&facts(&[run(status, 1)], Some(as_of)));
+            fired.into_iter().map(|f| f.says).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            says("halted", 2),
+            ["The last test of this kind on cache did not pass, and no run since shows a fix."]
+        );
+        assert_eq!(
+            says("failed", 2),
+            [
+                "The last test of this kind on cache failed: a step of it did not do what the \
+                 plan says, so it shows nothing yet."
+            ]
+        );
+        assert_eq!(
+            says("completed", 91),
+            ["The last test of this kind on cache is 90 days older than the newest run."]
+        );
+        let never = never_tested(&facts(&[], None)).unwrap();
+        assert_eq!(never.says, "No test of this kind ran on cache yet.");
     }
 
     #[test]
@@ -473,6 +625,6 @@ mod tests {
             ]
         );
         let ranks: Vec<usize> = fire(&f).iter().map(Fired::rank).collect();
-        assert_eq!(ranks, [0, 2, 5]);
+        assert_eq!(ranks, [0, 3, 6]);
     }
 }

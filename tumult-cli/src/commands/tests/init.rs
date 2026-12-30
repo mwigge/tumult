@@ -287,7 +287,7 @@ fn dry_run_shows_a_flat_load_and_one_recovery_target() {
 }
 
 #[test]
-fn dry_run_says_that_a_run_does_not_use_the_baseline_block() {
+fn dry_run_says_that_a_run_measures_the_baseline_first() {
     let mut experiment = judged_experiment();
     experiment.baseline = Some(BaselineConfig {
         duration_s: 60.0,
@@ -301,10 +301,9 @@ fn dry_run_says_that_a_run_does_not_use_the_baseline_block() {
     let out = dry_run_text(&experiment);
 
     assert!(
-        has_line(&out, "Baseline (declared, a run does not use it):"),
+        has_line(&out, "Phase 1 — Baseline, measured before the fault:"),
         "{out}"
     );
-    assert!(!out.contains("Phase 1"), "{out}");
 }
 
 #[test]

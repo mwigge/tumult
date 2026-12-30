@@ -8,6 +8,7 @@ use tumult_core::types::holds_a_key;
 
 use super::fit::{Property, TargetClass};
 use super::ownership::{Reached, Server};
+use super::refusal::Refusal;
 use crate::sanitise::lake_value;
 
 /// A value the node holds, and where it came from.
@@ -31,7 +32,7 @@ pub struct Secret {
 }
 
 /// One target: a node and what it knows of itself.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct Target {
     /// The id of the node, such as `ext:orders-db`.
     pub id: String,
@@ -48,17 +49,17 @@ pub struct Target {
     /// How the target is reached beside its properties, by the name of the
     /// argument that takes it: the user of its database, the container
     /// runtime.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub reached_with: BTreeMap<String, Known>,
     /// The arguments that a draft can not take from the registered steps, and
     /// why: a value of the configuration, or one they disagree on.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub withheld: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub withheld: BTreeMap<String, Refusal>,
     /// The properties that the registered definition names and that are not
     /// known to be of this target, and why: no draft takes them. Each name in
     /// a reason is cleaned as lake text is.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub left_out: BTreeMap<Property, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_out: BTreeMap<Property, Refusal>,
     /// How the definition is tied to each server that its steps name.
     #[serde(skip)]
     pub(super) works_in: BTreeMap<Server, Tie>,
@@ -68,8 +69,11 @@ pub struct Target {
     /// The health check of the application that the definition has.
     #[serde(skip)]
     pub(super) check: Option<Check>,
+    /// The table that a step of the definition names, with its database.
+    #[serde(skip)]
+    pub(super) table: Option<Table>,
     /// The secrets that the registered steps give to get in.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub secrets: BTreeSet<Secret>,
     /// Where the node and its environment came from, such as `the
     /// registered definition redis-chaos`.
@@ -77,7 +81,7 @@ pub struct Target {
     /// The fields whose text needed cleaning: `label`, `technology`,
     /// `environment` or the name of a property. A draft never carries
     /// one of them.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub unclean: BTreeSet<String>,
 }
 
@@ -106,9 +110,17 @@ pub(super) struct Check {
     pub(super) source: String,
 }
 
+/// A table of a database, as one step names both.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Table {
+    pub(super) database: String,
+    pub(super) name: String,
+    pub(super) source: String,
+}
+
 /// Why no draft holds the address `url` of `label`: a user, a query, a
 /// fragment or a long part of letters and digits can be a secret. The reason does not repeat it.
-pub(super) fn secret_in_address(url: &str, label: &str) -> Option<String> {
+pub(super) fn secret_in_address(url: &str, label: &str) -> Option<Refusal> {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     url.contains(['?', '#'])
         .then_some("a query or a fragment")
@@ -118,8 +130,9 @@ pub(super) fn secret_in_address(url: &str, label: &str) -> Option<String> {
             let label = lake_value(label);
             format!(
                 "the address of {label} holds {holds}, which can be a secret, and a draft never \
-                 holds one. Write this experiment yourself"
+                 holds one"
             )
+            .into()
         })
 }
 
@@ -176,6 +189,7 @@ impl Target {
             works_in: BTreeMap::new(),
             reached: None,
             check: None,
+            table: None,
             secrets: BTreeSet::new(),
             source: "the node".to_string(),
             unclean: BTreeSet::new(),
@@ -197,6 +211,20 @@ impl Target {
                 source: source.to_string(),
             },
         );
+    }
+
+    /// Aim at the table the definition names, while the node still has the
+    /// database that the same step names with it.
+    pub(super) fn keep_its_table(&mut self) {
+        self.properties.remove(&Property::Table);
+        let database = self.properties.get(&Property::Database);
+        let its_own = self
+            .table
+            .clone()
+            .filter(|table| database.is_some_and(|known| known.value == table.database));
+        if let Some(table) = its_own {
+            self.set(Property::Table, &table.name, &table.source);
+        }
     }
 
     /// The node with each text cleaned as lake text is: control
@@ -232,7 +260,7 @@ impl Target {
             clean("source", &mut known.source);
         }
         for reason in self.withheld.values_mut() {
-            *reason = crate::sanitise::lake_value(reason);
+            reason.why = lake_value(&reason.why);
         }
         self.unclean = unclean;
         self
@@ -254,10 +282,13 @@ impl Target {
     /// needed cleaning, or the engine would read a part of it as a value to
     /// fill in.
     #[must_use]
-    pub fn uncarried(&self) -> Option<String> {
+    pub fn uncarried(&self) -> Option<Refusal> {
         let names = ["id", "label", "kind", "technology", "environment", "source"];
         if names.iter().any(|n| self.unclean.contains(*n)) {
-            return Some("its name holds characters that a draft does not carry. Rename it in its experiment".to_string());
+            return Some(Refusal::new(
+                "its name holds characters that a draft does not carry",
+                "Rename it in its experiment",
+            ));
         }
         let texts = [&self.label, &self.source];
         let mut texts = texts
@@ -266,8 +297,10 @@ impl Target {
             .chain(&self.environment)
             .chain(self.properties.values().map(|known| &known.value));
         texts.any(|text| text.contains("${")).then(|| {
-            "a name in its experiment holds ${, which a run would fill in. Write the whole name"
-                .to_string()
+            Refusal::new(
+                "a name in its experiment holds ${, which a run would fill in",
+                "Write the whole name",
+            )
         })
     }
 

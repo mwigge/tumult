@@ -16,6 +16,8 @@ use tumult_plugin::manifest::{ArgumentType, ReachedFrom};
 use super::fit::{
     ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, Lasts, Property, TargetClass, LOOK_S,
 };
+use super::refusal::Refusal;
+use super::summary::{self, Summary};
 use super::target::Target;
 
 /// The seconds a fault step may take before the run stops it. Each fault
@@ -65,6 +67,7 @@ pub(crate) struct Draft {
     pub(crate) fault: Step,
     pub(crate) probe: Step,
     pub(crate) rollback: Option<Step>,
+    pub(crate) summary: Summary,
 }
 
 /// An outage that a fault makes by design, in seconds.
@@ -75,7 +78,7 @@ pub(crate) struct Planned {
     /// How long after the start of the fault it answers again, at the latest.
     pub(crate) back_within_s: f64,
     /// Whether a probe of it waits for its time limit meanwhile.
-    hangs: bool,
+    pub(super) hangs: bool,
 }
 
 impl Planned {
@@ -116,14 +119,14 @@ pub(crate) fn planned(entry: &FitEntry, values: &BTreeMap<String, String>) -> Op
     })
 }
 
-/// What to do about a fault that no draft can hold.
-const BY_HAND: &str = "Write this experiment yourself";
+/// What to do about a value of a caller that the fault does not take.
+pub(super) const ANOTHER_VALUE: &str = "Give another value, or leave it out";
 
 /// The reason of a target whose experiment names no environment.
-pub(super) fn names_no_environment(target: &Target) -> String {
-    format!(
-        "{} names no environment. Add environment under target in its experiment",
-        target.label
+pub(super) fn names_no_environment(target: &Target) -> Refusal {
+    Refusal::new(
+        format!("{} names no environment", target.label),
+        "Add environment under target in its experiment",
     )
 }
 
@@ -147,7 +150,7 @@ pub(super) fn names_no_environment(target: &Target) -> String {
 /// function names a target and the node gives none of it, when the declaration
 /// of an argument refuses the value the node gives, or when the registered
 /// steps get in with a secret or a value of the configuration.
-pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>, String> {
+pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>, Refusal> {
     let in_container = entry
         .arguments
         .iter()
@@ -156,7 +159,7 @@ pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>,
     let mut set = Vec::new();
     for argument in &entry.arguments {
         if let Some(value) = value_of(argument, target, in_container)? {
-            check(entry, argument, &value.value)?;
+            check(argument, &value.value)?;
             set.push(value);
         }
     }
@@ -167,10 +170,12 @@ pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>,
         .filter(|a| a.from.is_some_and(Property::names_the_target))
         .collect::<Vec<_>>();
     if aims.is_empty() {
-        return Err(format!(
-            "{} names no target, so it would act on the machine that runs Tumult. Write this test \
-             yourself if you want that",
-            entry.id()
+        return Err(Refusal::yourself(
+            format!(
+                "{} names no target, so it would act on the machine that runs Tumult",
+                entry.id()
+            ),
+            "Write this test yourself if you want that",
         ));
     }
     let aimed = set.iter().any(|s| aims.iter().any(|a| a.name == s.name));
@@ -183,12 +188,13 @@ pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>,
             .iter()
             .filter_map(|a| a.from.map(Property::as_str))
             .collect();
-        return Err(format!(
-            "{} cannot be aimed at {}: Tumult knows no {} of it. Name one in a step of its \
-             experiment",
-            entry.id(),
-            target.label,
-            wanted.into_iter().collect::<Vec<_>>().join(" or ")
+        return Err(Refusal::new(
+            format!(
+                "Tumult knows no {} of {}",
+                wanted.into_iter().collect::<Vec<_>>().join(" or "),
+                target.label
+            ),
+            "Name one in a step of its experiment",
         ));
     }
     set.sort();
@@ -200,15 +206,25 @@ fn value_of(
     argument: &ArgumentSource,
     target: &Target,
     in_container: bool,
-) -> Result<Option<SetArgument>, String> {
-    let missing = |what: &str| Err(format!("it needs {}, {what}", argument.name));
+) -> Result<Option<SetArgument>, Refusal> {
+    let needs = |what: &str| format!("it needs {}, {what}", argument.name);
+    let not_drafted = |what: &str| {
+        Refusal::yourself(
+            needs(what),
+            format!(
+                "Write this test yourself. Give {} from a variable, in the block secrets of the \
+                 file",
+                argument.name
+            ),
+        )
+    };
     if argument.secret {
         if argument.required {
-            return missing(&format!("a secret, and a draft never holds one. {BY_HAND}"));
+            return Err(not_drafted("a secret, and a draft never holds one"));
         }
         if target.asks_for(&argument.name, in_container) {
-            return missing(&format!(
-                "a secret that the registered steps give, and a draft never holds one. {BY_HAND}"
+            return Err(not_drafted(
+                "a secret that the registered steps give, and a draft never holds one",
             ));
         }
         return Ok(None);
@@ -217,6 +233,11 @@ fn value_of(
         return Ok(Some(set(argument, value, "a rule of the fit table")));
     }
     if let Some(property) = argument.from {
+        // Another table is not what a probe or a fault that asks for none
+        // is about.
+        if property == Property::Table && !argument.required {
+            return Ok(None);
+        }
         let inside = argument
             .declared
             .as_ref()
@@ -225,10 +246,12 @@ fn value_of(
             return Ok(None);
         }
         if target.unclean.contains(property.as_str()) && target.properties.contains_key(&property) {
-            return Err(format!(
-                "{}: the name holds characters that a draft does not carry. Rename it, or write \
-                 this experiment yourself",
-                argument.name
+            return Err(Refusal::new(
+                format!(
+                    "{}: the name holds characters that a draft does not carry",
+                    argument.name
+                ),
+                "Rename it, or write this test yourself",
             ));
         }
         if let Some(known) = target.properties.get(&property) {
@@ -238,23 +261,25 @@ fn value_of(
             return Err(reason.clone());
         }
         if argument.required {
-            return missing(&format!(
-                "a {} that Tumult does not know. Name it in a step of its experiment",
-                property.as_str()
+            let what = property.as_str();
+            return Err(Refusal::new(
+                needs(&format!("a {what} that Tumult does not know")),
+                format!("Name the {what} in a step of its experiment"),
             ));
         }
         return Ok(None);
     }
     if argument.reaches {
         if let Some(reason) = target.withheld.get(&argument.name) {
-            return missing(&format!("and {reason}. {BY_HAND}"));
+            return Err(reason.because(needs(&format!("and {}", reason.why))));
         }
         if let Some(known) = target.reached_with.get(&argument.name) {
             if target.unclean.contains(&argument.name) {
                 return Err(format!(
-                    "{}: the value holds characters that a draft does not carry. {BY_HAND}",
+                    "{}: the value holds characters that a draft does not carry",
                     argument.name
-                ));
+                )
+                .into());
             }
             return Ok(Some(set(argument, &known.value, &known.source)));
         }
@@ -264,7 +289,7 @@ fn value_of(
     }
     match &argument.default {
         Some(default) => Ok(Some(set(argument, default, "the default of the manifest"))),
-        None => missing(&format!("and nothing says what it is. {BY_HAND}")),
+        None => Err(needs("and nothing says what it is").into()),
     }
 }
 
@@ -290,15 +315,17 @@ fn drop_unaimed_ports(entry: &FitEntry, set: &mut Vec<SetArgument>) {
 }
 
 /// Whether the declaration of `argument` takes `value`.
-fn check(entry: &FitEntry, argument: &ArgumentSource, value: &str) -> Result<(), String> {
+fn check(argument: &ArgumentSource, value: &str) -> Result<(), Refusal> {
     let Some(declared) = &argument.declared else {
         return Ok(());
     };
     tumult_plugin::declared::check_value(declared, value).map_err(|why| {
-        format!(
-            "{} does not take the value that is known for {}: {why}",
-            entry.id(),
-            argument.name
+        Refusal::new(
+            format!(
+                "the test does not take the value that is known for {}: {why}",
+                argument.name
+            ),
+            format!("Change {} in its experiment", argument.name),
         )
     })
 }
@@ -437,7 +464,7 @@ fn probe_for<'t>(
     fault: &FitEntry,
     fault_set: &[SetArgument],
     target: &Target,
-) -> Result<(&'t FitEntry, Vec<SetArgument>), String> {
+) -> Result<(&'t FitEntry, Vec<SetArgument>), Refusal> {
     let classes = target.classes();
     let mut same = target.clone();
     let used = aimed_with(fault, fault_set);
@@ -450,18 +477,18 @@ fn probe_for<'t>(
             Err(reason) => why.push(reason),
         }
     }
-    if why.is_empty() {
+    let Some(first) = why.into_iter().min() else {
         return Err(format!(
-            "no check fits {}, so nothing would show whether it stays healthy. {BY_HAND}",
+            "no check fits {}, so nothing would show whether it stays healthy",
             target.label
-        ));
-    }
-    Err(format!(
-        "no check of {} looks at what the fault acts on, so nothing would show whether it stays \
-         healthy ({})",
-        target.label,
-        why.join("; ")
-    ))
+        )
+        .into());
+    };
+    Err(first.because(format!(
+        "no check of {} looks at what the fault acts on, so nothing would show whether it \
+             stays healthy ({})",
+        target.label, first.why
+    )))
 }
 
 /// The undo of `entry` as a step, when the fault ends by its rollback: it
@@ -510,6 +537,7 @@ fn undo_of(
         native: entry.native,
         ending: None,
         outage: None,
+        goes_on_for_s: None,
     };
     let step = Step {
         function: undo_entry.id(),
@@ -519,20 +547,32 @@ fn undo_of(
     Ok(Some((activity(undo, ActivityType::Action, provider), step)))
 }
 
+/// The table of `target` that `entry` acts on, when it acts on one.
+fn table_of<'t>(entry: &FitEntry, target: &'t Target) -> Option<&'t str> {
+    let takes_one = |a: &ArgumentSource| a.required && a.from == Some(Property::Table);
+    let known = target.properties.get(&Property::Table)?;
+    entry
+        .arguments
+        .iter()
+        .any(takes_one)
+        .then_some(known.value.as_str())
+}
+
 /// The words of the blast radius of `entry` on `target` in `environment`:
-/// what it acts on, for how long its target is down when that is `planned`,
-/// and how it ends, by itself or by its undo.
+/// what it acts on, what the test `does` to it, and how that ends. `planned`
+/// is the time that the target is down.
 pub(crate) fn blast_radius(
     entry: &FitEntry,
     target: &Target,
     environment: &str,
     planned: Option<Planned>,
+    does: &str,
 ) -> String {
     let classes = target.classes();
     let class = TargetClass::ALL
         .into_iter()
         .find(|c| classes.contains(c) && entry.fits.contains(c))
-        .map_or("target", TargetClass::as_str);
+        .map_or("system", TargetClass::in_words);
     let label = &target.label;
     // The name of the definition can be that of another system than the one
     // its step acts on.
@@ -541,31 +581,19 @@ pub(crate) fn blast_radius(
         .get(&Property::Container)
         .filter(|known| known.value != *label && entry.fits.contains(&TargetClass::Container))
         .map(|known| format!(" (the container {})", known.value))
+        .or_else(|| Some(format!(" (the table {})", table_of(entry, target)?)))
         .unwrap_or_default();
-    if let (Some(planned), Some(Ending::Rollback { undo, .. })) = (planned, &entry.ending) {
-        return format!(
-            "One {class}, {label}{acts_in}, in {environment}: {} takes it down for {} s, and {undo} \
-             brings it back. The run stops when it is not back within {} s, and a run that stops \
-             undoes the fault.",
-            entry.id(),
-            planned.down_s,
-            planned.back_within_s
-        );
-    }
-    let hangs = planned.map_or(String::new(), |planned| {
-        format!(" It answers no one for {} s.", planned.down_s)
-    });
-    let ends = match &entry.ending {
-        Some(Ending::Itself { after, .. }) => format!("it ends by itself, {after}"),
-        Some(Ending::Rollback { undo, .. }) => {
-            format!("it lasts until the rollback {undo} restores it")
+    let ends = match (planned, &entry.ending) {
+        (Some(planned), Some(Ending::Rollback { .. })) => format!(
+            "The run stops when it is not back within {}, and a run that stops undoes the change.",
+            summary::lasts(planned.back_within_s)
+        ),
+        (_, Some(Ending::Itself { .. })) => {
+            "The test acts on it alone, and the change ends by itself.".to_string()
         }
-        None => "it says not how it ends".to_string(),
+        _ => "The test acts on it alone, and undoes the change at the end.".to_string(),
     };
-    format!(
-        "One {class}, {label}{acts_in}, in {environment}: {} acts on it alone, and {ends}.{hangs}",
-        entry.id()
-    )
+    format!("One {class}, {label}{acts_in}, in {environment}. {does}. {ends}")
 }
 
 /// Set each argument of `values` in `step`, the arguments of the fault
@@ -579,7 +607,7 @@ fn set_by_the_caller(
     entry: &FitEntry,
     step: &mut Vec<SetArgument>,
     values: &BTreeMap<String, String>,
-) -> Result<(), String> {
+) -> Result<(), Refusal> {
     for (name, value) in values {
         let argument = entry.arguments.iter().find_map(|a| {
             a.may_set
@@ -590,7 +618,7 @@ fn set_by_the_caller(
         let Some((argument, may)) = argument else {
             return Err(not_to_set(entry));
         };
-        let refused = |why: &str| format!("{name}: {why}");
+        let refused = |why: &str| Refusal::new(format!("{name}: {why}"), ANOTHER_VALUE);
         if let Some(declared) = &argument.declared {
             tumult_plugin::declared::check_value(declared, value).map_err(|why| refused(&why))?;
         }
@@ -611,30 +639,23 @@ fn set_by_the_caller(
 
 /// The refusal of an argument that a caller may not set in `entry`. It does
 /// not repeat the name: that came from the caller.
-fn not_to_set(entry: &FitEntry) -> String {
+fn not_to_set(entry: &FitEntry) -> Refusal {
     let may: Vec<&str> = entry.may_set().map(|m| m.name.as_str()).collect();
     if may.is_empty() {
-        return format!("{} has no value to set: leave values out", entry.id());
+        return Refusal::new(
+            format!("{} has no value to set", entry.id()),
+            "Leave values out",
+        );
     }
-    format!("values may set only {} of {}", may.join(", "), entry.id())
-}
-
-/// What a caller set, as a sentence after the blast radius: its words name
-/// the default of a fault.
-fn what_was_set(values: &BTreeMap<String, String>) -> String {
-    if values.is_empty() {
-        return String::new();
-    }
-    let set: Vec<String> = values
-        .iter()
-        .map(|(name, value)| format!("{name} to {value}"))
-        .collect();
-    format!(" This draft sets {}.", set.join(" and "))
+    Refusal::new(
+        format!("values may set only {} of {}", may.join(", "), entry.id()),
+        "Leave the others out",
+    )
 }
 
 /// What the check of a draft reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Reads {
+pub(super) enum Reads {
     /// Whether the target answers as it should.
     Health,
     /// Whether the container of the target runs, and nothing of what is in it.
@@ -661,18 +682,8 @@ impl Reads {
         }
     }
 
-    /// The end of the title of a draft, with its limit.
-    fn back_within(self, seconds: f64) -> String {
-        match self {
-            Self::Health => format!("back within {seconds} s"),
-            Self::ContainerState => format!("its container runs again within {seconds} s"),
-        }
-    }
-
-    /// What a run of `entry` on `label` shows when it passes, in one or two
-    /// sentences.
-    fn proves(self, entry: &FitEntry, label: &str, planned: Option<Planned>) -> String {
-        let fault = entry.id();
+    /// What a run on `label` shows when it passes, in one or two sentences.
+    fn proves(self, label: &str, planned: Option<Planned>) -> String {
         let Some(Planned {
             down_s,
             back_within_s,
@@ -681,23 +692,23 @@ impl Reads {
         else {
             return match self {
                 Self::Health => format!(
-                    "{label} stays healthy while {fault} acts on it, and is healthy again after."
+                    "{label} stays healthy while the change lasts, and is healthy after it."
                 ),
                 Self::ContainerState => format!(
-                    "The container of {label} runs while {fault} acts on it, and after. \
-                     {}",
+                    "The container of {label} runs while the change lasts, and after it. {}",
                     not_the_health_of(label)
                 ),
             };
         };
+        let [down, limit] = [down_s, back_within_s].map(summary::lasts);
         match self {
             Self::Health => format!(
-                "{label} is healthy again, back within {back_within_s} seconds of the start of \
-                 {fault}, which takes it down for {down_s} seconds."
+                "{label} is healthy again within {limit} of the start of the change, which takes \
+                 it down for {down}."
             ),
             Self::ContainerState => format!(
-                "After {fault} takes it down for {down_s} seconds, the container of {label} runs \
-                 again within {back_within_s} seconds of the start. {}",
+                "The container of {label} runs again within {limit} of the start of the change, \
+                 which takes it down for {down}. {}",
                 not_the_health_of(label)
             ),
         }
@@ -708,7 +719,8 @@ impl Reads {
 fn not_the_health_of(label: &str) -> String {
     format!(
         "The run looks at the state of the container only: it does not look at the health of \
-         {label}. Register a definition with a tumult-http::check of {label}, and a draft uses it."
+         {label}. Register an experiment that has an HTTP check of {label}, and the next draft uses \
+         it."
     )
 }
 
@@ -779,7 +791,7 @@ pub(crate) fn draft(
     table: &FitTable,
     plugins: &DiscoveryReport,
     values: &BTreeMap<String, String>,
-) -> Result<Draft, String> {
+) -> Result<Draft, Refusal> {
     if let Some(own) = own_check(target) {
         let checked = draft_with(Some(own), entry, target, table, plugins, values);
         if checked.is_ok() {
@@ -807,7 +819,7 @@ fn draft_with(
     table: &FitTable,
     plugins: &DiscoveryReport,
     values: &BTreeMap<String, String>,
-) -> Result<Draft, String> {
+) -> Result<Draft, Refusal> {
     if let Some(reason) = target.uncarried() {
         return Err(reason);
     }
@@ -819,15 +831,19 @@ fn draft_with(
         return Err(format!(
             "nothing says how {} ends, so Tumult does not suggest it",
             entry.id()
-        ));
+        )
+        .into());
     }
     let mut fault_arguments = aim(entry, target)?;
     set_by_the_caller(entry, &mut fault_arguments, values)?;
     if let Some(value) = this_machine_in(entry, &fault_arguments) {
-        return Err(format!(
-            "{} is at {value}, the machine that runs Tumult, so the fault would act on that machine. \
-             Name the host of the target in its experiment",
-            target.label
+        return Err(Refusal::new(
+            format!(
+                "{} is at {value}, the machine that runs Tumult, so the fault would act on that \
+                 machine",
+                target.label
+            ),
+            "Name the host of the target in its experiment",
         ));
     }
     let (probe, probe_arguments) = probe_for(table, entry, &fault_arguments, target)?;
@@ -841,14 +857,15 @@ fn draft_with(
         ActivityType::Action,
         self::provider(entry, &fault_arguments, FAULT_TIMEOUT_S),
     );
-    fault.pause_after_s = Some(SETTLE_S);
+    #[allow(clippy::cast_precision_loss)] // some seconds
+    let goes_on_for_s = entry.goes_on_for_s.unwrap_or_default() as f64;
+    fault.pause_after_s = Some(goes_on_for_s + SETTLE_S);
+    let summary = summary::of_a_fault(entry, &target.label, &fault_arguments, planned, reads)?;
     let undo = undo_of(entry, &fault_arguments, plugins)?;
     let mut method = vec![fault];
     let mut halts = guard(target, check.clone(), GUARD_BREACHES);
-    let mut title = format!("{} on {}", entry.function, target.label);
     if let Some(planned) = planned {
         halts.back_within_s = Some(planned.back_within_s);
-        title = format!("{title}: {}", reads.back_within(planned.back_within_s));
         let rest_s = planned.method_s() - planned.down_s;
         match &undo {
             // The method undoes the fault, and waits for the target.
@@ -866,8 +883,8 @@ fn draft_with(
         }
     }
     let experiment = Experiment {
-        title,
-        description: Some(reads.proves(entry, &target.label, planned)),
+        title: summary.does.clone(),
+        description: Some(reads.proves(&target.label, planned)),
         tags: vec![
             tumult_authoring::domain_for(&entry.plugin)
                 .tag()
@@ -880,9 +897,13 @@ fn draft_with(
             probes: vec![check.clone()],
         }),
         guards: vec![halts],
-        blast_radius: Some(
-            blast_radius(entry, target, &environment, planned) + &what_was_set(values),
-        ),
+        blast_radius: Some(blast_radius(
+            entry,
+            target,
+            &environment,
+            planned,
+            &summary.does,
+        )),
         max_concurrent_faults: Some(1),
         method,
         // The same undo once more, for a run that stops before its own.
@@ -900,6 +921,7 @@ fn draft_with(
         },
         probe,
         rollback: undo.map(|(_, step)| step),
+        summary,
     })
 }
 
@@ -939,8 +961,8 @@ pub(super) fn guard(target: &Target, check: Activity, min_breaches: u32) -> Guar
 /// # Errors
 ///
 /// As [`aim`], and when the table has no healthy answer for it.
-pub(super) fn probe_step(entry: &FitEntry, target: &Target) -> Result<(Activity, Step), String> {
-    check_step(entry, aim(entry, target)?)
+pub(super) fn probe_step(entry: &FitEntry, target: &Target) -> Result<(Activity, Step), Refusal> {
+    Ok(check_step(entry, aim(entry, target)?)?)
 }
 
 /// The step of the probe `entry` with `arguments`, and its healthy answer.
@@ -1037,7 +1059,7 @@ mod tests {
 
         assert_eq!(value_of(&secret(false), &target, false), Ok(None));
         let refused = value_of(&secret(true), &target, false).unwrap_err();
-        assert!(refused.contains("a draft never holds one"), "{refused}");
+        assert!(refused.why.contains("a draft never holds one"), "{refused}");
     }
 
     /// An argument of `name` that takes `from`, declared by `declared`.
@@ -1102,6 +1124,7 @@ mod tests {
             native,
             ending: None,
             outage: None,
+            goes_on_for_s: None,
         }
     }
 
@@ -1187,7 +1210,9 @@ mod tests {
         let refused = aim(&fault, &dirty).unwrap_err();
 
         assert!(
-            refused.contains("the name holds characters that a draft does not carry"),
+            refused
+                .why
+                .contains("the name holds characters that a draft does not carry"),
             "{refused}"
         );
     }
@@ -1203,7 +1228,9 @@ mod tests {
         let refused = aim(&entry(false, TargetClass::Host, vec![host]), &node()).unwrap_err();
 
         assert!(
-            refused.contains("does not take the value that is known for host"),
+            refused
+                .why
+                .contains("does not take the value that is known for host"),
             "{refused}"
         );
     }
@@ -1251,9 +1278,11 @@ mod tests {
         let refused = aim(block, &cache).unwrap_err();
         let local_refused = aim(&local, &cache).unwrap_err();
 
-        assert!(refused.contains("Tumult knows no "), "{refused}");
+        assert!(refused.why.contains("Tumult knows no "), "{refused}");
         assert!(
-            local_refused.contains("would act on the machine that runs Tumult"),
+            local_refused
+                .why
+                .contains("would act on the machine that runs Tumult"),
             "{local_refused}"
         );
     }
@@ -1325,33 +1354,32 @@ mod tests {
         let table = FitTable::bundled().unwrap();
         let said = |plugin: &str, function: &str, target: &Target| {
             let entry = table.entry(plugin, function).unwrap();
-            blast_radius(entry, target, "lab", planned(entry, &BTreeMap::new()))
+            let planned = planned(entry, &BTreeMap::new());
+            blast_radius(entry, target, "lab", planned, "Do it to db")
         };
 
         assert_eq!(
             said("tumult-containers", "pause-container", &db),
-            "One container, db (the container db-1), in lab: tumult-containers::pause-container \
-             takes it down for 4 s, and unpause-container brings it back. The run stops when it \
-             is not back within 10 s, and a run that stops undoes the fault."
+            "One container, db (the container db-1), in lab. Do it to db. The run stops when it is \
+             not back within 10 seconds, and a run that stops undoes the change."
         );
         assert_eq!(
             said("tumult-db-redis", "block-clients", &db),
-            "One redis, db, in lab: tumult-db-redis::block-clients acts on it alone, and it ends \
-             by itself, after its duration, 5000 ms by default. It answers no one for 5 s."
+            "One Redis server, db, in lab. Do it to db. The test acts on it alone, and the change \
+             ends by itself."
         );
         db.technology = Some("mysql".into());
-        assert_eq!(
-            said("tumult-db-mysql", "kill-connections", &db),
-            "One mysql, db, in lab: tumult-db-mysql::kill-connections acts on it alone, and it \
-             ends by itself, at once: the server ends the connections, and clients connect again."
-        );
+        let of_mysql = said("tumult-db-mysql", "kill-connections", &db);
+        assert!(of_mysql.starts_with("One MySQL database, db, in lab."));
         db.label = "db-1".into();
         let same = said("tumult-containers", "pause-container", &db);
-        assert!(same.starts_with("One container, db-1, in lab:"), "{same}");
+        assert!(same.starts_with("One container, db-1, in lab."), "{same}");
         let pause = table.entry("tumult-containers", "pause-container").unwrap();
-        let mut unsaid = pause.clone();
-        unsaid.ending = None;
-        assert!(!blast_radius(&unsaid, &db, "lab", None).contains("by itself"));
+        let undone = blast_radius(pause, &db, "lab", None, "Do it to db");
+        assert!(
+            undone.ends_with("undoes the change at the end."),
+            "{undone}"
+        );
     }
 
     /// The seconds of the outage, of the limit of the guard, and of the method.

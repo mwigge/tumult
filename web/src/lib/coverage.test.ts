@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
-import { coverageLabels, disciplineLabel, stackedLabel } from './coverage.js';
+import { coverageLabels, coverageRows, disciplineLabel, STALE_AFTER_DAYS } from './coverage.js';
+import type { CoverageCell, TargetCoverage } from './types.js';
 
 const row = (target: string, environment: string | null) => ({ target, environment });
 
@@ -39,13 +43,44 @@ describe('disciplineLabel', () => {
     });
 });
 
-describe('stackedLabel', () => {
-    it('puts each part of a bundled discipline on its own line', () => {
-        expect(stackedLabel('robustness / dr')).toBe('robustness /\ndr');
-        expect(stackedLabel('load / performance')).toBe('load /\nperformance');
+describe('coverageRows', () => {
+    const target = (name: string, ...states: CoverageCell['status'][]): TargetCoverage => ({
+        target: name,
+        environment: 'demo',
+        criticality: null,
+        cells: states.map((status, i) => ({
+            kind: `kind-${i}`,
+            status,
+            runs: 0,
+            last_run_ns: null,
+        })),
+    });
+    const order = (rows: TargetCoverage[]) => coverageRows(rows).map((row) => row.label);
+
+    it('puts the target with most gaps first, and a missing test before a stale one', () => {
+        expect(
+            order([
+                target('one-stale', 'covered', 'stale'),
+                target('no-gap', 'covered', 'covered'),
+                target('all-missing', 'missing', 'missing'),
+                target('one-missing', 'covered', 'missing'),
+            ]),
+        ).toEqual(['all-missing', 'one-missing', 'one-stale', 'no-gap']);
     });
 
-    it('leaves a single name alone', () => {
-        expect(stackedLabel('chaos')).toBe('chaos');
+    it('puts targets with the same gaps in the order of their names', () => {
+        expect(order([target('b', 'missing'), target('a', 'missing')])).toEqual(['a', 'b']);
+    });
+});
+
+describe('STALE_AFTER_DAYS', () => {
+    it('is the number of days of the risk scan', () => {
+        const model = readFileSync(
+            fileURLToPath(new URL('../../../tumult-risk/src/model.rs', import.meta.url)),
+            'utf8',
+        );
+        const days = /pub const STALE_AFTER_NS: i64 = (\d+) \* DAY_NS;/.exec(model)?.[1];
+
+        expect(STALE_AFTER_DAYS).toBe(Number(days));
     });
 });

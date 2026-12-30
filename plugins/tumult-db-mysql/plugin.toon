@@ -50,6 +50,7 @@ actions[2]:
   - name: lock-table
     script: actions/lock-table.sh
     description: Acquire exclusive lock on a table
+    fits[1]: mysql
     programs[2]: dirname,mysql
     arguments[7]:
       - name: duration

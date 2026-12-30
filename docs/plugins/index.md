@@ -30,7 +30,7 @@ flowchart TD
 | What it is | A folder with `plugin.toon` and shell scripts | Rust code built into `tumult` |
 | Provider type | `script` | `native` |
 | Arguments reach it as | Environment variables `TUMULT_<NAME>` | JSON values |
-| Runs on | Linux and macOS (`/bin/sh`) | Every system that runs `tumult` |
+| Runs on | Linux (`/bin/sh`) | Every system that runs `tumult` |
 | Write your own | Yes, no Rust needed | Only by changing Tumult |
 
 A step runs on the machine that runs Tumult. To act on another host, use
@@ -387,7 +387,7 @@ Tumult itself.
 | `mawk` | `awk` |
 | `openssl` | `openssl` |
 | `postgresql-client-16` | `pg_dump`, `pg_isready`, `pg_restore`, `psql` |
-| `procps` | `pgrep`, `ps`, `sysctl`, `top` |
+| `procps` | `pgrep`, `ps` |
 | `redis-tools` | `redis-cli` |
 | `sed` | `sed` |
 | `stress-ng` | `stress-ng` |
@@ -399,7 +399,6 @@ The image does not hold these programs:
 | Program | Why |
 |---|---|
 | `faketime` | Optional. A clock step with a target container runs faketime in that container. |
-| `iostat` | Optional. macOS only. |
 | `k6` | Not in Debian. Give the image a k6 binary, or run k6 steps on a host that has k6. |
 | `kafka-broker-api-versions` | Not in Debian. The probe uses docker when the Kafka tools are not there. |
 | `kafka-broker-api-versions.sh` | Not in Debian. The probe uses docker when the Kafka tools are not there. |
@@ -411,7 +410,6 @@ The image does not hold these programs:
 | `podman` | The image has docker, the other program of each such step. |
 | `pumba` | Not in Debian. The Pumba steps run Pumba in a container with docker. |
 | `python3` | Optional. Without it the k6 summary step counts the lines of the output. |
-| `vm_stat` | Optional. macOS only. |
 
 The image has no compiler and no package lists. It runs as a user that
 is not root, so nothing can be installed there. On a host,

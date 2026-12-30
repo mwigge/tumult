@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tumult_core::tool_policy::Place;
 use tumult_core::types::ActivityType;
 
-use tumult_ingest::alone::{Effect, EffectsOf, StepEffect};
+use tumult_ingest::alone::{Effect, EffectsOf, Part, StepEffect};
 
 pub fn by_the_label() -> EffectsOf {
     Arc::new(|plan| {
@@ -34,6 +34,7 @@ pub fn by_the_label() -> EffectsOf {
                     in_the_method: effect,
                     undoes,
                     is_known: true,
+                    part: Part::Counts,
                 }
             })
             .collect()

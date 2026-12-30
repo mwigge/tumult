@@ -16,6 +16,11 @@
    "data": "group_late of data.py: a run that names an SLO, a register of information, calls to external peers, a change that asks for a re-test, a plugin of an admin, runs the daemon refuses, a run whose rollback fails, a robustness run, and the first experiment of `tumult init` with its run."
   },
   {
+   "name": "signals",
+   "stack": "docs",
+   "data": "group_signals of data.py: a daemon that reads the stand-ins for PagerDuty and incident.io, three alerts of a sender, and a suggested test that waits for its approval. Nobody approves it."
+  },
+  {
    "name": "stopped",
    "stack": "docs",
    "data": "The daemon is down, so a command may open its lake."
@@ -23,7 +28,7 @@
   {
    "name": "mock",
    "stack": "mock",
-   "data": "A mocked API: states that a fresh lake can not have."
+   "data": "A mocked API: states that a fresh lake cannot have."
   },
   {
    "name": "reset",
@@ -79,6 +84,11 @@
    "name": "rollback",
    "stack": "demo",
    "data": "A run of the Tour whose rollback fails: demo.py takes the name of the database container away while the run has it paused, and gives it back after the picture."
+  },
+  {
+   "name": "story",
+   "stack": "demo",
+   "data": "The demo with its incident stand-ins: the test that the open incident leads to, approved by admin and run on demo-postgres."
   }
  ],
  "shots": [
@@ -229,14 +239,6 @@
    ]
   },
   {
-   "name": "posture",
-   "group": "docs",
-   "route": "/resilience",
-   "shows": [
-    ".panel:has(h2:has-text(\"Top risks\"))"
-   ]
-  },
-  {
    "name": "posture-suppressed",
    "group": "docs",
    "route": "/resilience",
@@ -284,7 +286,7 @@
    "group": "docs",
    "route": "/scores?node=platform",
    "shows": [
-    "[data-testid=score-number]"
+    "th:has-text(\"Weakest member\")"
    ]
   },
   {
@@ -1337,6 +1339,39 @@
    ]
   },
   {
+   "name": "alerts-connect",
+   "file_in_docs": "docs/images/3.1.4/screenshots/alerts-connect.png",
+   "group": "docs",
+   "route": "/alerts",
+   "height": 1000,
+   "shows": [
+    "[data-testid=connect-alerts]",
+    "[data-testid=alertmanager-config]"
+   ]
+  },
+  {
+   "name": "odd-behaviour",
+   "file_in_docs": "docs/images/3.1.4/screenshots/odd-behaviour.png",
+   "group": "docs",
+   "route": "/performance",
+   "crop": "[data-testid=odd]",
+   "shows": [
+    "[data-testid=odd-made-up]",
+    "[data-testid=odd-limit]",
+    "[data-testid=odd-time]"
+   ]
+  },
+  {
+   "name": "approvals-allowed",
+   "file_in_docs": "docs/images/3.1.4/screenshots/approvals-allowed.png",
+   "group": "docs",
+   "route": "/approvals",
+   "crop": "[data-testid=allowed-tests]",
+   "shows": [
+    ".values"
+   ]
+  },
+  {
    "name": "slo-detail",
    "group": "late",
    "route": "/slos/api-worker-jobs-availability",
@@ -1625,6 +1660,161 @@
     "text=robustness",
     "text=back-after-spike",
     ".page-head:has-text(\"completed\")"
+   ]
+  },
+  {
+   "name": "alerts",
+   "file_in_docs": "docs/images/3.1.4/screenshots/alerts.png",
+   "group": "signals",
+   "route": "/alerts",
+   "shows": [
+    "[data-testid=connector]",
+    "td:has-text(\"PostgresqlDown\")",
+    "a:text-is(\"See the test\")"
+   ]
+  },
+  {
+   "name": "posture",
+   "group": "signals",
+   "route": "/resilience",
+   "shows": [
+    "[data-testid=alert-suggestions] a:text-is(\"See the test\")",
+    ".panel:has(h2:has-text(\"Top risks\"))"
+   ]
+  },
+  {
+   "name": "suggested-tests",
+   "file_in_docs": "docs/images/3.1.4/screenshots/suggested-tests.png",
+   "group": "signals",
+   "route": "/resilience",
+   "crop": "[data-testid=alert-suggestions]",
+   "shows": [
+    "a:text-is(\"See the test\")",
+    "a.incident"
+   ]
+  },
+  {
+   "name": "suggested-test",
+   "file_in_docs": "docs/images/3.1.4/screenshots/suggested-test.png",
+   "group": "signals",
+   "after": "suggested-tests",
+   "height": 1060,
+   "steps": [
+    {
+     "click": "[data-testid=alert-suggestions] li:has(a.incident) a:text-is(\"See the test\")"
+    },
+    {
+     "waitFor": "[data-testid=draft-start]"
+    }
+   ],
+   "shows": [
+    "button:has-text(\"Start this test\")",
+    "[data-testid=draft-why]",
+    "[data-testid=draft-steps]"
+   ]
+  },
+  {
+   "name": "incidents-tools",
+   "file_in_docs": "docs/images/3.1.4/screenshots/incidents-tools.png",
+   "group": "signals",
+   "route": "/incidents",
+   "crop": "[data-testid=tool-incidents]",
+   "shows": [
+    "a:text-is(\"See the test\")"
+   ]
+  },
+  {
+   "name": "incident-open",
+   "file_in_docs": "docs/images/3.1.4/screenshots/incident-open.png",
+   "group": "signals",
+   "route": "/incidents/{incident.open.tool}/{incident.open}",
+   "height": 900,
+   "shows": [
+    "[data-testid=tool-incident]",
+    "a:text-is(\"See the test\")"
+   ]
+  },
+  {
+   "name": "incident-post-mortem",
+   "file_in_docs": "docs/images/3.1.4/screenshots/incident-post-mortem.png",
+   "group": "signals",
+   "route": "/incidents/tool:incident-io-stand-in/INC-1",
+   "height": 1200,
+   "steps": [
+    {
+     "click": "button:text-is(\"Read the post-mortem\")"
+    },
+    {
+     "waitFor": "[data-testid=proposal]"
+    }
+   ],
+   "shows": [
+    "[data-testid=proposal]"
+   ]
+  },
+  {
+   "name": "run-detection",
+   "file_in_docs": "docs/images/3.1.4/screenshots/run-detection.png",
+   "group": "signals",
+   "route": "/experiments/{experiment.noticed}",
+   "crop": "[data-testid=run-alerts]",
+   "shows": [
+    "[data-testid=time-to-detect]"
+   ]
+  },
+  {
+   "name": "users-alert-token",
+   "file_in_docs": "docs/images/3.1.4/screenshots/users-alert-token.png",
+   "group": "signals",
+   "route": "/users",
+   "crop": ".panel:has(h2:has-text(\"API tokens\"))",
+   "shows": [
+    "td:has-text(\"alertmanager\")"
+   ]
+  },
+  {
+   "name": "test-asked",
+   "file_in_docs": "docs/images/3.1.4/screenshots/test-asked.png",
+   "group": "signals",
+   "route": "/resilience",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "[data-testid=alert-suggestions] li:has(a.incident) a:text-is(\"See the test\")"
+    },
+    {
+     "click": "button:has-text(\"Start this test\")"
+    },
+    {
+     "waitFor": "h2:has-text(\"Approval chain\")"
+    }
+   ],
+   "shows": [
+    "[data-testid=run-scope]"
+   ],
+   "may": [
+    "empty"
+   ]
+  },
+  {
+   "name": "test-approve",
+   "file_in_docs": "docs/images/3.1.4/screenshots/test-approve.png",
+   "group": "signals",
+   "after": "test-asked",
+   "crop": ".panel:has(h2:has-text(\"Approval chain\"))",
+   "steps": [
+    {
+     "fill": [
+      "input[placeholder^=\"decision note\"]",
+      "read the steps and the target"
+     ]
+    }
+   ],
+   "shows": [
+    "button:text-is(\"Approve\")"
+   ],
+   "may": [
+    "empty"
    ]
   },
   {
@@ -3938,6 +4128,71 @@
    ],
    "depends": [
     "words"
+   ]
+  },
+  {
+   "name": "story-passed",
+   "file_in_docs": "docs/images/3.1.4/screenshots/story-passed.png",
+   "group": "story",
+   "height": 1000,
+   "steps": [
+    {
+     "click": "[data-testid=alert-suggestions] li:has(a.incident) a:text-is(\"See the test\")"
+    },
+    {
+     "click": "button:has-text(\"Start this test\")"
+    },
+    {
+     "waitFor": "button:text-is(\"Approve\")"
+    },
+    {
+     "fill": [
+      "input[placeholder^=\"decision note\"]",
+      "read the steps and the target"
+     ]
+    },
+    {
+     "click": "button:text-is(\"Approve\")"
+    },
+    {
+     "waitFor": ".page-head:has-text(\"passed\")",
+     "timeout": 180000
+    },
+    {
+     "waitFor": "[data-testid=impact-guard]",
+     "timeout": 60000
+    },
+    {
+     "scrollTo": ".page-head"
+    }
+   ],
+   "shows": [
+    ".page-head:has-text(\"passed\")"
+   ],
+   "route": "/resilience"
+  },
+  {
+   "name": "story-impact",
+   "file_in_docs": "docs/images/3.1.4/screenshots/story-impact.png",
+   "group": "story",
+   "after": "story-passed",
+   "crop": "[data-testid=impact]",
+   "shows": [
+    "[data-testid=impact-guard]"
+   ]
+  },
+  {
+   "name": "starmap-seen-by",
+   "file_in_docs": "docs/images/3.1.4/screenshots/starmap-seen-by.png",
+   "group": "story",
+   "route": "/starmap?focus=svc%3Ademo-app&sel=svc%3Ademo-app&depth=1",
+   "steps": [
+    {
+     "scrollIn": "h3:text-is(\"Seen by\")"
+    }
+   ],
+   "shows": [
+    "h3:text-is(\"Seen by\")"
    ]
   }
  ]

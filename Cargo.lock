@@ -7662,7 +7662,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-agent-cli"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "libc",
  "serde",
@@ -7677,7 +7677,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-agentic"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "async-trait",
  "axum",
@@ -7698,7 +7698,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-api"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "async-trait",
  "axum",
@@ -7739,7 +7739,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-auth"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "argon2",
  "getrandom 0.4.4",
@@ -7749,7 +7749,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-authoring"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "async-trait",
  "indexmap",
@@ -7763,7 +7763,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-autopilot"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -7773,7 +7773,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-cli"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "anyhow",
  "arrow",
@@ -7782,6 +7782,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "clap",
+ "duckdb",
  "indexmap",
  "libc",
  "opentelemetry",
@@ -7804,8 +7805,10 @@ dependencies = [
  "tumult-authoring",
  "tumult-clickhouse",
  "tumult-compliance",
+ "tumult-connect",
  "tumult-core",
  "tumult-exec",
+ "tumult-graph",
  "tumult-ingest",
  "tumult-intelligence",
  "tumult-kubernetes",
@@ -7819,7 +7822,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-clickhouse"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "chrono",
  "clickhouse",
@@ -7836,7 +7839,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-cloud"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "async-trait",
  "axum",
@@ -7858,7 +7861,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-compliance"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "chrono",
  "csv",
@@ -7884,8 +7887,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "tumult-connect"
+version = "3.1.4"
+dependencies = [
+ "async-trait",
+ "axum",
+ "axum-server",
+ "chrono",
+ "reqwest 0.12.28",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+ "tumult-core",
+ "tumult-graph",
+ "tumult-http",
+ "tumult-test-utils",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "tumult-core"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "chrono",
  "dirs-next",
@@ -7916,7 +7944,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-cypher"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "grafeo",
  "opentelemetry",
@@ -7930,7 +7958,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-exec"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "async-trait",
  "chrono",
@@ -7964,14 +7992,14 @@ dependencies = [
 
 [[package]]
 name = "tumult-forecast"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "tumult-graph"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "icu_properties",
  "serde",
@@ -7986,7 +8014,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-http"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "async-trait",
  "regex-lite",
@@ -8002,7 +8030,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-ingest"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "arrow",
  "axum",
@@ -8047,9 +8075,10 @@ dependencies = [
 
 [[package]]
 name = "tumult-intelligence"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "async-trait",
+ "chrono",
  "duckdb",
  "indexmap",
  "reqwest 0.12.28",
@@ -8075,7 +8104,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-kubernetes"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "async-trait",
  "http",
@@ -8098,7 +8127,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-lake"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "arrow",
  "chrono",
@@ -8121,7 +8150,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-mcp"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "axum",
  "chrono",
@@ -8168,7 +8197,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-metrics"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "serde",
  "serde_yaml",
@@ -8179,7 +8208,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-net"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "async-trait",
  "opentelemetry",
@@ -8198,7 +8227,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-otel"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "chrono",
  "opentelemetry",
@@ -8222,7 +8251,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-otlp"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "opentelemetry",
  "opentelemetry-proto",
@@ -8236,7 +8265,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-perf"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -8244,7 +8273,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-plugin"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "async-trait",
  "libc",
@@ -8267,7 +8296,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-query"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "duckdb",
  "serde",
@@ -8280,7 +8309,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-report"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -8297,7 +8326,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-risk"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -8307,7 +8336,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-spawn"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "libc",
  "rustix",
@@ -8319,7 +8348,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-ssh"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "async-trait",
  "dirs-next",
@@ -8338,7 +8367,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-test-utils"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "duckdb",
  "indexmap",
@@ -8361,7 +8390,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-tui"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "chrono",
  "crossterm",
@@ -8376,7 +8405,7 @@ dependencies = [
 
 [[package]]
 name = "tumult-windows"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "async-trait",
  "serde_json",
@@ -8389,13 +8418,14 @@ dependencies = [
 
 [[package]]
 name = "tumultd"
-version = "3.1.3"
+version = "3.1.4"
 dependencies = [
  "anyhow",
  "async-trait",
  "axum",
  "axum-server",
  "base64 0.22.1",
+ "chrono",
  "clap",
  "libc",
  "mime_guess",
@@ -8412,8 +8442,10 @@ dependencies = [
  "tumult-api",
  "tumult-auth",
  "tumult-compliance",
+ "tumult-connect",
  "tumult-core",
  "tumult-exec",
+ "tumult-http",
  "tumult-ingest",
  "tumult-intelligence",
  "tumult-lake",

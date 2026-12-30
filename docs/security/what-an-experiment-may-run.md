@@ -263,13 +263,12 @@ What Tumult can see of the processes of a run has limits too:
 |---|---|
 | Linux 5.3 or later | It ends the claimed sessions of the run, and finds what is left |
 | An older Linux | It finds what is left, and signals nobody |
-| macOS | It asks whether a claimed session may still run, and signals nobody |
 
 - Where Tumult signals nobody, a run whose session may still run says that it
-  can not tell. A k6 or a reader of the random source
+  cannot tell. A k6 or a reader of the random source
   runs until its own stop step or its own time. The rehearsal worker still
   ends when its area is gone.
-- Tumult can not see that a process comes from a run when nothing in its
+- Tumult cannot see that a process comes from a run when nothing in its
   environment names the run and it is in no claimed session. A program that
   sets its title writes over its environment, with no intent to hide: `sshd`
   does, and by their documents nginx, PostgreSQL and Redis do too. A script
@@ -280,12 +279,12 @@ What Tumult can see of the processes of a run has limits too:
 |---|---|
 | A process that hides its environment in a control group of its own | It misses it |
 | A program that starts its successor and ends, again and again within about a millisecond | It can miss it every time |
-| A program that hides its environment, as `sudo` does, started by hand in the terminal of `tumult run`, from a shell that is newer than the run | It can not tell it from one of the run, and the run says so |
+| A program that hides its environment, as `sudo` does, started by hand in the terminal of `tumult run`, from a shell that is newer than the run | It cannot tell it from one of the run, and the run says so |
 
 - Tumult removes the folders of a run at its end, and enters nothing that a
-  step mounted there. On macOS it sees only a mount of another file system.
+  step mounted there.
 - With `/proc` mounted with `hidepid`, a process that a step starts as another
-  user, as with `sudo`, can not be seen after its run. The daemon warns of it
+  user, as with `sudo`, cannot be seen after its run. The daemon warns of it
   once in its log when it starts (`run.left_behind.proc_hides`).
 - Of the native plugins only `tumult-net` starts a program that outlives its
   step. The others work through an API, or end with their step.

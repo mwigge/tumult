@@ -117,12 +117,12 @@ One row per change of a service the autopilot was told of, such as a deploy. The
 
 ## `risk_suppressions`
 
-One row per time an operator accepted a finding of the passive scan, for a while or for good. Rows are only added, and each holds the hash of the row before it for the same finding.
+One row per time an operator accepted a finding of the passive scan, for a while or for good, or put a suggested test from alerts away. Rows are only added, and each holds the hash of the row before it for the same finding.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
 | `id` | `VARCHAR` | no | The id of the row. | `s1` |
-| `risk_id` | `VARCHAR` | no | The id the scanner gives the finding. | `r_abc` |
+| `risk_id` | `VARCHAR` | no | The id the scanner gives the finding, or the one of a suggestion, which starts with `sug-`. | `r_abc` |
 | `reason` | `VARCHAR` | no | Why the operator accepted it. | `accepted until Q1` |
 | `actor` | `VARCHAR` | no | The user who accepted it. | `op` |
 | `at_ns` | `BIGINT` | no | When, in ns since 1970 UTC. | `1767225600000000000` |
@@ -155,7 +155,7 @@ One row per environment a user may see. A user with no rows may see every enviro
 
 ## `tokens`
 
-One row per token, for the API or for MCP. The token is never stored, only its hash.
+One row per token, for the API, for MCP or for alerts. The token is never stored, only its hash.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
@@ -167,7 +167,8 @@ One row per token, for the API or for MCP. The token is never stored, only its h
 | `last_used_at_ns` | `BIGINT` | yes | When the token was last used, in ns since 1970 UTC. | `NULL` |
 | `revoked` | `BOOLEAN` | no | True when the token was revoked. | `false` |
 | `expires_at_ns` | `BIGINT` | yes | When the token stops working, in ns since 1970 UTC. NULL for never. | `NULL` |
-| `kind` | `VARCHAR` | yes | `api`: the token opens the API. `mcp`: it names its user to the MCP server. In the API it opens only `GET /api/mcp/principal`, the reads an agent has, and the routes that make a draft, check a run and ask for one. It cannot approve, reject or stop a run. `api` on the rows stored before schema v35. Default `'api'`. | `api` |
+| `kind` | `VARCHAR` | yes | `api`: the token opens the API. `mcp`: it names its user to the MCP server. In the API it opens only `GET /api/mcp/principal`, the reads an agent has, and the routes that make a draft, check a run and ask for one. It cannot approve, reject or stop a run. `alerts`: it only sends the alerts of one environment. `api` on the rows stored before schema v35. Default `'api'`. | `api` |
+| `environment` | `VARCHAR` | yes | The one environment of a token for alerts. NULL for every other kind. | `NULL` |
 
 ## `sessions`
 

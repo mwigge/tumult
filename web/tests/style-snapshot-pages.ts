@@ -23,15 +23,30 @@ import type {
     Webhook,
 } from '../src/lib/types';
 import { bodies, HOUR_NS, NOW_MS, NOW_NS } from './chart-theme-data';
+import {
+    alertList,
+    NO_ALERTS,
+    NO_CONNECTORS,
+    noticed,
+    OPEN,
+    PUT_AWAY,
+    SIGNOZ,
+    SUGGESTION,
+    suggestionList,
+} from './alerts-data';
 import { answerOf, fullLake } from './dr-data';
 import { article24SloCost, dora, maturity, tree } from './dora-data';
 import {
+    FEED,
     LEI as INCIDENT_LEI,
     REFERENCE as INCIDENT,
     detail as incidentDetail,
     list as incidentList,
+    toolDetail,
+    toolIncident,
 } from './incidents-data';
 import { manualApi } from './manual-data';
+import { CAUSES, NO_CAUSES, ODD } from './odd-data';
 import { experiment as evidenceRun, FULL } from './run-evidence-data';
 import { ordersDetail, ordersTests, proposals, sloList } from './slo-data';
 import { demoStar } from './starmap-demo';
@@ -212,30 +227,42 @@ const draft = {
     version: 2,
     newest_version: 2,
     kind: 'experiment',
-    name: 'simulate-hang on cache',
+    name: 'Freeze cache for 20 seconds',
     environment: 'staging',
     target: 'cache',
     registry_id: 'reg-draft-2',
     content_hash: 'b'.repeat(64),
     drafted_at_ns: NOW_NS - 60e9,
-    definition_toon: 'title: simulate-hang on cache\nkind: chaos\n',
+    definition_toon: 'title: Freeze cache for 20 seconds\nkind: chaos\n',
     drafted_by: 'olga',
     client: 'claude-code',
     candidate: 'cand-1',
     reasons: {
+        summary: {
+            does: 'Freeze cache for 20 seconds',
+            passes: 'It must answer again within 30 seconds.',
+            steps: [
+                'Check that cache is healthy. If it is not, the test ends here and changes nothing.',
+                'Freeze cache for 20 seconds.',
+                'Look at cache all the time. The test stops when it is not back within 30 seconds of the start of step 2.',
+                'The change ends by itself, also when the test stops early.',
+            ],
+        },
         function: 'tumult-db-redis::simulate-hang',
         why: [
             {
                 rule: 'never-tested',
-                says: 'No run injected tumult-db-redis::simulate-hang on cache.',
+                says: 'No test of this kind ran on cache yet.',
                 inputs: { runs: '0' },
             },
         ],
         proves: {
-            hypothesis: 'cache stays healthy while the fault acts on it.',
+            hypothesis:
+                'cache is healthy again within 30 seconds of the start of the change, which takes it down for 20 seconds.',
             probe: 'tumult-db-redis::redis-ping',
         },
-        blast_radius: 'One redis, cache, in staging: it ends by itself.',
+        blast_radius:
+            'One Redis server, cache, in staging. Freeze cache for 20 seconds. The test acts on it alone, and the change ends by itself.',
         fault: {
             function: 'tumult-db-redis::simulate-hang',
             arguments: [
@@ -281,7 +308,7 @@ const draft = {
                 id: 'r_1',
                 rule: 'latest_run_failed',
                 severity: 'high',
-                title: 'The latest run failed: simulate-hang on cache',
+                title: 'The latest run failed: Freeze cache for 20 seconds',
             },
         ],
         retest: { of_run: 'run-1', state: 'due', by_run: null },
@@ -553,6 +580,8 @@ const tokens: ApiToken[] = [
         last_used_at_ns: NOW_NS - HOUR_NS,
         revoked: false,
         expires_at_ns: null,
+        kind: 'api',
+        environment: null,
     },
 ];
 
@@ -699,6 +728,7 @@ export const PAGES: SnapshotPage[] = [
         heading: 'Resilience',
         api: {
             ...charts('/api/posture', '/api/risks', '/api/scores/tree'),
+            '/api/alerts/suggestions': suggestionList([SUGGESTION], { put_away: [PUT_AWAY] }),
             '/api/otel/conformance': conformance,
         },
     },
@@ -706,7 +736,7 @@ export const PAGES: SnapshotPage[] = [
         name: 'performance',
         path: '/performance?target=checkout&env=demo',
         heading: 'Performance',
-        api: charts('/api/perf', '/api/perf/checkout'),
+        api: { ...charts('/api/perf', '/api/perf/checkout'), '/api/odd-behaviour': ODD },
     },
     { name: 'scores', path: '/scores', heading: 'Scores', api: charts('/api/scores/tree') },
     {
@@ -748,16 +778,45 @@ export const PAGES: SnapshotPage[] = [
         },
     },
     {
+        name: 'alerts',
+        path: '/alerts',
+        heading: 'Alerts',
+        api: {
+            '/api/alerts': alertList([OPEN, noticed('exp-1', 42)]),
+            '/api/connectors': SIGNOZ,
+        },
+    },
+    {
         name: 'incidents',
         path: '/incidents',
         heading: 'Incidents',
         api: { '/api/incidents': incidentList('full') },
     },
     {
+        name: 'tool-incidents',
+        path: '/incidents?lei=',
+        heading: 'Incidents',
+        api: { '/api/incidents': incidentList('full', [], FEED, [toolIncident()]) },
+    },
+    {
+        name: 'tool-incident',
+        path: '/incidents/tool%3Apagerduty-team/PT4KHLK',
+        heading: 'PT4KHLK',
+        api: {
+            '/api/incidents/tool%3Apagerduty-team/PT4KHLK': toolDetail('full', {
+                post_mortem: '## Cause\n\nA lock on orders.',
+            }),
+            '/api/incidents/tool%3Apagerduty-team/PT4KHLK/causes': NO_CAUSES,
+        },
+    },
+    {
         name: 'incident',
         path: `/incidents/${INCIDENT_LEI}/${INCIDENT}`,
         heading: INCIDENT,
-        api: { [`/api/incidents/${INCIDENT_LEI}/${INCIDENT}`]: incidentDetail('full') },
+        api: {
+            [`/api/incidents/${INCIDENT_LEI}/${INCIDENT}`]: incidentDetail('full'),
+            [`/api/incidents/${INCIDENT_LEI}/${INCIDENT}/causes`]: CAUSES,
+        },
     },
     {
         name: 'experiments',
@@ -812,7 +871,7 @@ export const PAGES: SnapshotPage[] = [
     {
         name: 'draft',
         path: '/drafts/draft-1',
-        heading: 'simulate-hang on cache',
+        heading: 'Freeze cache for 20 seconds',
         api: {
             '/api/drafts/draft-1': draft,
             '/api/runs/dry-run': { valid: true, registry_id: 'reg-draft-2', plan: { scope } },
@@ -1029,6 +1088,14 @@ const failed = new Refusal(500, { error: 'lake query failed' });
  * own.
  */
 export const STATES: SnapshotPage[] = [
+    {
+        name: 'alerts-connect',
+        path: '/alerts',
+        shows: 'no alert yet',
+        phoneToo: true,
+        heading: 'Alerts',
+        api: { '/api/alerts': NO_ALERTS, '/api/connectors': NO_CONNECTORS },
+    },
     stateOf('manual', {
         name: 'manual-plans-open',
         path: '/manual?tab=plans',
@@ -1227,6 +1294,13 @@ export const STATES: SnapshotPage[] = [
             },
         },
     }),
+    stateOf('draft', {
+        name: 'draft-open',
+        path: '/drafts/draft-1',
+        shows: 'the part for a reviewer',
+        phoneToo: true,
+        open: opens('[data-testid=for-a-reviewer] > summary', '[data-testid=draft-text]'),
+    }),
     stateOf('users', {
         name: 'users-open',
         path: '/users',
@@ -1298,7 +1372,12 @@ export async function serve(
     page: SnapshotPage,
 ): Promise<string[]> {
     const missing: string[] = [];
-    const table: Record<string, Answer> = { '/api/me': me, ...page.api };
+    // The page of a run asks for its alerts: no tool sends any here.
+    const table: Record<string, Answer> = {
+        '/api/me': me,
+        '/api/alerts': NO_ALERTS,
+        ...page.api,
+    };
     await browser.route('**/api/**', async (route) => {
         const url = new URL(route.request().url());
         const answer = table[url.pathname];

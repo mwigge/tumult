@@ -87,8 +87,33 @@ pair under its bar with its ratio:
 - `border-input` on its fill and the panel, and `accent` as the focus ring
   on every surface: 3:1.
 - Chart series, bands and Star Map colours on the panel: 3:1.
+- The signs of a table of states, and the line around each of its cells: 3:1.
 - `border` and `border-strong` need no 3:1: they draw edges that text
   already names.
+
+### Colours and signs
+
+Many people see red and green as one colour. So a page never asks a reader to
+tell two colours apart:
+
+- **A state is a word with a sign.** ✓ is good, ▲ needs a look, × is missing
+  or failed, ? is not known. Use `StateMark` in a table.
+- **A box around the sign.** It is full when there is a result, and empty when
+  there is none.
+- **Safe colours.** The boxes, the bands of a score and the lines of a chart
+  take their colours from the Okabe-Ito set, which was made for this.
+- **Stripes and lines.** The failed part of a bar has stripes. A line that
+  marks a run is solid for a pass, dashed for a fail and dotted for no
+  evidence. The legend shows the same.
+- **Better or worse.** A change has an arrow and the word: up is not always
+  good.
+- **No verdict, no status colour.** A line that only has a name takes a colour
+  of `chart.series`, never `ok`, `warn` or `fail`.
+
+![A table of coverage with a word and a sign in each cell](../images/3.0/ui-standard/state-table.png)
+
+To see a page as a person with red-green blindness does, open the developer
+tools of Chrome, choose **Rendering**, then **Emulate vision deficiencies**.
 
 ## Type, spacing and radius
 
@@ -238,6 +263,7 @@ table scrolls inside its panel, so the page never scrolls sideways.
 | Token outputs, `web/src/lib/tokens.test.ts` | An output that is not what the token files give. | Run `npm run build:tokens` and commit the outputs. |
 | Contrast, `web/src/lib/contrast.test.ts` | A pair under its bar. | Change the token. |
 | Style snapshot, `web/tests/style-snapshot.spec.ts` | A computed style that moved on a mocked page, in either theme, wide or narrow. | A change on purpose writes the baselines again in the same commit, and lists what moved. |
+| Colour scan, `web/src/lib/state-colour-scan.test.ts` | A file whose script draws in both `ok` and `fail` and is not on its list. | Add a word or a sign, then name it in the list. |
 | Scans, such as `web/src/lib/state-scan.test.ts` | A part built by hand, a copy of a rule of `theme.css`, a row with no link, a field with no name, a page with no title. | Use the component or the shared class. |
 | Browser tests, `npm run test:e2e` | A page that scrolls sideways on a phone (`web/tests/phone.spec.ts`), a row, a field or a drawer the keyboard cannot reach, a state a screen reader does not hear. | Fix the page. |
 | Live tests in CI | A page that does not show what a real daemon of the build stored (`npm run test:live`), or a CLI HTML report that a browser cannot draw (`npm run test:report`). | Fix the page or the report. |

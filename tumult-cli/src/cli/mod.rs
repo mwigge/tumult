@@ -2,7 +2,7 @@
 //!
 //! Holds the `clap`-derived argument parser types (`Cli`, `Commands`, and the
 //! shared value enums). The per-command-group action enums live in the
-//! sibling modules (`agentic`, `autopilot`, `chaosgraph`, `dora`, `gameday`,
+//! sibling modules (`agentic`, `autopilot`, `chaosgraph`, `connector`, `dora`, `gameday`,
 //! `mcp`, `org`, `roi`, `slo`, `store`, `topology`) and are re-exported here so
 //! `use crate::cli::*` keeps working. The dispatch logic lives in the crate
 //! root (`main.rs`);
@@ -15,6 +15,7 @@ mod agentic;
 mod autopilot;
 mod change;
 mod chaosgraph;
+mod connector;
 mod dora;
 mod gameday;
 mod incident;
@@ -40,6 +41,7 @@ pub(crate) use agentic::AgenticAction;
 pub(crate) use autopilot::AutopilotAction;
 pub(crate) use change::ChangeAction;
 pub(crate) use chaosgraph::ChaosGraphAction;
+pub(crate) use connector::ConnectorAction;
 pub(crate) use dora::{DoraAction, DoraExport, OscalProfileArg};
 pub(crate) use gameday::GameDayAction;
 pub(crate) use incident::IncidentAction;
@@ -185,9 +187,9 @@ impl From<RecommendFormat> for tumult_intelligence::OutputFormat {
 
 #[derive(clap::ValueEnum, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum BaselineMode {
-    /// Run hypothesis checks and faults with declared tolerances (default)
+    /// Run the experiment; with a `baseline:` block, measure what is normal first (default)
     Full,
-    /// Run with static tolerances (statistical baseline capture is not integrated)
+    /// Run the experiment and measure no baseline
     Skip,
     /// Measure steady-state probes once; exclude controls, faults, load and rollback
     Only,
@@ -451,6 +453,12 @@ pub(crate) enum Commands {
     Topology {
         #[command(subcommand)]
         action: TopologyAction,
+    },
+    /// Connect to the tools your team already uses, such as SigNoz
+    #[allow(clippy::doc_markdown)] // `SigNoz` is a name; backticks would show in the help
+    Connector {
+        #[command(subcommand)]
+        action: ConnectorAction,
     },
     /// Check the file that names your teams and business functions
     Org {

@@ -24,29 +24,16 @@ if [ -n "${WAIT}" ]; then
     fi
 fi
 
-# The summary line of ping, "rtt min/avg/max/mdev = 0.045/0.052/0.061/0.007 ms"
-# on Linux and "round-trip min/avg/max/stddev = ..." on macOS.
+# The options and the summary line of ping differ on another system.
 OS="$(uname -s)"
-case "${OS}" in
-    Linux)
-        SUMMARY='^rtt'
-        # -W of Linux ping is in seconds.
-        WAIT_FOR="${WAIT}"
-        ;;
-    Darwin)
-        SUMMARY='round-trip'
-        # -W of macOS ping is in milliseconds.
-        WAIT_FOR="${WAIT:+$((WAIT * 1000))}"
-        ;;
-    *)
-        echo "error: unsupported OS: ${OS}" >&2
-        exit 1
-        ;;
-esac
+if [ "${OS}" != Linux ]; then
+    echo "error: unsupported OS: ${OS}" >&2
+    exit 1
+fi
 
 set --
 if [ -n "${WAIT}" ]; then
-    set -- -W "${WAIT_FOR}"
+    set -- -W "${WAIT}"
 fi
 
 # The ping runs on its own first, so a host that does not answer ends the
@@ -57,8 +44,9 @@ OUTPUT=$(ping -c "${COUNT}" "$@" -q "${TARGET}") || {
     exit "${STATUS}"
 }
 
-# A ping without a summary line measured nothing either.
-LATENCY=$(printf '%s\n' "${OUTPUT}" | awk -F'/' -v summary="${SUMMARY}" '$0 ~ summary { print $5 }')
+# The summary line is "rtt min/avg/max/mdev = 0.045/0.052/0.061/0.007 ms". A
+# ping without one measured nothing either.
+LATENCY=$(printf '%s\n' "${OUTPUT}" | awk -F'/' '/^rtt/ { print $5 }')
 if [ -z "${LATENCY}" ]; then
     echo "error: ping ${TARGET} printed no round-trip time" >&2
     printf '%s\n' "${OUTPUT}" >&2

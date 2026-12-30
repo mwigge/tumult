@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::draft::names_this_machine;
 use super::fit::{ArgumentSource, FitTable, Property, TargetClass};
+use super::refusal::Refusal;
 use super::target::{address_host, server_of, Known, Secret, Target, Tie};
 use crate::sanitise::lake_value;
 
@@ -22,11 +23,12 @@ const OF_A_SERVER: [Property; 5] = [
 ];
 
 /// The properties that name something and no server.
-pub(super) const OF_NO_SERVER: [Property; 4] = [
+pub(super) const OF_NO_SERVER: [Property; 5] = [
     Property::Address,
     Property::AddressList,
     Property::Namespace,
     Property::Name,
+    Property::Selector,
 ];
 
 /// The properties that name a server.
@@ -399,13 +401,14 @@ fn leave_out_the_second(target: &mut Target, server: &Server, named: &[Server]) 
         let reason = if tie < Tie::Named {
             not_known_to_be(other, &label, tie)
         } else {
-            format!(
-                "the experiment of {} names two servers, {} and {}, and a draft keeps to one. \
-                 Register an experiment for {} alone",
-                lake_value(&label),
-                server.shown(),
-                other.shown(),
-                other.shown()
+            Refusal::new(
+                format!(
+                    "the experiment of {} names two servers, {} and {}, and a draft keeps to one",
+                    lake_value(&label),
+                    server.shown(),
+                    other.shown()
+                ),
+                format!("Register an experiment for {} alone", other.shown()),
             )
         };
         target.left_out.entry(property).or_insert(reason);
@@ -483,7 +486,7 @@ fn connect(target: &mut Target, others: &[&Connection]) {
             Part::Argument(name) if value.contains("${") => {
                 let reason = "the registered steps take it from the configuration or a secret, \
                               and a draft holds no value of these";
-                target.withheld.insert(name.clone(), reason.to_string());
+                target.withheld.insert(name.clone(), reason.into());
             }
             Part::Argument(name) => {
                 let names_another =
@@ -503,9 +506,12 @@ fn connect(target: &mut Target, others: &[&Connection]) {
     }
     for (part, sources) in apart {
         if let Part::Argument(name) = part {
-            let reason = format!(
-                "the registered definitions disagree on it: {}",
-                sources.join(" and ")
+            let reason = Refusal::new(
+                format!(
+                    "the registered definitions disagree on it: {}",
+                    sources.join(" and ")
+                ),
+                format!("Give {name} the same value in each of them"),
             );
             target.withheld.insert(name.clone(), reason);
         }
@@ -541,24 +547,26 @@ pub(super) fn share_how_they_are_reached(targets: &mut [Target]) {
 }
 
 /// Why `server` is no target of a draft for `label`.
-fn not_known_to_be(server: &Server, label: &str, tie: Tie) -> String {
+fn not_known_to_be(server: &Server, label: &str, tie: Tie) -> Refusal {
     let (server, label) = (server.shown(), lake_value(label));
     let does = if tie == Tie::Acts {
         "acts on"
     } else {
         "looks at"
     };
-    format!(
-        "the experiment of {label} {does} {server}, and nothing says that {server} is {label}. \
-         Register an experiment whose target is {server}, or write this one yourself"
+    Refusal::new(
+        format!(
+            "the experiment of {label} {does} {server}, and nothing says that {server} is {label}"
+        ),
+        format!("Register an experiment whose target is {server}"),
     )
 }
 
 /// Take the server and all that belongs to it out of `target`, for `reason`.
-fn leave_out_its_server(target: &mut Target, reason: &str) {
+fn leave_out_its_server(target: &mut Target, reason: &Refusal) {
     for property in OF_A_SERVER {
         if target.properties.remove(&property).is_some() {
-            target.left_out.insert(property, reason.to_string());
+            target.left_out.insert(property, reason.clone());
         }
     }
     // What the steps said is of that server.
@@ -617,7 +625,7 @@ fn tie_of(other: &Target, server: &Server) -> Option<Tie> {
 /// Why `server` is not known to be `target` alone, by the other systems of
 /// its environment. Two definitions of one technology that work in one server
 /// are two names of one system, unless the server has the name of one of them.
-fn whose(target: &Target, server: &Server, others: &[&Target]) -> Option<String> {
+fn whose(target: &Target, server: &Server, others: &[&Target]) -> Option<Refusal> {
     let own = tie_of(target, server);
     let technology = target.technology_classes();
     let other = others
@@ -634,21 +642,21 @@ fn whose(target: &Target, server: &Server, others: &[&Target]) -> Option<String>
     let [label, source] = [&target.label, &target.source].map(|text| lake_value(text));
     let [their_label, their_source] = [&other.label, &other.source].map(|text| lake_value(text));
     if tie_of(other, server) == own {
-        return Some(format!(
-            "it is not clear whose {name} is: {source} works in it, and {their_source} too. Write \
-             this experiment yourself"
-        ));
+        let why = format!(
+            "it is not clear whose {name} is: {source} works in it, and {their_source} too"
+        );
+        return Some(why.into());
     }
-    Some(format!(
-        "{name} is not {label}: it is where {their_label} works, by {their_source}. Ask for a \
-         draft for {their_label} instead"
+    Some(Refusal::new(
+        format!("{name} is not {label}: it is where {their_label} works, by {their_source}"),
+        format!("Ask for a draft for {their_label} instead"),
     ))
 }
 
 /// Why it is not clear that `server` is `target`: it is by a name in front
 /// only, and the definitions `near` name another server with the same end. Two
 /// replicas of one service are no two servers here.
-fn which_of_two(target: &Target, server: &Server, near: &[&Target]) -> Option<String> {
+fn which_of_two(target: &Target, server: &Server, near: &[&Target]) -> Option<Refusal> {
     if tie_of(target, server) != Some(Tie::Named) {
         return None;
     }
@@ -657,13 +665,14 @@ fn which_of_two(target: &Target, server: &Server, near: &[&Target]) -> Option<St
     let another = named
         .filter(|other| !other.can_be(server) && !other.is_a_replica_of(server))
         .find(|other| other.tie_to(label).is_some())?;
-    Some(format!(
-        "it is not clear which one is {}: {} or {}. Register an experiment whose target is {}, or \
-         write this one yourself",
-        lake_value(label),
-        server.shown(),
-        another.shown(),
-        server.shown()
+    Some(Refusal::new(
+        format!(
+            "it is not clear which one is {}: {} or {}",
+            lake_value(label),
+            server.shown(),
+            another.shown()
+        ),
+        format!("Register an experiment whose target is {}", server.shown()),
     ))
 }
 
@@ -678,7 +687,7 @@ pub(super) fn is_its_address(target: &Target, url: &str) -> bool {
 }
 
 /// Why the address `url` is not of `target`: its host is another system.
-fn whose_address(target: &Target, url: &str, others: &[&Target]) -> Option<String> {
+fn whose_address(target: &Target, url: &str, others: &[&Target]) -> Option<Refusal> {
     let host = Server::host(address_host(url), Port::Usual(None));
     let name_is = |label: &str| host.tie_to(label);
     // By the name of the host, or by a step that works there on any port.
@@ -691,11 +700,14 @@ fn whose_address(target: &Target, url: &str, others: &[&Target]) -> Option<Strin
     };
     let own = tie(target);
     let other = others.iter().find(|other| tie(other) > own)?;
-    Some(format!(
-        "its address is one of {}, by {}: a draft for {} would act on another system",
-        lake_value(&other.label),
-        lake_value(&other.source),
-        lake_value(&target.label)
+    let label = lake_value(&target.label);
+    Some(Refusal::new(
+        format!(
+            "its address is one of {}, by {}: a draft for {label} would act on another system",
+            lake_value(&other.label),
+            lake_value(&other.source)
+        ),
+        format!("Name the address of {label} in a step of its experiment"),
     ))
 }
 

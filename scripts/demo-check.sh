@@ -140,6 +140,7 @@ DR_WAIT="${DR_WAIT:-30}"
 INCIDENT_CHECK="${REPO_ROOT}/scripts/incident-check.py"
 INCIDENT_FILE="${REPO_ROOT}/demo/kronika/incidents/demo-incident.json"
 INCIDENT_WAIT="${INCIDENT_WAIT:-30}"
+CONNECTOR_WAIT="${CONNECTOR_WAIT:-240}"
 # The GameDay campaign the seed ran, which must have ended.
 SEED_CHECK="${REPO_ROOT}/scripts/seed-check.py"
 SEED_WAIT="${SEED_WAIT:-30}"
@@ -182,7 +183,7 @@ MCP_URL="${MCP_URL:-http://127.0.0.1:$(host_port TUMULT_MCP_PORT 3100)}"
 HEALTH_CONTAINERS=(demo-postgres demo-postgres-standby demo-app demo-sshd demo-mcp demo-docker-proxy)
 # SigNoz runs unless SIGNOZ=0 left it out of the stack.
 SIGNOZ="${SIGNOZ:-$(env_value SIGNOZ)}"
-[[ "${SIGNOZ:-1}" != 0 ]] && HEALTH_CONTAINERS+=(demo-signoz)
+[[ "${SIGNOZ:-1}" != 0 ]] && HEALTH_CONTAINERS+=(demo-signoz demo-signoz-clickhouse demo-signoz-ingester)
 
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-240}"
 COLLECTOR_METRICS_URL="${COLLECTOR_METRICS_URL:-http://localhost:$(host_port COLLECTOR_METRICS_PORT 18888)/metrics}"
@@ -631,7 +632,7 @@ assert_signoz() {
   [[ "${SIGNOZ:-1}" != 0 ]] || return 0
   local spans="" deadline=$((SECONDS + SIGNOZ_WAIT))
   while :; do
-    spans="$($COMPOSE exec -T signoz clickhouse client -q \
+    spans="$($COMPOSE exec -T signoz-clickhouse clickhouse client -q \
       "SELECT count() FROM signoz_traces.distributed_signoz_index_v3 WHERE serviceName = 'demo-app'" \
       </dev/null 2>/dev/null)" || spans=""
     if [[ "$spans" =~ ^[1-9][0-9]*$ ]]; then
@@ -641,8 +642,35 @@ assert_signoz() {
     [[ $SECONDS -lt $deadline ]] || break
     sleep 2
   done
-  fail "telemetry — SigNoz holds no span of demo-app. See: docker logs demo-signoz"
+  fail "telemetry — SigNoz holds no span of demo-app. See: docker logs demo-signoz-ingester"
   return 1
+}
+
+# Krönika reads SigNoz with the key that make demo made, shows what it saw on
+# the Star Map, and tells it of each finished run.
+assert_connector() {
+  [[ "${SIGNOZ:-1}" != 0 ]] || return 0
+  local rc=0 out runs
+  echo ""
+  echo "Asking Krönika what it reads from SigNoz..."
+  out="$(TUMULT_DAEMON_TOKEN="$KRONIKA_TOKEN" python3 "${REPO_ROOT}/scripts/connector-check.py" \
+    "$KRONIKA_URL" --name signoz-demo --service demo-app --wait "$CONNECTOR_WAIT" 2>&1)" || rc=1
+  if [[ -z "$out" ]]; then
+    fail "connector: the check printed nothing"
+    rc=1
+  elif ! report_lines <<<"$out"; then
+    rc=1
+  fi
+  runs="$($COMPOSE exec -T signoz-clickhouse clickhouse client -q \
+    "SELECT count() FROM signoz_traces.distributed_signoz_index_v3 WHERE name = 'tumult.run'" \
+    </dev/null 2>/dev/null)" || runs=""
+  if [[ "$runs" =~ ^[1-9][0-9]*$ ]]; then
+    pass "connector: SigNoz holds ${runs} runs that Krönika told it of"
+  else
+    fail "connector: SigNoz holds no run that Krönika told it of. See: docker logs demo-signoz-ingester"
+    rc=1
+  fi
+  return $rc
 }
 
 # ── Krönika assertions ────────────────────────────────────────────
@@ -866,6 +894,7 @@ echo ""
 echo "Asserting telemetry landed..."
 assert_telemetry || record_fail
 assert_signoz || record_fail
+assert_connector || record_fail
 echo ""
 echo "Asking the Docker proxy for its health and its SLO..."
 assert_docker_proxy || record_fail

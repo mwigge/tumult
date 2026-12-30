@@ -44,7 +44,7 @@ have their own pages.
 | `partition-host-rollback` | Removes those rules. Safe to run twice. | `target_ip`, `direction` |
 
 An undo succeeds when there is nothing to remove. It fails, with the words
-of `tc` or `iptables`, when a rule is still there or can not be read, so a
+of `tc` or `iptables`, when a rule is still there or cannot be read, so a
 rollback without the rights does not look done. `block-dns-rollback` finds
 the rules of `block-dns` on any port. It needs the rights to read the rules
 also after a block of one name: nothing else shows that no rule is left. A
@@ -54,7 +54,7 @@ too.
 `tc` and `iptables` need Linux and root. No tool of Tumult calls `sudo`, so
 start Tumult with it: `sudo "$(command -v tumult)" run examples/network-latency.toon`.
 A container needs the capability `NET_ADMIN`. The `/etc/hosts` faults also work
-on macOS and in a container, but need write access to `/etc/hosts`.
+in a container, but need write access to `/etc/hosts`.
 
 A DNS name travels in a packet as labels with lengths, not as dotted text,
 so `iptables --string` cannot match it. That is why the targeted DNS faults
@@ -68,9 +68,6 @@ edit `/etc/hosts`.
 | `dns-resolve` | The address of the name, or `failed` | `target_host` (required) |
 | `dns-latency` | The lookup time in milliseconds. A lookup that gives no time, such as one with no reply, fails the probe. | `target_host` (required), `dns_server` (optional) |
 | `host-lookup` | The first address of the name, from the resolver of the system (`getent hosts`). A name that does not resolve fails the probe. | `target_host` (required) |
-
-The probes work on Linux and macOS. `host-lookup` needs `getent`, which
-macOS does not have.
 
 ## Example: send a name to the wrong address
 

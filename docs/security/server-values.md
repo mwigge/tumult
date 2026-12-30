@@ -38,7 +38,7 @@ OTLP export.
 | Text | The last line ending is left out |
 
 A file that breaks a rule is not read. The caller learns only that the file
-can not be read; the log of the service says why.
+cannot be read; the log of the service says why.
 
 ## Where a value may land
 

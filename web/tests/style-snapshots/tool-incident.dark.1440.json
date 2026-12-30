@@ -1,0 +1,711 @@
+{
+  "page": "tool-incident",
+  "path": "/incidents/tool%3Apagerduty-team/PT4KHLK",
+  "theme": "dark",
+  "width": 1440,
+  "height": 900,
+  "elements": {
+    "html": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "-apple-system, \"Segoe UI\", Inter, Roboto, sans-serif",
+      "font-size": "13px",
+      "font-weight": "400",
+      "line-height": "1.5",
+      "letter-spacing": "normal",
+      "text-transform": "none",
+      "visibility": "visible",
+      "display": "block",
+      "background-color": "rgb(11, 14, 17)"
+    },
+    "body": {
+      "display": "block",
+      "background-color": "rgb(11, 14, 17)"
+    },
+    "a[link].sr-only.skip-link \"Skip to main content\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "block"
+    },
+    "div.shell": {
+      "display": "grid",
+      "grid-template-columns": "208px 1fr"
+    },
+    "div.shell > aside[complementary].side": {
+      "display": "flex",
+      "background-color": "rgb(17, 22, 27)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "padding": "16px 0px"
+    },
+    "div.shell > aside[complementary].side > div.brand": {
+      "display": "block",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "0px 20px 16px",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > aside[complementary].side > div.brand > div.name": {
+      "font-size": "18px",
+      "font-weight": "700",
+      "letter-spacing": "0.5px",
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > div.brand > div.tag": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "11px",
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\"": {
+      "display": "block",
+      "padding": "0px 0px 1px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◧ Overview\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◧ Overview\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◎ Resilience\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◎ Resilience\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◭ Performance\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◭ Performance\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▦ Scores\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▦ Scores\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚖ DORA\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚖ DORA\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⟲ Disaster recovery\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⟲ Disaster recovery\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link].active \"⚑ Incidents\"": {
+      "display": "flex",
+      "background-color": "rgb(28, 36, 44)",
+      "border-left": "2px solid rgb(94, 177, 239)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link].active \"⚑ Incidents\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚠ Alerts\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚠ Alerts\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◴ SLOs\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◴ SLOs\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚗ Experiments\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚗ Experiments\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▶ Runs\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▶ Runs\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✚ Author\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✚ Author\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"☷ GameDays\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"☷ GameDays\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✓ Approvals\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✓ Approvals\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✎ Manual\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✎ Manual\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"≣ Logs\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"≣ Logs\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⌁ Traces\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⌁ Traces\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"∿ Metrics\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"∿ Metrics\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✳ Star Map\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✳ Star Map\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✦ Ask\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"✦ Ask\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▤ Reports\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"▤ Reports\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◔ Events\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"◔ Events\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚿ Users\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"⚿ Users\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"➤ Webhooks\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"➤ Webhooks\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"↻ Schedules\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "flex",
+      "border-left": "2px solid rgba(0, 0, 0, 0)",
+      "padding": "4px 20px",
+      "gap": "8px"
+    },
+    "div.shell > aside[complementary].side > nav[navigation].nav \"Main\" > a[link] \"↻ Schedules\" > span": {
+      "display": "block"
+    },
+    "div.shell > aside[complementary].side > button[button].theme \"◐ dark\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "4px",
+      "padding": "4px 8px",
+      "margin": "8px 20px 0px"
+    },
+    "div.shell > main[main].main": {
+      "display": "block",
+      "padding": "24px 28px 60px"
+    },
+    "div.shell > main[main].main > div.page-head": {
+      "display": "flex",
+      "margin": "0px 0px 20px",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.page-head > a[link].back \"← incidents\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.page-head > h1[heading].mono \"PT4KHLK\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "18px",
+      "font-weight": "600",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.page-head > span.sub": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid": {
+      "display": "grid",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2": {
+      "display": "grid",
+      "grid-template-columns": "1fr 1fr",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > h2[heading] \"THE INCIDENT\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts": {
+      "font-size": "12px",
+      "display": "grid",
+      "grid-template-columns": "max-content minmax(0px, 1fr)",
+      "gap": "4px 16px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dt[term] \"Title\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dd[definition]": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dt[term] \"From\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dd[definition] #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dt[term] \"Environment\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dd[definition] #3": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dt[term] \"State\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dd[definition] #4": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dt[term] \"Started\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dd[definition].mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.04px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dt[term] \"Ended\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dd[definition].mono #2": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.04px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dt[term] \"Its page\"": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dd[definition] #5": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel > dl[DescriptionList].facts > dd[definition] #5 > a[link] \"https://team.pagerduty.example/incidents…\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > h2[heading] \"LINKS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable": {
+      "display": "flex"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable > a[link].chip \"service orders-db\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "999px",
+      "padding": "2px 12px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable > a[link].chip \"service orders-db\" > span.kind": {
+      "color": "rgb(139, 152, 165)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > span.links > span.removable > button[button].remove \"Remove the service link orders-db\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "padding": "0px 4px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link": {
+      "display": "grid",
+      "grid-template-columns": "max-content minmax(0px, 1fr) max-content",
+      "margin": "12px 0px 0px",
+      "gap": "8px 12px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > label[LabelText]": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > label[LabelText] > select[combobox] \"Kind\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > label[LabelText] #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > label[LabelText] #2 > input[textbox] \"Target\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > div": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > div.grid.cols-2 > section.panel #2 > form[form].add-link > button[button].primary \"Add link\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "opacity": "0.5",
+      "background-color": "rgb(58, 106, 145)",
+      "border-top": "1px solid rgb(94, 177, 239)",
+      "border-right": "1px solid rgb(94, 177, 239)",
+      "border-bottom": "1px solid rgb(94, 177, 239)",
+      "border-left": "1px solid rgb(94, 177, 239)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > h2[heading] \"WHAT WENT WRONG, AND THE MISSING TEST\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > ul[list]": {
+      "font-size": "12px",
+      "display": "grid",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > ul[list] > li[listitem].dim": {
+      "color": "rgb(127, 140, 151)",
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > h3[heading] \"The missing test, by the title\"": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "block",
+      "margin": "16px 0px 8px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > p[paragraph]": {
+      "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > p[paragraph] > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > p[paragraph] #2": {
+      "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > p[paragraph] #2 > a[link].btn.primary \"See the test\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-size": "13px",
+      "display": "inline-block",
+      "background-color": "rgb(58, 106, 145)",
+      "border-top": "1px solid rgb(58, 106, 145)",
+      "border-right": "1px solid rgb(58, 106, 145)",
+      "border-bottom": "1px solid rgb(58, 106, 145)",
+      "border-left": "1px solid rgb(58, 106, 145)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > div.read": {
+      "display": "block",
+      "margin": "16px 0px 0px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > div.read > p[paragraph].dim": {
+      "color": "rgb(127, 140, 151)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > div.read > p[paragraph].dim > a[link] \"How it works\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > div.read > button[button].primary \"Read the post-mortem\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(58, 106, 145)",
+      "border-top": "1px solid rgb(94, 177, 239)",
+      "border-right": "1px solid rgb(94, 177, 239)",
+      "border-bottom": "1px solid rgb(94, 177, 239)",
+      "border-left": "1px solid rgb(94, 177, 239)",
+      "border-radius": "6px",
+      "padding": "8px 16px",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > form[form].by-hand": {
+      "display": "flex",
+      "margin": "16px 0px 0px",
+      "gap": "8px 12px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > form[form].by-hand > label[LabelText]": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > form[form].by-hand > label[LabelText] > select[combobox] \"Or name it yourself\"": {
+      "color": "rgb(216, 222, 228)",
+      "font-family": "Arial",
+      "font-size": "13px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(17, 22, 27)",
+      "border-top": "1px solid rgb(97, 109, 121)",
+      "border-right": "1px solid rgb(97, 109, 121)",
+      "border-bottom": "1px solid rgb(97, 109, 121)",
+      "border-left": "1px solid rgb(97, 109, 121)",
+      "border-radius": "6px",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel > form[form].by-hand > button[button].btn \"Confirm\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "opacity": "0.5",
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px",
+      "padding": "8px 16px",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel #2": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel #2 > h2[heading] \"POST-MORTEM\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid > section.panel #2 > p[paragraph].dim": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid > section.panel #2 > pre": {
+      "font-family": "monospace",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "12px 0px 0px"
+    },
+    "div": {
+      "display": "block"
+    }
+  }
+}

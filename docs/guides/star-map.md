@@ -53,17 +53,20 @@ The main fields of a node in the answer of `GET /api/starmap`:
 | `liveness` | text or `null` | `live`, `expired` or `gone`, when entity events report the node | `live` |
 | `details` | list | On a host, a service or an external peer: what telemetry says it is, as `{key, values, more}` | `{"key": "ip", "values": ["10.0.0.4"], "more": false}` |
 | `declared` | true or false | Known only from a manifest or a topology file | `false` |
+| `declared_by` | list | On a service of the declared topology: each source with its `owner`, `tier` and `imported_at_ns` | `[{"source": "file", "owner": "team-shop", ...}]` |
 | `flags` | list | Warnings about the node, such as `owner_conflict` | `[]` |
 
 An edge has `id`, `from`, `to`, `rel` and `source`, and on a call also
-`weight` (calls), `errors` and `avg_duration_ns`:
+`weight` (calls), `errors` and `avg_duration_ns`. A `depends_on` edge has
+`declared_by`, the sources that declare it. A `calls` edge has `seen_by`, the
+[connected tools](../operate/connect-your-tools.md) that saw it:
 
 | `rel` | Links | `source` |
 |---|---|---|
 | `owns` | An org unit to an entity | `telemetry` when `ict.entity.owner` names the unit, else `declared` |
 | `implements` | A service or a component to an entity, an entity to a system | `telemetry`, or `declared` for a service of a register function |
 | `runs_on` | A service to a workload or a host | `telemetry` |
-| `calls` | A service to a service or an external peer | `observed` (parent and child spans) |
+| `calls` | A service to a service or an external peer | `observed` (parent and child spans), else `reported` (only a connected tool saw it) |
 | `depends_on` | A service to what a topology file says it needs | `declared` |
 | `tested_by` | A system to a definition or a run, a run to its definition | `evidence` |
 | `broke` | A definition or a run that failed, to its system | `evidence` |
@@ -72,6 +75,8 @@ An edge has `id`, `from`, `to`, `rel` and `source`, and on a call also
 
 The page also draws a thin grey `part_of` arrow from a node to its
 `parent`. It is not an edge of the API.
+
+![The drawer of a service on the Star Map: which tool saw it, when, and what it measured](../images/3.1.4/screenshots/starmap-seen-by.png)
 
 ### A worked example: two services call a database
 
@@ -107,6 +112,11 @@ The API tests send these client spans, with `peer.service` set to
   `resilience.target.component`, `resilience.target.environment`,
   `ict.entity.id`). Without them it is matched to a system by its name or
   its `app` label.
+- A tool that Tumult reads, SigNoz or Grafana, adds the services and the calls it
+  saw in the range of the map. `seen_by` on the node or the edge says which
+  tool, when it saw it first and last, and what it measured. These numbers
+  stand beside those of your telemetry and are never added to them. Nothing
+  such a tool says is a declaration, and it changes none.
 - An admin can send a topology file to `POST /api/topology` while the
   daemon runs. The next map shows its services and what they depend on.
   See [Topology and coverage gaps](star-map-files.md#topology-and-coverage-gaps).
@@ -146,6 +156,7 @@ gets a flag when its owner is unclear:
 |---|---|
 | `multiple_owners` | Telemetry reports more than one owner for the entity |
 | `owner_conflict` | Telemetry and `org.yaml` disagree, or either names a unit outside the `org_unit` of the register |
+| `sources_differ` | Two sources of the declared topology name another owner or tier for the service. See [Who declared what](chaosgraph.md#who-declared-what) |
 | `malformed_id` | The id is not of the agreed form, such as `cif-0001`: lower case, words joined by `-`, at most 63 characters. It is shown as reported |
 
 ## Read the map

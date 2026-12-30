@@ -11,7 +11,7 @@ examples, a lab, a template, the docs, ...) and the group of what it does.
 In the Python sources of the labs it also parses the code (ast) and reads
 each dict whose "type" is "process" as a lab step: a dict literal in any
 layout, a dict(type=...) call, and a value that is a str constant of the
-same module. A source that does not parse fails. It can not see a value
+same module. A source that does not parse fails. It cannot see a value
 made at run time (an f-string, a join, a call), a constant of another
 module, a key set after the dict is made (step["type"] = "process"), or
 a step in a file the lab reads, such as JSON.

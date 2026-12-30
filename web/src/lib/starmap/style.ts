@@ -8,6 +8,7 @@
 import { STARMAP } from '../chart-theme.js';
 import type { chartTokens } from '../echarts.js';
 import type {
+    StarDeclaredBy,
     StarDetail,
     StarDetailKey,
     StarEdge,
@@ -15,9 +16,11 @@ import type {
     StarLiveness,
     StarNode,
     StarRel,
+    StarSeenBy,
 } from '../types.js';
 import type { Point } from './layout.js';
 import { percent } from '../slos.js';
+import { fmtAgo, fmtDuration } from '../api.js';
 import { strong, tip } from '../tooltip';
 import type { Tip, TipLine } from '../tooltip';
 
@@ -451,11 +454,38 @@ const FLAG_TEXT: Record<string, string> = {
     malformed_id: 'the entity id does not follow the agreed form',
     multiple_owners: 'telemetry reports more than one owner',
     owner_conflict: 'telemetry, org.yaml and the function register name different owners',
+    sources_differ: 'two sources name another owner or tier; the first one listed counts',
 };
 
 /** What a flag on a node means, in words; an unknown flag is shown as is. */
 export function flagText(flag: string): string {
     return FLAG_TEXT[flag] ?? flag;
+}
+
+/** Who declared a node or an edge, when, and what the source says of it. */
+export function declaredByLine(by: StarDeclaredBy): string {
+    const at =
+        by.imported_at_ns === null
+            ? 'before 3.1.4'
+            : `${new Date(by.imported_at_ns / 1_000_000).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+    const said = [by.owner && `owner ${by.owner}`, by.tier && `tier ${by.tier}`].filter(Boolean);
+    return `${by.source}, imported ${at}${said.length > 0 ? `: ${said.join(', ')}` : ''}`;
+}
+
+/** What a connected tool measured of a service or a call; empty when it says nothing. */
+function measured(by: StarSeenBy): string {
+    const said = [
+        by.calls_per_s === null ? null : `${Number(by.calls_per_s.toPrecision(3))} calls/s`,
+        by.error_share === null ? null : `${percent(by.error_share)} errors`,
+        by.p99_ns === null ? null : `p99 ${fmtDuration(by.p99_ns)}`,
+    ].filter((part) => part !== null);
+    return said.length > 0 ? `: ${said.join(', ')}` : '';
+}
+
+/** Which connected tool saw a service or a call, when, and what it measured. */
+export function seenByLine(by: StarSeenBy): string {
+    const at = `last seen ${fmtAgo(by.last_seen_ns)}, first ${fmtAgo(by.first_seen_ns)}`;
+    return `${by.source}, ${at}${measured(by)}`;
 }
 
 const LIVENESS_TEXT: Record<StarLiveness, string> = {
@@ -558,6 +588,8 @@ function detailLines(n: StarNode): string[] {
     if (slo) lines.push(slo);
     // An SLO is saved in Krönika, and its numbers come from telemetry.
     if (n.declared && n.kind !== 'slo') lines.push('declared only, not seen in telemetry');
+    for (const by of n.declared_by) lines.push(`declared by ${declaredByLine(by)}`);
+    for (const by of n.seen_by) lines.push(`seen by ${seenByLine(by)}`);
     if (n.liveness) lines.push(livenessText(n.liveness));
     if (n.members !== null) lines.push(`${n.members} nodes collapsed; click to expand`);
     return lines;
@@ -605,8 +637,10 @@ export function concentrationNote(n: StarNode): string {
 /** Tooltip of an edge. */
 export function edgeTooltipHtml(e: StarEdge): Tip {
     const head = `${e.from} ${REL_TEXT[e.rel]} ${e.to}`;
-    if (e.weight === undefined) return tip(head, `source: ${e.source}`);
-    return tip(head, `${e.weight} calls, ${e.errors ?? 0} errors · source: ${e.source}`);
+    const by = (e.declared_by ?? []).map((one) => `declared by ${declaredByLine(one)}`);
+    const seen = (e.seen_by ?? []).map((one) => `seen by ${seenByLine(one)}`);
+    if (e.weight === undefined) return tip(head, `source: ${e.source}`, ...by, ...seen);
+    return tip(head, `${e.weight} calls, ${e.errors ?? 0} errors · source: ${e.source}`, ...seen);
 }
 
 /** Tooltip of a PART_OF link: which node is part of which, and where that comes from. */

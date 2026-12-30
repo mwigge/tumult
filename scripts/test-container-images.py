@@ -16,9 +16,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from threading import Thread
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = ROOT / "docker/image-programs.toml"
@@ -42,9 +40,6 @@ TUMULT = ROOT / "docker/docker-compose.tumult.yml"
 LAUNCHER = ROOT / "scripts/demo-up.sh"
 TARGETS = ROOT / "docker/docker-compose.yml"
 MAKEFILE = ROOT / "Makefile"
-DASHBOARDS = ROOT / "docker/signoz/dashboards"
-# A password the stand-in SigNoz takes. No output may show it.
-PASSWORD = "pw-of-the-test-9f3c"
 # The user of the tumult image, and of the tumult-mcp image built on it.
 USER = "10001"
 # The services of the images of Tumult in the compose files, and the paths
@@ -72,7 +67,7 @@ PLUGINS_PAGE = ROOT / "docs/plugins/index.md"
 # The one table of packages that Tumult installs from, built into the binary.
 PACKAGES = ROOT / "tumult-plugin/packages.csv"
 INSTALL_PAGE = ROOT / "docs/security/install-programs.md"
-MANAGERS = ("apt", "apk", "dnf", "pacman", "brew")
+MANAGERS = ("apt", "apk", "dnf", "pacman")
 
 # What a runtime stage must never install: a compiler or a build tool.
 BUILD_TOOLS = (
@@ -352,7 +347,7 @@ class PackageTableTests(unittest.TestCase):
 
     def test_the_page_on_installs_shows_the_table(self):
         page = INSTALL_PAGE.read_text()
-        shown = [line for line in page.splitlines() if line.count(" | ") == 6]
+        shown = [line for line in page.splitlines() if line.count(" | ") == 5]
         self.assertEqual(shown[1:], package_table())
 
 
@@ -766,7 +761,7 @@ class ComposeHardeningTests(unittest.TestCase):
         keys = re.findall(r"^    (\w+):", lines, re.M)
         self.assertEqual(
             sorted(keys),
-            ["depends_on", "deploy", "environment", "networks", "volumes"],
+            ["command", "depends_on", "deploy", "environment", "networks", "volumes"],
         )
         writable = [
             target for target, (_, read_only) in mounts(lines).items() if not read_only
@@ -810,6 +805,27 @@ class ComposeHardeningTests(unittest.TestCase):
                 copy = f"docker/policies/{Path(named).name} {named}\n"
                 self.assertIn(copy, image.read_text())
 
+    def test_no_image_holds_the_test_certificate_of_debian(self):
+        """postgresql-common brings ssl-cert, which makes a key and a
+        certificate at the build: every copy of the image has the same key."""
+        for path in (CLI_IMAGE, DAEMON_IMAGE):
+            text = re.sub(r"\\\n\s*", " ", path.read_text())
+            makes = [
+                line
+                for line in text.splitlines()
+                if line.startswith("RUN") and "postgresql-common" in line
+            ]
+            with self.subTest(file=path.name):
+                self.assertEqual(len(makes), 1)
+                # In the same layer, after the last package that apt puts in.
+                last = makes[0].rsplit("apt-get install", 1)[1]
+                for file in (
+                    "/etc/ssl/private/ssl-cert-snakeoil.key",
+                    "/etc/ssl/certs/ssl-cert-snakeoil.pem",
+                ):
+                    self.assertIn(file, last.split("rm -f ", 1)[-1])
+                self.assertIn("find /etc/ssl/certs -xtype l -delete", last)
+
     def test_the_volumes_of_tumult_mcp_go_to_its_user_before_it_starts(self):
         # A volume of a stack from before kept files that root owns.
         for path in (DEMO, TUMULT):
@@ -840,9 +856,6 @@ class ComposeHardeningTests(unittest.TestCase):
                 )
 
     def test_each_service_of_the_stack_gains_no_right_it_does_not_need(self):
-        # One stays as its image is: signoz is an image of others that runs
-        # several servers.
-        kept = {"signoz"}
         # Each right a service gets back, and why it needs it.
         rights = {
             # The entry point of the image gives the data folder to the user
@@ -859,8 +872,6 @@ class ComposeHardeningTests(unittest.TestCase):
         }
         for path in (DEMO, KRONIKA, LABS):
             for name in whole_services(path):
-                if name in kept:
-                    continue
                 lines = service(path, name)
                 with self.subTest(file=path.name, service=name):
                     self.assertRegex(
@@ -907,6 +918,21 @@ class ComposeHardeningTests(unittest.TestCase):
             with self.subTest(service=name):
                 self.assertIn("\n    read_only: true\n", service(DEMO, name))
 
+    def test_signoz_writes_its_volumes_only_and_publishes_its_ui_only(self):
+        volumes = {
+            "signoz": "signoz-settings:/var/lib/signoz",
+            "signoz-clickhouse": "signoz-telemetry:/var/lib/clickhouse",
+            "signoz-ingester": None,
+        }
+        for name, volume in volumes.items():
+            lines = service(DEMO, name)
+            with self.subTest(service=name):
+                self.assertIn("\n    read_only: true\n", lines)
+                mounts = re.findall(r"^      - (\S+:/\S+)$", lines, re.M)
+                written = [mount for mount in mounts if not mount.endswith(":ro")]
+                self.assertEqual(written, [volume] if volume else [])
+                self.assertEqual("\n    ports:\n" in lines, name == "signoz")
+
     def test_the_debug_pages_of_the_collector_stay_in_its_container(self):
         # They show the traces that pass, and nothing in the stacks reads
         # them.
@@ -937,89 +963,9 @@ class ComposeHardeningTests(unittest.TestCase):
         self.assertLess(build, launcher.index("\nset_value DOCKER_SOCKET_GID"))
 
 
-class StandInSignoz(BaseHTTPRequestHandler):
-    """A SigNoz with an account or none: it logs each request, takes the
-    sign-in with PASSWORD, and takes a dashboard only with the token."""
-
-    calls = []
-    account = False
-
-    def do_POST(self):  # noqa: N802 - the name http.server calls
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        self.calls.append(self.path)
-        if self.path == "/api/v1/login":
-            ok = self.account and json.loads(body).get("password") == PASSWORD
-            refused = {"status": "error", "error": "invalid credentials"}
-            self.answer(
-                200 if ok else 401, {"data": {"accessJwt": "jwt"}} if ok else refused
-            )
-            return
-        signed = self.headers.get("Authorization") == "Bearer jwt"
-        self.answer(200 if signed else 401, {"status": "ok" if signed else "error"})
-
-    def answer(self, code, body):
-        data = json.dumps(body).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-    def log_message(self, *args):
-        pass
-
-
 class SignozDashboardTests(unittest.TestCase):
-    """The import of the SigNoz dashboards on a fresh SigNoz, which has no
-    account yet, stops at the first refusal with one line that says what
-    to do. With an account it imports each dashboard. No password shows."""
-
-    def run_import(self, account, env):
-        StandInSignoz.calls = []
-        StandInSignoz.account = account
-        server = HTTPServer(("127.0.0.1", 0), StandInSignoz)
-        Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        url = f"http://127.0.0.1:{server.server_port}"
-        clean = {"PATH": "/usr/local/bin:/usr/bin:/bin"}
-        done = subprocess.run(
-            ["bash", str(DASHBOARDS / "import-dashboards.sh"), url],
-            capture_output=True,
-            text=True,
-            env={**clean, **env},
-            timeout=120,
-            check=False,
-        )
-        return done, url
-
-    def test_a_signoz_with_no_account_stops_at_the_first_dashboard(self):
-        done, url = self.run_import(False, {})
-        output = done.stdout + done.stderr
-        self.assertNotEqual(done.returncode, 0)
-        self.assertEqual(StandInSignoz.calls, ["/api/v1/dashboards"])
-        self.assertEqual(output.count("FAILED"), 0, output)
-        fix = [line for line in output.splitlines() if "SIGNOZ_EMAIL" in line]
-        self.assertEqual(len(fix), 1, output)
-        self.assertIn(url, fix[0])
-        self.assertIn("make dashboards", fix[0])
-
-    def test_a_signoz_with_an_account_takes_every_dashboard(self):
-        env = {"SIGNOZ_EMAIL": "admin@example.test", "SIGNOZ_PASSWORD": PASSWORD}
-        done, _ = self.run_import(True, env)
-        output = done.stdout + done.stderr
-        files = len(list(DASHBOARDS.glob("*.json")))
-        self.assertEqual(done.returncode, 0, output)
-        self.assertEqual(StandInSignoz.calls.count("/api/v1/dashboards"), files)
-        self.assertIn(f"Done: {files} imported, 0 failed.", output)
-        self.assertNotIn(PASSWORD, output)
-
-    def test_a_wrong_password_is_not_shown(self):
-        env = {"SIGNOZ_EMAIL": "admin@example.test", "SIGNOZ_PASSWORD": PASSWORD}
-        done, _ = self.run_import(False, env)
-        self.assertNotEqual(done.returncode, 0)
-        self.assertNotIn(PASSWORD, done.stdout + done.stderr)
-        self.assertNotIn("/api/v1/dashboards", StandInSignoz.calls)
+    """The account that the import of the SigNoz dashboards signs in with.
+    scripts/test-distribution.py runs the import itself."""
 
     def test_the_start_passes_the_account_of_env_to_the_import(self):
         launcher = LAUNCHER.read_text()
@@ -1150,7 +1096,7 @@ class PublishedPortTests(unittest.TestCase):
     def test_the_test_reads_every_port_of_the_stacks(self):
         # A reader that finds nothing would pass every file.
         chaos = ROOT / "chaos-lab/docker-compose.yml"
-        for path, count in ((TARGETS, 5), (TUMULT, 1), (DEMO, 6), (chaos, 1)):
+        for path, count in ((TARGETS, 5), (TUMULT, 1), (DEMO, 8), (chaos, 1)):
             with self.subTest(file=path.name):
                 self.assertIn(path, compose_files())
                 self.assertEqual(len(published_ports(path)), count)
@@ -1331,7 +1277,7 @@ class ReleaseOrderTests(unittest.TestCase):
 
 class ProofTagTests(unittest.TestCase):
     """The pull proof of the images takes the newest release of
-    CHANGELOG.md by default, so its default can not go stale."""
+    CHANGELOG.md by default, so its default cannot go stale."""
 
     PROOF = ROOT / "scripts/proof/images/proof.sh"
 

@@ -21,11 +21,13 @@
     import { COMPLIANCE_SCORE, COMPLIANCE_SCORE_LINE } from '#lib/score-names.js';
     import {
         concentrationNote,
+        declaredByLine,
         detailLabel,
         detailText,
         flagText,
         livenessText,
         rollupLines,
+        seenByLine,
     } from '#lib/starmap/style.js';
     import type { SameLine } from '#lib/starmap/same.js';
     import { targetQuery } from '#lib/manual.js';
@@ -296,6 +298,28 @@
         </div>
     </section>
 
+    {#if node.declared_by.length > 0}
+        <section>
+            <h3>Declared by</h3>
+            <ul class="rows">
+                {#each node.declared_by as by (by.source)}
+                    <li>{declaredByLine(by)}</li>
+                {/each}
+            </ul>
+        </section>
+    {/if}
+
+    {#if node.seen_by.length > 0}
+        <section>
+            <h3>Seen by</h3>
+            <ul class="rows">
+                {#each node.seen_by as by (by.source)}
+                    <li>{seenByLine(by)}</li>
+                {/each}
+            </ul>
+        </section>
+    {/if}
+
     {#if same.length > 0}
         <section>
             <h3>Possibly the same</h3>
@@ -433,7 +457,7 @@
             {:else}
                 <ul class="rows">
                     {#each risks.rows as r (r.id)}
-                        <li class:dim={r.suppression !== null}>
+                        <li class={{ dim: r.suppression !== null }}>
                             <Badge kind="finding" value={r.severity} />
                             <span>{r.title}</span>
                             <span class="meta">

@@ -60,7 +60,8 @@ fn id_filter(value: Option<String>, what: &str) -> Result<Option<String>, ApiErr
 /// first (limit defaults to 100, capped at 500). `gameday_id` keeps the
 /// children of one campaign, `registry_id` the runs of one definition (for
 /// a GameDay, its campaigns). Runs whose experiment's environment is outside
-/// the principal's scopes are hidden, including queued runs. Durable request
+/// the principal's scopes are hidden, including queued runs. Each has who asked
+/// for it (`requested_by`). Durable request
 /// context takes precedence over telemetry; unknown legacy scope fails closed.
 pub async fn list(
     State(state): State<ApiState>,
@@ -235,6 +236,13 @@ pub async fn audit_verify(
     }
 }
 
+/// What the list has of a run `r`. Who asked for it is in its request for an
+/// approval, or else in its trail, as for the page of the run.
+const LISTED: &str = "r.*, g.name AS definition_name, \
+    COALESCE((SELECT q.requested_by FROM approval_requests q WHERE q.run_id = r.id), \
+    (SELECT arg_min(a.actor, a.at_ns) FROM run_audit a WHERE a.run_id = r.id \
+    AND a.event IN ('requested', 'enqueued'))) AS requested_by";
+
 /// The runs `r` in the environments `scopes` whose columns hold the values
 /// of `filters`, each a column of `runs` and its value when there is one,
 /// the newest `limit` first, each with the name of its definition. Every
@@ -246,7 +254,7 @@ fn runs_sql(
 ) -> Result<Built, ApiError> {
     let mut select = sea_query::Query::select();
     select
-        .expr(Expr::cust("r.*, g.name AS definition_name"))
+        .expr(Expr::cust(LISTED))
         .from_as("runs", "r")
         .join_as(
             JoinType::LeftJoin,

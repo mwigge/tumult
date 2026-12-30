@@ -1,6 +1,6 @@
 //! E-stop (`RunQueue::stop`).
 
-use tumult_lake::{run_state, StoreError};
+use tumult_lake::{run_state, Store, StoreError};
 
 use super::{RunQueue, StopError};
 use crate::runs::{read_run_state, store_write};
@@ -19,6 +19,28 @@ fn no_stop_for(state: &str) -> Option<StopError> {
 }
 
 impl RunQueue {
+    /// The runs of this daemon that wait for a worker or run, oldest first. A
+    /// run that waits for a person is none: it survives a restart.
+    ///
+    /// # Errors
+    /// Returns why the lake can not be read.
+    pub fn unfinished(&self) -> Result<Vec<String>, String> {
+        let store = Store::at(&self.shared.db_path);
+        let active = store
+            .read_only()
+            .and_then(|reader| reader.active_runs())
+            .map_err(|error| error.to_string())?;
+        let is_ours = |run: &serde_json::Value| {
+            let state = run["state"].as_str().unwrap_or_default();
+            run_state::FAILABLE.contains(&state)
+        };
+        Ok(active
+            .iter()
+            .filter(|run| is_ours(run))
+            .filter_map(|run| run["id"].as_str().map(str::to_string))
+            .collect())
+    }
+
     /// Cancel a run and persist stop on the single writer. Waiting runs abort;
     /// started runs retain their cleanup responsibility until the runner ends.
     ///

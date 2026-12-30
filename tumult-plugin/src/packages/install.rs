@@ -62,7 +62,7 @@ pub enum InstallError {
     #[error("another install of Tumult holds the lock, and did not end in {0} seconds")]
     Locked(u64),
     /// The lock file is not one that only root may open.
-    #[error("the lock file of the installs can not be used: {0}")]
+    #[error("the lock file of the installs cannot be used: {0}")]
     BadLock(String),
     /// Another package is needed than the ones that were agreed on.
     #[error(
@@ -198,20 +198,14 @@ impl System {
             .collect()
     }
 
-    /// The lock that one install on this machine holds. Homebrew does not
-    /// run as root, so its lock is on its own program.
+    /// The lock that one install on this machine holds.
     fn alone(&self, manager: Manager, watch: &Watch<'_>) -> Result<File, InstallError> {
         let command = manager.commands(&[]);
         let name = command.first().and_then(|command| command.first());
-        let program = name
-            .and_then(|name| self.program(manager, name))
-            .ok_or(InstallError::NoManager(manager.name()))?;
-        let file = if manager == Manager::Brew {
-            File::open(program).map_err(|error| error.to_string())
-        } else {
-            lock_file(&self.lock_path())
+        if name.and_then(|name| self.program(name)).is_none() {
+            return Err(InstallError::NoManager(manager.name()));
         }
-        .map_err(InstallError::BadLock)?;
+        let file = lock_file(&self.lock_path()).map_err(InstallError::BadLock)?;
         let late = || InstallError::Locked(self.limits.whole.as_secs());
         let mut told = false;
         loop {
@@ -251,7 +245,7 @@ impl System {
             return Ok(String::new());
         };
         let program = self
-            .program(manager, name)
+            .program(name)
             .ok_or(InstallError::NoManager(manager.name()))?;
         let mut output = Output::new().map_err(not_started)?;
         let mut child = Command::new(program);
@@ -439,16 +433,6 @@ fn environment_of(manager: Manager) -> Vec<(&'static str, OsString)> {
     ];
     match manager {
         Manager::Apt => environment.push(("DEBIAN_FRONTEND", "noninteractive".into())),
-        Manager::Brew => {
-            for name in [
-                "HOMEBREW_NO_ANALYTICS",
-                "HOMEBREW_NO_ENV_HINTS",
-                "HOMEBREW_NO_INSTALL_CLEANUP",
-                "HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK",
-            ] {
-                environment.push((name, "1".into()));
-            }
-        }
         Manager::Apk | Manager::Dnf | Manager::Pacman => {}
     }
     environment

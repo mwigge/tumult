@@ -93,7 +93,7 @@ mod system {
             if Daemon::that_runs(daemon.pid).start.is_none() {
                 return Ok(false);
             }
-            return Err(not_stopped(daemon.pid, "its environment can not be read"));
+            return Err(not_stopped(daemon.pid, "its environment cannot be read"));
         };
         let mut named = format!("{RUN_DIR}=").into_bytes();
         named.extend_from_slice(folder.as_os_str().as_bytes());

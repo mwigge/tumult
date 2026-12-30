@@ -42,6 +42,7 @@ dora_scenarios = { meaning = "The plan scenarios of RTS 2024/1774 the run tests,
 requested_by = { meaning = "Who asked the daemon for the run. NULL on a run the daemon did not run, and on rows stored before schema v36.", example = "olga" }
 approved_by = { meaning = "Who approved the run. The same name as requested_by when the person who asked approved it, outside production. NULL when it needed no approval, and when an admin started it by break-glass.", example = "root" }
 break_glass_by = { meaning = "The admin who started the run without an approval.", example = "NULL" }
+planned_outages = { meaning = "What each guard with back_within_s measured, as a JSON list: the guard, how long it gave the target, and after how many seconds it was down and back. NULL when no guard waited for an outage, and on rows stored before schema v43.", example = "[{\"guard\":\"db-guard\",\"allowed_s\":10.0,\"down_after_s\":1.0,\"back_after_s\":5.1}]" }
 
 [activity_results]
 page = "runs"
@@ -146,6 +147,29 @@ dst = { meaning = "The id of the node the edge ends at.", example = "run:b09beb9
 run_id = { meaning = "The run that wrote the edge. A fixed id such as `__coverage_gaps__` or `__topology__` for edges no run wrote.", example = "b09beb93-c844-4d46-a631-64bdc94d9c75" }
 ts = { meaning = "When the run that wrote the edge started, in ns since 1970 UTC. 0 for coverage gap edges.", example = "1797611217688391000" }
 attrs = { meaning = "More facts about the edge, as JSON, such as the strength of an evidences edge.", example = "{}" }
+
+[topology_services]
+page = "runs"
+row = "One row per service that one source of the declared topology declares. A service of two sources has two rows, and one node in graph_nodes."
+
+[topology_services.columns]
+source = { meaning = "Who declares it: file for an import that names no source, else the name the import gave.", example = "team-shop" }
+service = { meaning = "The name of the service. Its node is `svc:` and this name.", example = "checkout" }
+owner = { meaning = "The owner this source names. NULL when it names none.", example = "team-shop" }
+tier = { meaning = "The tier this source names. NULL when it names none.", example = "service" }
+position = { meaning = "The place of the service in the file of the source.", example = "0" }
+imported_at_ns = { meaning = "When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.4.", example = "1798383845000000000" }
+
+[topology_dependencies]
+page = "runs"
+row = "One row per dependency that one source of the declared topology declares. It is one depends_on edge in graph_edges, whatever the number of its sources."
+
+[topology_dependencies.columns]
+source = { meaning = "Who declares it, as in topology_services.", example = "team-shop" }
+service = { meaning = "The service that needs the other one.", example = "checkout" }
+depends_on = { meaning = "The service it needs.", example = "ledger" }
+position = { meaning = "The place of the dependency in the file of the source.", example = "0" }
+imported_at_ns = { meaning = "When the source was imported last, in ns since 1970 UTC. NULL for an import before 3.1.4.", example = "1798383845000000000" }
 
 [agentic_runs]
 page = "runs"
@@ -451,11 +475,11 @@ detail = { meaning = "More about the change.", example = "v2 rollout" }
 
 [risk_suppressions]
 page = "other"
-row = "One row per time an operator accepted a finding of the passive scan, for a while or for good. Rows are only added, and each holds the hash of the row before it for the same finding."
+row = "One row per time an operator accepted a finding of the passive scan, for a while or for good, or put a suggested test from alerts away. Rows are only added, and each holds the hash of the row before it for the same finding."
 
 [risk_suppressions.columns]
 id = { meaning = "The id of the row.", example = "s1" }
-risk_id = { meaning = "The id the scanner gives the finding.", example = "r_abc" }
+risk_id = { meaning = "The id the scanner gives the finding, or the one of a suggestion, which starts with `sug-`.", example = "r_abc" }
 reason = { meaning = "Why the operator accepted it.", example = "accepted until Q1" }
 actor = { meaning = "The user who accepted it.", example = "op" }
 at_ns = { meaning = "When, in ns since 1970 UTC.", example = "1767225600000000000" }
@@ -486,7 +510,7 @@ environment = { meaning = "An environment the user may see.", example = "staging
 
 [tokens]
 page = "other"
-row = "One row per token, for the API or for MCP. The token is never stored, only its hash."
+row = "One row per token, for the API, for MCP or for alerts. The token is never stored, only its hash."
 
 [tokens.columns]
 id = { meaning = "The id of the token, a UUID. It is used to revoke the token.", example = "token-seed" }
@@ -497,7 +521,8 @@ created_at_ns = { meaning = "When the token was made, in ns since 1970 UTC.", ex
 last_used_at_ns = { meaning = "When the token was last used, in ns since 1970 UTC.", example = "NULL" }
 revoked = { meaning = "True when the token was revoked.", example = "false" }
 expires_at_ns = { meaning = "When the token stops working, in ns since 1970 UTC. NULL for never.", example = "NULL" }
-kind = { meaning = "`api`: the token opens the API. `mcp`: it names its user to the MCP server. In the API it opens only `GET /api/mcp/principal`, the reads an agent has, and the routes that make a draft, check a run and ask for one. It cannot approve, reject or stop a run. `api` on the rows stored before schema v35.", example = "api" }
+kind = { meaning = "`api`: the token opens the API. `mcp`: it names its user to the MCP server. In the API it opens only `GET /api/mcp/principal`, the reads an agent has, and the routes that make a draft, check a run and ask for one. It cannot approve, reject or stop a run. `alerts`: it only sends the alerts of one environment. `api` on the rows stored before schema v35.", example = "api" }
+environment = { meaning = "The one environment of a token for alerts. NULL for every other kind.", example = "NULL" }
 
 [sessions]
 page = "other"
@@ -664,6 +689,103 @@ substantive = { meaning = "What the recorder declares: true substantive, false n
 recorded_by = { meaning = "Who recorded the change.", example = "ci-bot" }
 recorded_at_ns = { meaning = "When it was recorded, in ns since 1970 UTC.", example = "1767225660000000000" }
 
+[alert_events]
+page = "telemetry"
+row = "One row per alert that Alertmanager or Grafana sent or that a connector found in its tool, from its start to its end. A repeat, or the word that it ended, changes its row. An alert that fires again is a new row."
+
+[alert_events.columns]
+id = { meaning = "The id of the alert: a hash of the source that told of it first, its environment, fingerprint and start.", example = "alert-3f1c9a0b7d2e4c5f8a6b1d0e9c7f2a34" }
+source = { meaning = "The kind of tool it is from: `alertmanager`, `grafana`, `signoz` or `dynatrace`.", example = "alertmanager" }
+environment = { meaning = "The environment of the token it came with, or of the connector.", example = "staging" }
+fingerprint = { meaning = "What the source calls the set of labels of the alert.", example = "c5c1bd8d2f1f2a11" }
+name = { meaning = "The label `alertname`.", example = "CheckoutSlow" }
+service = { meaning = "The service it is about, from the first label of the setting KRONIKA_ALERT_SERVICE_LABELS that is there. NULL when none is.", example = "checkout" }
+severity = { meaning = "The label `severity`, in small letters. NULL when there is none.", example = "critical" }
+summary = { meaning = "The annotation `summary`, at most 256 characters. Text of the source.", example = "Checkout answers slowly" }
+started_at_ns = { meaning = "When it started, by the clock of the source, in ns since 1970 UTC.", example = "1795000000000000000" }
+resolved_at_ns = { meaning = "When it ended, in ns since 1970 UTC. NULL when nobody told Tumult that it did.", example = "NULL" }
+first_seen_ns = { meaning = "When the first notice came, in ns since 1970 UTC.", example = "1795000030000000000" }
+last_seen_ns = { meaning = "When the last notice came, in ns since 1970 UTC.", example = "1795014430000000000" }
+notices = { meaning = "How many notices came. 0 when only a connector found it.", example = "2" }
+sent_json = { meaning = "What the source sent, as JSON: at most 40 labels, the description, and the links to the runbook and the rule. Text of the source.", example = "{\"labels\":{\"service\":\"checkout\"}}" }
+connector = { meaning = "The connector that found it in its tool. NULL when only messages told of it.", example = "signoz-team" }
+confirmed_ns = { meaning = "When that connector last found it there, in ns since 1970 UTC.", example = "1795014430000000000" }
+
+[outside_services]
+page = "telemetry"
+row = "One row per service that a connector saw in its tool, for each connector and environment. Nothing here is declared, and the numbers of two connectors are never added up. See [Connect Tumult to your tools](../../operate/connect-your-tools.md)."
+
+[outside_services.columns]
+source = { meaning = "The name of the connector in the connectors file.", example = "signoz-team" }
+environment = { meaning = "The environment that file gives the connector.", example = "staging" }
+service = { meaning = "The name of the service, as the tool writes it.", example = "checkout" }
+remote_id = { meaning = "The id the tool has for it, when that is not its name.", example = "NULL" }
+calls_per_s = { meaning = "Requests a second in the last window. NULL when the tool gives none.", example = "1.5" }
+error_share = { meaning = "The share of them that failed, from 0 to 1.", example = "0.006" }
+p99_ns = { meaning = "The time that 99 of 100 stay under, in ns.", example = "134904709.2" }
+first_seen_ns = { meaning = "When the tool saw it first, as far as Tumult knows, in ns since 1970 UTC.", example = "1795000000000000000" }
+last_seen_ns = { meaning = "The end of the last window in which the tool saw it, in ns since 1970 UTC.", example = "1795014430000000000" }
+confirmed_ns = { meaning = "When Tumult last asked and it was there, in ns since 1970 UTC.", example = "1795014430000000000" }
+
+[outside_calls]
+page = "telemetry"
+row = "One row per pair of services that a connector saw call each other, for each connector and environment."
+
+[outside_calls.columns]
+source = { meaning = "The name of the connector in the connectors file.", example = "signoz-team" }
+environment = { meaning = "The environment that file gives the connector.", example = "staging" }
+client = { meaning = "The service that calls.", example = "checkout" }
+server = { meaning = "What it calls. SigNoz names a database by its kind, Grafana by its address.", example = "postgresql" }
+server_kind = { meaning = "What the called end is: `service` or `peer`. NULL when the tool does not say, as SigNoz. Dynatrace says it.", example = "NULL" }
+calls_per_s = { meaning = "Calls a second in the last window. NULL when the tool gives none.", example = "1.5" }
+error_share = { meaning = "The share of them that failed, from 0 to 1.", example = "0.006" }
+p99_ns = { meaning = "The time that 99 of 100 stay under, in ns.", example = "134904709.2" }
+first_seen_ns = { meaning = "When the tool saw it first, as far as Tumult knows, in ns since 1970 UTC.", example = "1795000000000000000" }
+last_seen_ns = { meaning = "The end of the last window in which the tool saw it, in ns since 1970 UTC.", example = "1795014430000000000" }
+confirmed_ns = { meaning = "When Tumult last asked and it was there, in ns since 1970 UTC.", example = "1795014430000000000" }
+
+[outside_series_hourly]
+page = "telemetry"
+row = "One row per complete UTC hour of one series of a service that Tumult knows. A connector adds at most 2,400 rows for one day, and a row goes after 400 days."
+
+[outside_series_hourly.columns]
+source = { meaning = "The name of the connector in the connectors file. In a demo also `numbers made up for this demo`.", example = "signoz-team" }
+environment = { meaning = "The environment that file gives the connector.", example = "staging" }
+service = { meaning = "The service.", example = "checkout" }
+series = { meaning = "What was measured: `p99_ns`, and `spans_per_s` or, from Dynatrace, `requests_per_s`.", example = "p99_ns" }
+hour_ns = { meaning = "The start of the hour, in ns since 1970 UTC.", example = "1794999600000000000" }
+low = { meaning = "The smallest value of the hour.", example = "98000000.0" }
+mean = { meaning = "The mean of the values.", example = "120000000.0" }
+high = { meaning = "The largest value.", example = "310000000.0" }
+points = { meaning = "How many values the tool gave: 12 for a whole hour.", example = "12" }
+confirmed_ns = { meaning = "When Tumult read the hour, in ns since 1970 UTC.", example = "1795003500000000000" }
+
+[connector_feeds]
+page = "telemetry"
+row = "One row per thing that a connector does: how far it is, and why the last try failed. A restart goes on from here."
+
+[connector_feeds.columns]
+connector = { meaning = "The name of the connector.", example = "signoz-team" }
+environment = { meaning = "The environment of the connector.", example = "staging" }
+feed = { meaning = "What it does: `services`, `calls`, `alerts`, `metrics`, or `runs` for the runs that go back.", example = "services" }
+read_to_ns = { meaning = "The end of the last window that was read, in ns since 1970 UTC. For `runs`, the time from which finished runs are looked for.", example = "1795014430000000000" }
+last_try_ns = { meaning = "When it last tried, in ns since 1970 UTC.", example = "1795014430000000000" }
+last_good_ns = { meaning = "When a try last went well, in ns since 1970 UTC. NULL before the first.", example = "1795014430000000000" }
+next_try_ns = { meaning = "When it tries again, in ns since 1970 UTC.", example = "1795014730000000000" }
+failures = { meaning = "How many tries in a row failed.", example = "0" }
+problem = { meaning = "Why the last try failed, in plain words. NULL when it went well.", example = "NULL" }
+note = { meaning = "What to know of a good try, such as that the answer was only a part.", example = "NULL" }
+facts = { meaning = "How many facts the last good try brought. For `runs`, all runs that were sent.", example = "42" }
+
+[connector_runs]
+page = "telemetry"
+row = "One row per finished run that a connector told its tool of, so that none goes out twice."
+
+[connector_runs.columns]
+connector = { meaning = "The name of the connector.", example = "signoz-team" }
+run_id = { meaning = "The id of the run, `experiments.experiment_id`.", example = "7d0c1b52-2f0e-4c1c-9a53-6a4c2a9c3f10" }
+sent_at_ns = { meaning = "When the tool took it, in ns since 1970 UTC.", example = "1795014430000000000" }
+
 [entity_versions]
 page = "telemetry"
 row = "One row per distinct state of one entity that entity events reported. A repeated state only moves the times of its row."
@@ -791,49 +913,75 @@ registry_version = { meaning = "The version of the requirement registry the day 
 
 [incident_imports]
 page = "dora"
-row = "One row per import of an incident file. Never changed or deleted."
+row = "One row per import of an incident file, and one per read of an incident tool that brought something new. Never changed or deleted."
 
 [incident_imports.columns]
 import_id = { meaning = "The id of the import. The API gives a new UUID.", example = "imp-1" }
-lei = { meaning = "The legal entity the file is for.", example = "529900T8BM49AURSDO55" }
-source_format = { meaning = "The format of the file: `tumult-v1` (`tumult.incidents/v1`), `fi-se-v2` (a report to Finansinspektionen) or `cssf-dictir-v1` (a DICTIR report to the CSSF).", example = "tumult-v1" }
+lei = { meaning = "The legal entity the file is for, or `tool:` and the name of the connector.", example = "529900T8BM49AURSDO55" }
+source_format = { meaning = "The format of the file: `tumult-v1` (`tumult.incidents/v1`), `fi-se-v2` (a report to Finansinspektionen) or `cssf-dictir-v1` (a DICTIR report to the CSSF). For a read of a tool `pagerduty` or `incident_io`.", example = "tumult-v1" }
 file_sha256 = { meaning = "The SHA-256 of the file, in lower-case hex.", example = "9c2e...41b7" }
 period_from = { meaning = "The first day of the period the file covers.", example = "2026-03-01" }
 period_to = { meaning = "The last day of the period the file covers.", example = "2026-03-31" }
-imported_by = { meaning = "Who imported the file: the user name of the caller.", example = "ops" }
+imported_by = { meaning = "Who imported the file: the user name of the caller, or `connector` and its name.", example = "ops" }
 imported_at_ns = { meaning = "When the file was imported, in nanoseconds since 1970 UTC.", example = "1772440200000000000" }
 incident_count = { meaning = "How many incidents the file held.", example = "1" }
 
 [incident_versions]
 page = "dora"
-row = "One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident."
+row = "One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident. An incident that a [connector](../../operate/incidents-of-your-tools.md#from-an-incident-to-a-test) read from an incident tool is one row too, which changes when the tool changes it. Its title and post-mortem are in `incident_texts`."
 
 [incident_versions.columns]
-lei = { meaning = "The legal entity of the incident.", example = "529900T8BM49AURSDO55" }
+lei = { meaning = "The legal entity of the incident. `tool:` and the name of the connector for one of a tool.", example = "529900T8BM49AURSDO55" }
 incident_ref = { meaning = "The reference of the incident: field 2.1 of the ITS report.", example = "INC-1" }
 authority_ref = { meaning = "The reference the competent authority gave: field 3.1 of the report. NULL until the authority gives one.", example = "CAFIX0123456789AB" }
-stage = { meaning = "The stage of the report: `initial`, `intermediate`, `final` or `reclassified` (a major incident reclassified as non-major).", example = "initial" }
+stage = { meaning = "The stage of the report: `initial`, `intermediate`, `final` or `reclassified` (a major incident reclassified as non-major). `none` for an incident of a tool, which is no report.", example = "initial" }
 submitted_at_ns = { meaning = "When the report was sent, in nanoseconds since 1970 UTC. When the file gives no time, the latest time it was sent by.", example = "1772454600000000000" }
 content_sha256 = { meaning = "The SHA-256 of the JSON of the report, in lower-case hex. The same report sent again adds no version.", example = "5d0a...c3f2" }
-fields_json = { meaning = "The fields of the report by ITS field number, as JSON.", example = "{\"2.1\":\"INC-1\",\"2.4\":\"payments were down\",...}" }
+fields_json = { meaning = "The fields of the report by ITS field number, as JSON. For an incident of a tool: its id 2.1, start 2.2 and end 4.8.", example = "{\"2.1\":\"INC-1\",\"2.4\":\"payments were down\",...}" }
 records_json = { meaning = "The records of activities of the report, each with `at` and `text`, as JSON.", example = "[{\"at\":\"2026-03-02T08:20:00Z\",\"text\":\"failed over\"}]" }
-source = { meaning = "Where the version came from. Today always `dora-its`, a report to an authority.", example = "dora-its" }
+source = { meaning = "Where the version came from: `dora-its`, a report to an authority, or `pagerduty` or `incident_io`.", example = "dora-its" }
 import_id = { meaning = "The import that added the version. Links to `incident_imports.import_id`.", example = "imp-1" }
 recorded_at_ns = { meaning = "When the lake stored the version: the time of its import, in nanoseconds since 1970 UTC.", example = "1772440200000000000" }
 submitted_at_given = { meaning = "True when the file gives the time the report was sent. False when it gives only a day or one time for all sections, so the report is never called late by it.", example = "true" }
+environment = { meaning = "The environment of the connector that read the incident. NULL for a report.", example = "staging" }
+tool_json = { meaning = "What the tool says of the incident beside its text, as JSON: `status` (`open`, `over` or `withdrawn`), `severity`, `link`, `services`, `started_at_ns` and `ended_at_ns`. NULL for a report.", example = "{\"status\":\"over\",\"severity\":\"P1\",...}" }
+text_asked_ns = { meaning = "When Tumult last asked the tool for the post-mortem, in nanoseconds since 1970 UTC. NULL before the first time and for a report.", example = "1772440200000000000" }
+
+[incident_texts]
+page = "dora"
+row = "One row per incident of a tool that has a text. The row goes when the tool takes the incident back or no longer shows it. No SQL of a caller reads this table, and no snapshot of the lake has it."
+
+[incident_texts.columns]
+lei = { meaning = "`tool:` and the name of the connector.", example = "tool:pagerduty-team" }
+incident_ref = { meaning = "The incident: what its tool calls it. Links to `incident_versions.incident_ref`.", example = "PT4KHLK" }
+title = { meaning = "Its title. Text of the tool.", example = "orders-db is down" }
+post_mortem = { meaning = "Its post-mortem, at most 32,000 characters. Text of the tool. NULL before Tumult read one.", example = "A lock on orders..." }
 
 [incident_links]
 page = "dora"
 row = "One row per link of an incident to a function, service, workload or test. An import adds links; a person may add or remove one."
 
 [incident_links.columns]
-lei = { meaning = "The legal entity of the incident.", example = "529900T8BM49AURSDO55" }
+lei = { meaning = "The legal entity of the incident, or `tool:` and the name of the connector.", example = "529900T8BM49AURSDO55" }
 incident_ref = { meaning = "The incident: field 2.1. Links to `incident_versions.incident_ref`.", example = "INC-1" }
 kind = { meaning = "What the incident touches: `function`, `service`, `workload` or `test`.", example = "function" }
 target = { meaning = "The function id, service name, workload name or experiment name. A `test` is a test that must pass after the incident.", example = "cif-0001" }
-added_by = { meaning = "Who added the link: the importer, or the person who added it.", example = "ops" }
+added_by = { meaning = "Who added the link: the importer, the person who added it, or `connector` and its name.", example = "ops" }
 added_at_ns = { meaning = "When the link was added, in nanoseconds since 1970 UTC.", example = "1772440200000000000" }
 import_id = { meaning = "The import that added the link. NULL for a link a person added.", example = "imp-1" }
+
+[incident_causes]
+page = "dora"
+row = "One row per symptom that a person confirmed for an incident. It has no text of the incident. The row stays when a tool takes its incident back, and a person may remove it."
+
+[incident_causes.columns]
+lei = { meaning = "The legal entity of the incident, or `tool:` and the name of the connector.", example = "529900T8BM49AURSDO55" }
+incident_ref = { meaning = "The incident: field 2.1. Links to `incident_versions.incident_ref`.", example = "INC-1" }
+symptom = { meaning = "The name of the symptom in the table of Tumult.", example = "connections-full" }
+words_json = { meaning = "The words of that table that the text held, as JSON. `[]` when the person named the symptom without a text.", example = "[\"too many connections\"]" }
+text_sha256 = { meaning = "The SHA-256 of the text, in lower-case hex. NULL without a text, and for an incident of a tool.", example = "5d0a...c3f2" }
+confirmed_by = { meaning = "Who confirmed it.", example = "olga" }
+confirmed_at_ns = { meaning = "When it was confirmed, in nanoseconds since 1970 UTC.", example = "1772440200000000000" }
 
 [roi_imports]
 page = "dora"
@@ -1274,7 +1422,7 @@ liveness = { meaning = "`gone` once deleted, `expired` after three report interv
 
 [incident_latest]
 page = "views"
-row = "One row per incident, a pair of LEI and reference: its newest version. A version is newer when its stage ranks higher, then when it was sent later, then when it was stored later."
+row = "One row per incident that a legal entity reported, a pair of LEI and reference: its newest version. A version is newer when its stage ranks higher, then when it was sent later, then when it was stored later."
 
 [incident_latest.columns]
 lei = { meaning = "The LEI of the legal entity.", example = "529900T8BM49AURSDO55" }

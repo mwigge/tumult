@@ -1,995 +1,935 @@
 {
-  "description": "SSH and Kubernetes chaos operation visibility — connection rates, command executions, K8s pod/deployment/node operations, and error tracking.",
-  "layout": [
-    {
-      "h": 1,
-      "i": "row-ssh",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 0
+  "name": "tumult-infra-ops",
+  "schemaVersion": "v6",
+  "spec": {
+    "display": {
+      "name": "Tumult — Infrastructure Operations",
+      "description": "SSH and Kubernetes chaos operation visibility — connection rates, command executions, K8s pod/deployment/node operations, and error tracking."
     },
-    {
-      "h": 6,
-      "i": "graph-ssh-connects",
-      "moved": false,
-      "static": false,
-      "w": 4,
-      "x": 0,
-      "y": 1
-    },
-    {
-      "h": 6,
-      "i": "graph-ssh-commands",
-      "moved": false,
-      "static": false,
-      "w": 4,
-      "x": 4,
-      "y": 1
-    },
-    {
-      "h": 6,
-      "i": "graph-ssh-duration",
-      "moved": false,
-      "static": false,
-      "w": 4,
-      "x": 8,
-      "y": 1
-    },
-    {
-      "h": 1,
-      "i": "row-ssh-host",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 7
-    },
-    {
-      "h": 6,
-      "i": "graph-ssh-by-host",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 8
-    },
-    {
-      "h": 6,
-      "i": "graph-ssh-errors-by-host",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 8
-    },
-    {
-      "h": 1,
-      "i": "row-k8s",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 14
-    },
-    {
-      "h": 6,
-      "i": "graph-k8s-pod-ops",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 15
-    },
-    {
-      "h": 6,
-      "i": "graph-k8s-deployment-ops",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 15
-    },
-    {
-      "h": 6,
-      "i": "graph-k8s-node-ops",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 21
-    },
-    {
-      "h": 6,
-      "i": "graph-k8s-errors",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 21
-    }
-  ],
-  "panelMap": {
-    "row-ssh": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-ssh-connects", "moved": false, "static": false, "w": 4, "x": 0, "y": 1 },
-        { "h": 6, "i": "graph-ssh-commands", "moved": false, "static": false, "w": 4, "x": 4, "y": 1 },
-        { "h": 6, "i": "graph-ssh-duration", "moved": false, "static": false, "w": 4, "x": 8, "y": 1 }
-      ]
-    },
-    "row-ssh-host": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-ssh-by-host", "moved": false, "static": false, "w": 6, "x": 0, "y": 8 },
-        { "h": 6, "i": "graph-ssh-errors-by-host", "moved": false, "static": false, "w": 6, "x": 6, "y": 8 }
-      ]
-    },
-    "row-k8s": {
-      "collapsed": false,
-      "widgets": [
-        { "h": 6, "i": "graph-k8s-pod-ops", "moved": false, "static": false, "w": 6, "x": 0, "y": 15 },
-        { "h": 6, "i": "graph-k8s-deployment-ops", "moved": false, "static": false, "w": 6, "x": 6, "y": 15 },
-        { "h": 6, "i": "graph-k8s-node-ops", "moved": false, "static": false, "w": 6, "x": 0, "y": 21 },
-        { "h": 6, "i": "graph-k8s-errors", "moved": false, "static": false, "w": 6, "x": 6, "y": 21 }
-      ]
-    }
-  },
-  "tags": ["tumult", "chaos", "ssh", "kubernetes", "infra"],
-  "title": "Tumult — Infrastructure Operations",
-  "uploadedGrafana": false,
-  "uuid": "tumult-infra-ops-v1",
-  "variables": {},
-  "version": "v4",
-  "widgets": [
-    {
-      "description": "",
-      "id": "row-ssh",
-      "panelTypes": "row",
-      "title": "SSH Operations"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "SSH connection attempts per minute, grouped by auth method",
-      "fillSpans": false,
-      "id": "graph-ssh-connects",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
+    "variables": [],
+    "panels": {
+      "graph-k8s-deployment-ops": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "K8s Deployment & NetworkPolicy Ops / min",
+            "description": "Kubernetes deployment and network policy operations per minute"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-ssh-connect",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
-                    },
-                    "op": "=",
-                    "value": "ssh.connect"
-                  }
-                ],
-                "op": "AND"
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
               },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "ssh.auth_method--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "ssh.auth_method",
-                  "type": "tag"
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
                 }
-              ],
-              "having": [],
-              "legend": "{{ssh.auth_method}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
             }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-ssh-connects",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "SSH Connections / min",
-      "yAxisUnit": "reqps"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "SSH command executions per minute",
-      "fillSpans": false,
-      "id": "graph-ssh-commands",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
+          },
+          "queries": [
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
-              },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-ssh-execute",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "name IN ['k8s.deployment.scale', 'k8s.deployment.is_ready', 'k8s.networkpolicy.apply', 'k8s.networkpolicy.delete'] name EXISTS"
                     },
-                    "op": "=",
-                    "value": "ssh.execute"
-                  }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "ssh.execute/min",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-ssh-commands",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "SSH Commands / min",
-      "yAxisUnit": "reqps"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "SSH command execution duration percentiles (p99/p90/p50)",
-      "fillSpans": false,
-      "id": "graph-ssh-duration",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
-              },
-              "aggregateOperator": "p99",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-ssh-exec-dur",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
+                    "groupBy": [
+                      {
+                        "name": "name",
+                        "signal": "",
+                        "fieldContext": "",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
                     },
-                    "op": "=",
-                    "value": "ssh.execute"
+                    "functions": [],
+                    "legend": "{{name}}"
                   }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "p99",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "p99",
-              "stepInterval": 60,
-              "timeAggregation": ""
-            },
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
-              },
-              "aggregateOperator": "p50",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "B",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-ssh-exec-dur-p50",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
-                    },
-                    "op": "=",
-                    "value": "ssh.execute"
-                  }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "p50",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "B",
-              "reduceTo": "avg",
-              "spaceAggregation": "p50",
-              "stepInterval": 60,
-              "timeAggregation": ""
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-ssh-duration",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "SSH Command Duration (ns)",
-      "yAxisUnit": "ns"
-    },
-    {
-      "description": "",
-      "id": "row-ssh-host",
-      "panelTypes": "row",
-      "title": "SSH Per-Host Breakdown"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "SSH command executions per minute grouped by target host — identify which hosts receive the most chaos traffic",
-      "fillSpans": false,
-      "id": "graph-ssh-by-host",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
-              },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-ssh-host-op",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
-                    },
-                    "op": "in",
-                    "value": ["ssh.connect", "ssh.execute"]
-                  }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "ssh.host--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "ssh.host",
-                  "type": "tag"
                 }
-              ],
-              "having": [],
-              "legend": "{{ssh.host}}",
-              "limit": 20,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-ssh-by-host",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "SSH Operations by Target Host",
-      "yAxisUnit": "reqps"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "SSH error spans (status = ERROR) grouped by target host — pinpoint unreachable or misbehaving hosts",
-      "fillSpans": false,
-      "id": "graph-ssh-errors-by-host",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
+      "graph-k8s-errors": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "K8s Operation Errors / min",
+            "description": "K8s error spans (status = ERROR) grouped by operation"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-ssh-err-op",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
-                    },
-                    "op": "in",
-                    "value": ["ssh.connect", "ssh.execute"]
-                  },
-                  {
-                    "id": "f-ssh-err-status",
-                    "key": {
-                      "dataType": "string",
-                      "id": "responseStatusCode--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "responseStatusCode",
-                      "type": "tag"
-                    },
-                    "op": "=",
-                    "value": "Error"
-                  }
-                ],
-                "op": "AND"
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
               },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "ssh.host--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "ssh.host",
-                  "type": "tag"
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
                 }
-              ],
-              "having": [],
-              "legend": "{{ssh.host}}",
-              "limit": 20,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-ssh-errors-by-host",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "SSH Errors by Target Host",
-      "yAxisUnit": "reqps"
-    },
-    {
-      "description": "",
-      "id": "row-k8s",
-      "panelTypes": "row",
-      "title": "Kubernetes Operations"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Kubernetes pod operations per minute (delete, is_ready, list_by_label)",
-      "fillSpans": false,
-      "id": "graph-k8s-pod-ops",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
               },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-k8s-pod",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "(serviceName CONTAINS 'k8s' AND responseStatusCode = 'Error') name EXISTS"
                     },
-                    "op": "in",
-                    "value": ["k8s.pod.delete", "k8s.pod.is_ready", "k8s.pods.list_by_label"]
+                    "groupBy": [
+                      {
+                        "name": "name",
+                        "signal": "",
+                        "fieldContext": "",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{name}}"
                   }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "name--string--tag--true",
-                  "isColumn": true,
-                  "isJSON": false,
-                  "key": "name",
-                  "type": "tag"
                 }
-              ],
-              "having": [],
-              "legend": "{{name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-k8s-pod-ops",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "K8s Pod Operations / min",
-      "yAxisUnit": "reqps"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Kubernetes deployment and network policy operations per minute",
-      "fillSpans": false,
-      "id": "graph-k8s-deployment-ops",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
+      "graph-k8s-node-ops": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "K8s Node Operations / min",
+            "description": "Kubernetes node operations per minute (cordon, drain, status)"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-k8s-deploy",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "name IN ['k8s.node.cordon', 'k8s.node.drain', 'k8s.node.status'] name EXISTS"
                     },
-                    "op": "in",
-                    "value": [
-                      "k8s.deployment.scale",
-                      "k8s.deployment.is_ready",
-                      "k8s.networkpolicy.apply",
-                      "k8s.networkpolicy.delete"
+                    "groupBy": [
+                      {
+                        "name": "name",
+                        "signal": "",
+                        "fieldContext": "",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{name}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-k8s-pod-ops": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "K8s Pod Operations / min",
+            "description": "Kubernetes pod operations per minute (delete, is_ready, list_by_label)"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "name IN ['k8s.pod.delete', 'k8s.pod.is_ready', 'k8s.pods.list_by_label'] name EXISTS"
+                    },
+                    "groupBy": [
+                      {
+                        "name": "name",
+                        "signal": "",
+                        "fieldContext": "",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{name}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-ssh-by-host": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "SSH Operations by Target Host",
+            "description": "SSH command executions per minute grouped by target host — identify which hosts receive the most chaos traffic"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "name IN ['ssh.connect', 'ssh.execute'] ssh.host EXISTS"
+                    },
+                    "groupBy": [
+                      {
+                        "name": "ssh.host",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "limit": 20,
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{ssh.host}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-ssh-commands": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "SSH Commands / min",
+            "description": "SSH command executions per minute"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "name = 'ssh.execute'"
+                    },
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "ssh.execute/min"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-ssh-connects": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "SSH Connections / min",
+            "description": "SSH connection attempts per minute, grouped by auth method"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "name = 'ssh.connect' ssh.auth_method EXISTS"
+                    },
+                    "groupBy": [
+                      {
+                        "name": "ssh.auth_method",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{ssh.auth_method}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "graph-ssh-duration": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "SSH Command Duration (ns)",
+            "description": "SSH command execution duration percentiles (p99/p90/p50)"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "ns",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "plugin": {
+                  "kind": "signoz/CompositeQuery",
+                  "spec": {
+                    "queries": [
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "A",
+                          "stepInterval": 60,
+                          "signal": "traces",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "expression": "p99(durationNano)"
+                            }
+                          ],
+                          "disabled": false,
+                          "filter": {
+                            "expression": "name = 'ssh.execute'"
+                          },
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "p99"
+                        }
+                      },
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "B",
+                          "stepInterval": 60,
+                          "signal": "traces",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "expression": "p50(durationNano)"
+                            }
+                          ],
+                          "disabled": false,
+                          "filter": {
+                            "expression": "name = 'ssh.execute'"
+                          },
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "p50"
+                        }
+                      }
                     ]
                   }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "name--string--tag--true",
-                  "isColumn": true,
-                  "isJSON": false,
-                  "key": "name",
-                  "type": "tag"
                 }
-              ],
-              "having": [],
-              "legend": "{{name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-k8s-deployment-ops",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "K8s Deployment & NetworkPolicy Ops / min",
-      "yAxisUnit": "reqps"
+      "graph-ssh-errors-by-host": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "SSH Errors by Target Host",
+            "description": "SSH error spans (status = ERROR) grouped by target host — pinpoint unreachable or misbehaving hosts"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "traces",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "expression": "count()"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "(name IN ['ssh.connect', 'ssh.execute'] AND responseStatusCode = 'Error') ssh.host EXISTS"
+                    },
+                    "groupBy": [
+                      {
+                        "name": "ssh.host",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "limit": 20,
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "{{ssh.host}}"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      }
+    },
+    "layouts": [
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "SSH Operations",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 4,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-ssh-connects"
+              }
+            },
+            {
+              "x": 4,
+              "y": 0,
+              "width": 4,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-ssh-commands"
+              }
+            },
+            {
+              "x": 8,
+              "y": 0,
+              "width": 4,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-ssh-duration"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "SSH Per-Host Breakdown",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-ssh-by-host"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-ssh-errors-by-host"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Kubernetes Operations",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-k8s-pod-ops"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-k8s-deployment-ops"
+              }
+            },
+            {
+              "x": 0,
+              "y": 6,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-k8s-node-ops"
+              }
+            },
+            {
+              "x": 6,
+              "y": 6,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-k8s-errors"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "duration": "",
+    "refreshInterval": "",
+    "links": []
+  },
+  "tags": [
+    {
+      "key": "tag",
+      "value": "tumult"
     },
     {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Kubernetes node operations per minute (cordon, drain, status)",
-      "fillSpans": false,
-      "id": "graph-k8s-node-ops",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
-              },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-k8s-node",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
-                    },
-                    "op": "in",
-                    "value": ["k8s.node.cordon", "k8s.node.drain", "k8s.node.status"]
-                  }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "name--string--tag--true",
-                  "isColumn": true,
-                  "isJSON": false,
-                  "key": "name",
-                  "type": "tag"
-                }
-              ],
-              "having": [],
-              "legend": "{{name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-k8s-node-ops",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "K8s Node Operations / min",
-      "yAxisUnit": "reqps"
+      "key": "tag",
+      "value": "chaos"
     },
     {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "K8s error spans (status = ERROR) grouped by operation",
-      "fillSpans": false,
-      "id": "graph-k8s-errors",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
-              },
-              "aggregateOperator": "count",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-k8s-all",
-                    "key": {
-                      "dataType": "string",
-                      "id": "serviceName--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "serviceName",
-                      "type": "tag"
-                    },
-                    "op": "contains",
-                    "value": "k8s"
-                  },
-                  {
-                    "id": "f-k8s-err",
-                    "key": {
-                      "dataType": "string",
-                      "id": "responseStatusCode--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "responseStatusCode",
-                      "type": "tag"
-                    },
-                    "op": "=",
-                    "value": "Error"
-                  }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "name--string--tag--true",
-                  "isColumn": true,
-                  "isJSON": false,
-                  "key": "name",
-                  "type": "tag"
-                }
-              ],
-              "having": [],
-              "legend": "{{name}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "id": "q-graph-k8s-errors",
-        "promql": [{ "disabled": false, "legend": "", "name": "A", "query": "" }],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "K8s Operation Errors / min",
-      "yAxisUnit": "reqps"
+      "key": "tag",
+      "value": "ssh"
+    },
+    {
+      "key": "tag",
+      "value": "kubernetes"
+    },
+    {
+      "key": "tag",
+      "value": "infra"
     }
   ]
 }

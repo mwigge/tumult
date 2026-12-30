@@ -120,7 +120,7 @@ On a service, an argument with a `target` must match the
 
 ### What an argument can never be
 
-| An argument can not | Why | What to do |
+| An argument cannot | Why | What to do |
 |---|---|---|
 | Name the program or image a plugin starts | An experiment would choose what runs | Name the program in `programs`. The operator sets an image in the environment of Tumult |
 | Name a file outside the folder for files | A step would write or remove any file | Use `type: path`. The folder is `~/.tumult/files`, or `TUMULT_FILES_DIR` |

@@ -14,6 +14,7 @@
     import ApprovalActions from '#lib/components/ApprovalActions.svelte';
     import AuditTimeline from '#lib/components/AuditTimeline.svelte';
     import ScopeSummary from '#lib/components/ScopeSummary.svelte';
+    import RunAlerts from '#lib/components/RunAlerts.svelte';
     import RunImpactPanel from '#lib/components/RunImpactPanel.svelte';
     import RunWhy from '#lib/components/RunWhy.svelte';
     import PlanNotes from '#lib/components/PlanNotes.svelte';
@@ -206,7 +207,7 @@
     <State kind="loading" height={120} style="margin-bottom: var(--space-4)" />
     <State kind="loading" height={320} />
 {:else}
-    {@const run = detail.run}
+    {const run = $derived(detail.run)}
     <RunHeader
         {run}
         runId={id}
@@ -264,6 +265,7 @@
     </Panel>
 
     {#if run.experiment_id && !active}
+        <RunAlerts run={run.experiment_id} />
         <RunImpactPanel runId={id} />
     {/if}
 

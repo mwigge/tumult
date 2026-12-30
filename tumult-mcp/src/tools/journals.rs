@@ -530,6 +530,7 @@ mod tests {
             slo_impacts: vec![],
             tool_policy: None,
             people: None,
+            planned_outages: vec![],
         };
         let path = dir.path().join("traced.toon");
         std::fs::write(&path, tumult_core::toon::write(&journal).unwrap()).unwrap();

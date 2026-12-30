@@ -131,7 +131,7 @@ flowchart TD
 | `blast_radius` | text | A note for the audit | `single container` |
 | `max_concurrent_faults` | number | A cap on background steps at once. At least 1 | `2` |
 | `regulatory` | object | The evidence the run gives. See [Regulatory block](#regulatory-block) | |
-| `baseline` | object | Kept so old files stay valid. A run does not use it | |
+| `baseline` | object | Read the probes for `duration_s` before the fault, every `interval_s`, after `warmup_s`. The journal says what was normal, and `anomaly_detected` when the target did not look normal. `method` is `static`, `percentile`, `mean_stddev` (with `sigma`) or `iqr`. No tolerance changes. An hour at most | See [the post on baselines](../blog/08-statistical-baselines.md) |
 
 `target.version`, or `tumult run --target-version`, is the build the run
 measures; else the run reads it from the spans. An unknown key, or a key
@@ -217,7 +217,9 @@ halts the run. Such a read may take one and a half times the pause between two
 reads. The outage is over with the first healthy read: from then on
 `min_breaches` counts as in any other guard. When no read saw the outage, the
 run ends `failed`: it shows nothing. It is no recovery target, so
-the run does not become a DR test. For that, set `rto_target_s`.
+the run does not become a DR test. For that, set `rto_target_s`. The journal
+keeps when the target was back in `planned_outages`, and so do the summary of
+the run, its report and its page.
 
 | Control field | Type | What it means |
 |---|---|---|

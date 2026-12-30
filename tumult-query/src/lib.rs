@@ -72,5 +72,6 @@ pub(crate) fn sample_journal(
         slo_impacts: vec![],
         tool_policy: None,
         people: None,
+        planned_outages: vec![],
     }
 }

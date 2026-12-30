@@ -1,0 +1,128 @@
+name: WSL
+
+# Tumult in WSL 2 on Windows, with systemd on and off: the programs of this
+# commit, built as the release builds them, run a first experiment and start
+# the daemon. The page docs/get-started/tumult-on-windows-with-wsl.md says
+# what this proves. It is not a required check.
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/wsl.yml"
+      - "scripts/wsl-smoke.sh"
+      - "scripts/smoke-daemon-binary.py"
+      - "docs/get-started/tumult-on-windows-with-wsl.md"
+      - "install.sh"
+      - "Cross.toml"
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wsl-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build for WSL
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android \
+            /usr/share/swift /usr/share/miniconda /opt/az /usr/lib/jvm
+          df -h /
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # v1
+        with:
+          toolchain: 1.92.0
+          targets: x86_64-unknown-linux-musl
+      - run: cargo install cross --version 0.2.5 --locked
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      # tumultd rust-embeds web/build/ at compile time.
+      - name: Build web UI (tumultd embeds web/build)
+        run: npm --prefix web ci && npm --prefix web run build
+      - name: Build
+        run: cross build --release --locked --config profile.release.strip=true --target x86_64-unknown-linux-musl -p tumult-cli -p tumultd -p tumult-net
+      # A tar keeps the rights of the programs and the ends of the lines,
+      # which a checkout on Windows changes.
+      - name: Pack the programs, the examples and the scripts
+        run: |
+          mkdir tumult-wsl
+          for program in tumult tumultd tumult-net-proxyd; do
+            cp "target/x86_64-unknown-linux-musl/release/$program" tumult-wsl/
+          done
+          cp -r examples metrics scripts tumult-wsl/
+          tar czf tumult-wsl.tar.gz tumult-wsl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: tumult-wsl
+          path: tumult-wsl.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  wsl:
+    name: Run in WSL 2 (systemd ${{ matrix.systemd }})
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        systemd: ["true", "false"]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: tumult-wsl
+      - name: Install Ubuntu in WSL 2
+        uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4  # v7.2.0
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 2
+          use-cache: "false"
+          additional-packages: python3 iproute2 iputils-ping
+          wsl-conf: |
+            [boot]
+            systemd=${{ matrix.systemd }}
+      - name: Unpack on the Linux file system
+        shell: wsl-bash {0}
+        run: tar xzf tumult-wsl.tar.gz -C /opt
+      - name: Check that systemd is as asked
+        shell: wsl-bash {0}
+        env:
+          SYSTEMD: ${{ matrix.systemd }}
+          WSLENV: SYSTEMD
+        run: |
+          first="$(cat /proc/1/comm)"
+          echo "The first process is $first."
+          if [ "$SYSTEMD" = true ]; then [ "$first" = systemd ]; else [ "$first" != systemd ]; fi
+      - name: Run an experiment and start the daemon
+        shell: wsl-bash {0}
+        run: /opt/tumult-wsl/scripts/wsl-smoke.sh runs
+      # The daemon asks for a sign-in, so 401 is an answer too.
+      - name: Reach the daemon from Windows
+        shell: pwsh
+        run: |
+          $daemon = Start-Process wsl.exe -PassThru -NoNewWindow -ArgumentList '-d', 'Ubuntu-24.04', '--', '/opt/tumult-wsl/scripts/wsl-smoke.sh', 'serve'
+          $code = ''
+          foreach ($try in 1..60) {
+            $code = curl.exe -s -o NUL -w '%{http_code}' http://localhost:4318/readyz
+            if ($code -in '200', '401') { break }
+            Start-Sleep -Seconds 1
+          }
+          Stop-Process -Id $daemon.Id -ErrorAction SilentlyContinue
+          Write-Output "The daemon answered $code."
+          if ($code -notin '200', '401') { exit 1 }
+          exit 0
+      - name: Delay the network and measure it
+        shell: wsl-bash {0}
+        run: /opt/tumult-wsl/scripts/wsl-smoke.sh network

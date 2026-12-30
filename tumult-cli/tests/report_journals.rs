@@ -722,6 +722,7 @@ fn the_measurements_of_a_run_are_those_of_each_probe_during_and_after_the_fault(
             row(&["Sample interval", "500 ms"]),
             row(&[
                 "Probe",
+                "Before",
                 "Samples",
                 "Mean",
                 "Min",
@@ -730,11 +731,34 @@ fn the_measurements_of_a_run_are_those_of_each_probe_during_and_after_the_fault(
                 "Breaches",
                 "First breach"
             ]),
-            row(&["api", "25", "12.3 ms", "2.0 ms", "80.0 ms", "20.00 %", "5", "+1.5 s"]),
-            row(&["db", "24", "3.0 ms", "1.0 ms", "4.0 ms", "0.00 %", "0", ""]),
+            row(&[
+                "api",
+                "not measured",
+                "25",
+                "12.3 ms",
+                "2.0 ms",
+                "80.0 ms",
+                "20.00 %",
+                "5",
+                "+1.5 s"
+            ]),
+            row(&[
+                "db",
+                "not measured",
+                "24",
+                "3.0 ms",
+                "1.0 ms",
+                "4.0 ms",
+                "0.00 %",
+                "0",
+                ""
+            ]),
             row(&["Watched for", "30.0 s"]),
             row(&["Samples", "30"]),
-            row(&["Recovery time", "at least 30.0 s, not recovered"]),
+            row(&[
+                "Recovery, from the end of the method",
+                "at least 30.0 s, not recovered"
+            ]),
             row(&["Full recovery", "no"]),
             row(&[
                 "Probe",
@@ -781,9 +805,9 @@ fn the_time_a_run_took_to_recover_is_in_the_report() {
             row(&["Sample interval", "500 ms"]),
             row(&["Watched for", "30.0 s"]),
             row(&["Samples", "30"]),
-            row(&["Recovery time", "4.2 s"]),
+            row(&["Recovery, from the end of the method", "4.2 s"]),
             row(&["Full recovery", "yes"]),
-            row(&["MTTR", "5.5 s"]),
+            row(&["Recovery, from the first failed read", "5.5 s"]),
         ]
     );
 }

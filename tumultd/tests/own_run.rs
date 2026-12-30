@@ -79,7 +79,7 @@ fn a_list_of_production_names_that_can_not_be_read_stops_the_start() {
     assert!(daemon.refuses_to_start());
     let log = std::fs::read_to_string(dir.path().join("tumultd.log")).expect("the log");
     assert!(
-        log.contains("TUMULT_PRODUCTION_ENVIRONMENTS can not be read"),
+        log.contains("TUMULT_PRODUCTION_ENVIRONMENTS cannot be read"),
         "{log}"
     );
 }

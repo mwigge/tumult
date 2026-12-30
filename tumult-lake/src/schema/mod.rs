@@ -189,6 +189,36 @@
 //! `experiment_drafts`, one row a version, each a definition of
 //! `run_registry` with the kind `draft`.
 //!
+//! v38 keeps the alerts that other tools sent, step 38 of
+//! `crate::migrate`: `alert_events` (`crate::alerts`), one row for one alert
+//! from its start to its end, and `tokens.environment`, the one environment
+//! of a token of the kind `alerts`, NULL for every other token.
+//!
+//! v39 keeps the declared topology by source, step 39 of `crate::migrate`:
+//! `topology_services` and `topology_dependencies`, what each source
+//! declares. The declared nodes and edges of the graph are made from them.
+//!
+//! v40 keeps what the connectors read from the tools of a team, step 40 of
+//! `crate::migrate`: `outside_services`, `outside_calls` and
+//! `outside_series_hourly` (`crate::outside`), how far each connector has
+//! read (`connector_feeds`), the runs it told its tool of
+//! (`connector_runs`), and `alert_events.connector` and `confirmed_ns`,
+//! NULL for an alert that only a message told of.
+//!
+//! v41 keeps the causes of an incident that a person confirmed from a text
+//! such as a post-mortem (`crate::causes`), step 41 of `crate::migrate`:
+//! `incident_causes`. The text is not kept.
+//!
+//! v42 keeps the incidents that a connector reads from an incident tool in
+//! `incident_versions`, step 42 of `crate::migrate`, with `environment`,
+//! `tool_json` and `text_asked_ns`, NULL for a report to an authority
+//! (`crate::tool_incidents`). Their titles and post-mortems are in
+//! `incident_texts`. The view `incident_latest` reads the reports only.
+//!
+//! v43 keeps what the guards of a run measured of a planned outage, step 43
+//! of `crate::migrate`: `experiments.planned_outages`, a JSON list, NULL for
+//! a run without one and on the rows stored before v43.
+//!
 //! The DDL is split by feature area: [`telemetry`] (v1), [`manual`] (v2/v8
 //! shape), [`analytics`] (v3), [`runs`] (v4–v7), [`auth`] (v6/v9),
 //! [`table_stakes`] (v10–v13), [`migrations`] (the versioned rebuilds).
@@ -219,7 +249,7 @@ pub(crate) use table_stakes::DDL as TABLE_STAKES_DDL;
 
 /// The schema version of this build: the number of the last step of
 /// `crate::migrate`.
-pub const CURRENT_SCHEMA_VERSION: i64 = 37;
+pub const CURRENT_SCHEMA_VERSION: i64 = 43;
 
 /// The full DDL, one batch per feature area, executed in order. All DDL is
 /// `IF NOT EXISTS`. Step 26 of `crate::migrate` runs it on a new lake and

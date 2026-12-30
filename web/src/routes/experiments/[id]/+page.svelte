@@ -7,6 +7,7 @@
     import type { ExperimentDetail, Span } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import EvidencePanels from '#lib/components/EvidencePanels.svelte';
+    import RunAlerts from '#lib/components/RunAlerts.svelte';
     import StatusBadge from '#lib/components/StatusBadge.svelte';
     import Waterfall from '#lib/components/Waterfall.svelte';
     import SpanDrawer from '#lib/components/SpanDrawer.svelte';
@@ -43,7 +44,7 @@
     back={{ href: '/experiments', label: 'experiments' }}
 >
     {#if shown}
-        {@const exp = shown}
+        {const exp = $derived(shown)}
         <StatusBadge status={exp.status} />
         {#if exp.journal_only}
             <Badge
@@ -64,8 +65,8 @@
     <State kind="loading" height={120} style="margin-bottom: var(--space-4)" />
     <State kind="loading" height={320} />
 {:else}
-    {@const exp = detail.experiment}
-    {@const ranNs = experimentDurationNs(exp)}
+    {const exp = $derived(detail.experiment)}
+    {const ranNs = $derived(experimentDurationNs(exp))}
 
     <MetaRow>
         <Panel variant="meta" title="Started">
@@ -90,6 +91,8 @@
             </b>
         </Panel>
     </MetaRow>
+
+    <RunAlerts run={exp.id} />
 
     <EvidencePanels evidence={detail.evidence ?? null} />
 

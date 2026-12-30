@@ -11,8 +11,8 @@ use tumult_compliance::dora::oscal_catalog::ProfileKind;
 use tumult_otel::logging::{self, LogOptions};
 
 use cli::{
-    AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, DoraAction,
-    DoraExport, GameDayAction, GateFailOn, GateFormatArg, GateRetestArg, GraphFormat,
+    AgenticAction, AutopilotAction, ChangeAction, ChaosGraphAction, Cli, Commands, ConnectorAction,
+    DoraAction, DoraExport, GameDayAction, GateFailOn, GateFormatArg, GateRetestArg, GraphFormat,
     IncidentAction, ManualAction, ManualPlansAction, McpAction, McpTransport, OrgAction,
     OscalProfileArg, OutputFormat, PerfFailOnArg, RoiAction, RoiExportArgs, RollbackAction,
     RollbackStrategy, SloAction, StoreAction, ToolsAction, TopologyAction, TrendFormat,
@@ -184,10 +184,8 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                 var_map,
                 load_override,
                 match baseline_mode {
-                    // `skip` stays valid on the command line and runs as `full`.
-                    cli::BaselineMode::Full | cli::BaselineMode::Skip => {
-                        tumult_core::runner::BaselineMode::Full
-                    }
+                    cli::BaselineMode::Full => tumult_core::runner::BaselineMode::Full,
+                    cli::BaselineMode::Skip => tumult_core::runner::BaselineMode::Skip,
                     cli::BaselineMode::Only => tumult_core::runner::BaselineMode::Only,
                 },
                 target_version.as_deref(),
@@ -565,20 +563,32 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
             }
         },
         Commands::Topology { action } => match action {
-            TopologyAction::Import { path, store } => {
-                commands::cmd_topology_import(store.as_deref(), &path, false)?;
+            TopologyAction::Import {
+                path,
+                source,
+                store,
+            } => {
+                commands::cmd_topology_import(store.as_deref(), &path, &source, false)?;
+            }
+            TopologyAction::List { format, store } => {
+                commands::cmd_topology_list(store.as_deref(), format.as_str())?;
+            }
+            TopologyAction::Remove { source, store } => {
+                commands::cmd_topology_remove(store.as_deref(), &source)?;
             }
             TopologyAction::DiscoverK8s { namespace, output } => {
                 commands::cmd_topology_discover_k8s(&namespace, output.as_deref()).await?;
             }
             TopologyAction::Suggest {
                 range,
+                source,
                 output,
                 daemon_url,
                 store,
             } => {
                 commands::cmd_topology_suggest(
                     range,
+                    &source,
                     output.as_deref(),
                     daemon_url.as_deref(),
                     store.as_deref(),
@@ -629,6 +639,12 @@ async fn dispatch(command: Commands) -> anyhow::Result<()> {
                     limit,
                     format.as_str(),
                 )?;
+            }
+        },
+        Commands::Connector { action } => match action {
+            ConnectorAction::List { file } => commands::cmd_connector_list(file.path)?,
+            ConnectorAction::Check { name, file } => {
+                commands::cmd_connector_check(&name, file.path).await?;
             }
         },
         Commands::Org { action } => match action {

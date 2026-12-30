@@ -107,12 +107,13 @@
 </script>
 
 {#if approval.request}
-    {@const req = approval.request}
-    {@const ttl = expiry(req.expires_at_ns)}
-    {@const ownBlocked = ownRunBlocked(req)}
-    {@const mayApprove =
+    {const req = $derived(approval.request)}
+    {const ttl = $derived(expiry(req.expires_at_ns))}
+    {const ownBlocked = $derived(ownRunBlocked(req))}
+    {const mayApprove = $derived(
         !ownBlocked &&
-        offersApprove({ canDecide, isAdmin }, req.approver_role, approval.cannot_approve)}
+            offersApprove({ canDecide, isAdmin }, req.approver_role, approval.cannot_approve),
+    )}
     <Panel style="margin-bottom: var(--space-4)">
         <h2>
             Approval chain
@@ -147,7 +148,7 @@
             </div>
             <div>
                 <span class="label-caps">Expires</span>
-                <b class="mono" class:warn-text={ttl.soon} title={fmtTs(req.expires_at_ns)}>
+                <b class={['mono', { 'warn-text': ttl.soon }]} title={fmtTs(req.expires_at_ns)}>
                     {ttl.text}
                 </b>
             </div>

@@ -298,7 +298,7 @@ fn outside_production_the_user_approves_the_run_of_their_agent_and_the_agent_doe
         assert_eq!(asked["state"], "pending_approval", "{asked}");
         let who = asked["approval"]["who"].as_str().expect("who approves");
         assert_eq!(who.contains("did not ask"), !own, "{who}");
-        assert!(who.contains("An agent can not approve"), "{who}");
+        assert!(who.contains("An agent cannot approve"), "{who}");
 
         let (by_the_agent, _) = story.release(&story.people.root_mcp, id, "approve");
         assert_eq!(by_the_agent, 401);

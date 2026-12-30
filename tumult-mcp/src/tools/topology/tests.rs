@@ -97,6 +97,7 @@ fn seed_broken_store(dir: &std::path::Path) -> std::path::PathBuf {
         slo_impacts: vec![],
         tool_policy: None,
         people: None,
+        planned_outages: vec![],
     };
     store
         .ingest_journal_with_experiment(&journal, Some(&exp))
@@ -135,8 +136,11 @@ fn with_plugin_catalog(dir: &std::path::Path) -> crate::tools::test_support::Plu
 fn import_inline_reports_counts_and_service_ids() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = empty_store(dir.path());
-    let report = topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
-    assert_eq!(report.text, "imported 3 services, 2 dependencies\n");
+    let report = topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
+    assert_eq!(
+        report.text,
+        "imported 3 services, 2 dependencies from source file\n"
+    );
     assert_eq!(report.structured["services"], 3);
     assert_eq!(report.structured["dependencies"], 2);
     assert_eq!(
@@ -145,7 +149,7 @@ fn import_inline_reports_counts_and_service_ids() {
     );
 
     // Re-import converges (idempotent).
-    let again = topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    let again = topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
     assert_eq!(again.structured["services"], 3);
 }
 
@@ -153,7 +157,7 @@ fn import_inline_reports_counts_and_service_ids() {
 fn map_text_lists_imported_services() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = empty_store(dir.path());
-    topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
     let report = topology_map(db.to_str().unwrap(), None, None, None, None, None).unwrap();
     for svc in ["svc:gateway", "svc:api", "svc:db"] {
         assert!(report.text.contains(svc), "{svc} missing: {}", report.text);
@@ -173,7 +177,7 @@ fn map_text_lists_imported_services() {
 fn map_mermaid_contains_classdefs_and_edges() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = empty_store(dir.path());
-    topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
     let report = topology_map(
         db.to_str().unwrap(),
         None,
@@ -192,7 +196,7 @@ fn map_mermaid_contains_classdefs_and_edges() {
 fn map_json_carries_view_in_structured_content() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = empty_store(dir.path());
-    topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
     let report = topology_map(
         db.to_str().unwrap(),
         Some("dora"),
@@ -210,7 +214,7 @@ fn map_json_carries_view_in_structured_content() {
 fn lineage_on_broken_run_reports_broken_with_cause() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = seed_broken_store(dir.path());
-    topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
 
     let report = compliance_lineage(db.to_str().unwrap(), Some("dora"), None, None).unwrap();
     assert!(report.text.contains("BROKEN"), "{}", report.text);
@@ -234,7 +238,7 @@ fn lineage_on_broken_run_reports_broken_with_cause() {
 fn recommend_returns_ranked_explained_recommendations() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = seed_broken_store(dir.path());
-    topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None).unwrap();
+    topology_import(db.to_str().unwrap(), Some(TOPOLOGY_TOML), None, None).unwrap();
     let _plugins = with_plugin_catalog(dir.path());
 
     let report = recommend_injection(db.to_str().unwrap(), Some("dora"), Some(3)).unwrap();
@@ -283,7 +287,7 @@ fn seed_broken_thing_store(dir: &std::path::Path) -> String {
         .unwrap();
     drop(store);
     let db = db.to_str().unwrap().to_string();
-    topology_import(&db, Some(TOPOLOGY_TOML), None).unwrap();
+    topology_import(&db, Some(TOPOLOGY_TOML), None, None).unwrap();
     db
 }
 
@@ -352,7 +356,7 @@ fn recommend_names_each_service_that_no_fault_fits_and_picks_nothing_for_it() {
     let _env = crate::tools::test_support::catalog_guard(dir.path(), &[("p", &["do_thing"])]);
     let db = seed_broken_thing_store(dir.path());
     let with_island = format!("{TOPOLOGY_TOML}\n[[service]]\nname = \"island\"\n");
-    topology_import(&db, Some(&with_island), None).unwrap();
+    topology_import(&db, Some(&with_island), None, None).unwrap();
 
     let report = recommend_injection(&db, Some("dora"), Some(500)).unwrap();
 
@@ -429,6 +433,7 @@ fn import_via_nonexistent_path_errors_cleanly() {
         db.to_str().unwrap(),
         None,
         Some("/nonexistent/topology.toml"),
+        None,
     )
     .unwrap_err();
     assert!(
@@ -442,7 +447,7 @@ fn import_requires_exactly_one_source() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = empty_store(dir.path());
     for (content, path) in [(None, None), (Some(TOPOLOGY_TOML), Some("x.toml"))] {
-        let err = topology_import(db.to_str().unwrap(), content, path).unwrap_err();
+        let err = topology_import(db.to_str().unwrap(), content, path, None).unwrap_err();
         assert!(err.to_string().contains("exactly one"), "{err}");
     }
 }
@@ -451,7 +456,7 @@ fn import_requires_exactly_one_source() {
 fn invalid_toml_and_unknown_scopes_are_rejected() {
     let dir = tempfile::TempDir::new().unwrap();
     let db = empty_store(dir.path());
-    let err = topology_import(db.to_str().unwrap(), Some("not toml {{{"), None).unwrap_err();
+    let err = topology_import(db.to_str().unwrap(), Some("not toml {{{"), None, None).unwrap_err();
     assert!(err.to_string().contains("parse"), "{err}");
 
     let err =
@@ -468,7 +473,7 @@ fn missing_store_is_a_clean_error_on_every_tool() {
     // Import creates a missing store (it is legitimately the first write a
     // fresh deployment performs) but still rejects a missing *directory* —
     // the typo guard.
-    let err = topology_import(missing, Some(TOPOLOGY_TOML), None).unwrap_err();
+    let err = topology_import(missing, Some(TOPOLOGY_TOML), None, None).unwrap_err();
     assert!(
         err.to_string().contains("store directory not found"),
         "{err}"
@@ -490,9 +495,14 @@ fn an_import_refuses_a_file_too_large_or_not_text_in_the_words_of_the_parser() {
     let refusal = |bytes: &[u8]| {
         let path = dir.path().join("topology.toml");
         std::fs::write(&path, bytes).unwrap();
-        topology_import(&db.to_string_lossy(), None, Some(&path.to_string_lossy()))
-            .unwrap_err()
-            .to_string()
+        topology_import(
+            &db.to_string_lossy(),
+            None,
+            Some(&path.to_string_lossy()),
+            None,
+        )
+        .unwrap_err()
+        .to_string()
     };
 
     let mut large = TOPOLOGY_TOML.as_bytes().to_vec();
@@ -501,7 +511,7 @@ fn an_import_refuses_a_file_too_large_or_not_text_in_the_words_of_the_parser() {
     let too_large = "the topology file is larger than 2 MiB (2097152 bytes)";
     assert!(refusal(&large).ends_with(too_large), "{}", refusal(&large));
     let inline = String::from_utf8(large).unwrap();
-    let inline = topology_import(&db.to_string_lossy(), Some(&inline), None).unwrap_err();
+    let inline = topology_import(&db.to_string_lossy(), Some(&inline), None, None).unwrap_err();
     assert!(inline.to_string().ends_with(too_large), "{inline}");
 
     let not_text = refusal(&[0xff, 0xfe]);
@@ -509,4 +519,46 @@ fn an_import_refuses_a_file_too_large_or_not_text_in_the_words_of_the_parser() {
         not_text.ends_with("the topology file is not UTF-8"),
         "{not_text}"
     );
+}
+
+/// The source of an import is in its text and its object, and the map says
+/// who declared each service.
+#[test]
+fn an_import_and_the_map_name_the_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("lake.duckdb");
+    let db = db.to_str().unwrap();
+    let shop = |owner: &str| format!("[[service]]\nname = \"shop\"\nowner = \"{owner}\"\n");
+
+    topology_import(db, Some(&shop("team-core")), None, None).unwrap();
+    let named = topology_import(db, Some(&shop("team-web")), None, Some("catalog")).unwrap();
+
+    assert_eq!(
+        named.text,
+        "imported 1 services, 0 dependencies from source catalog\n"
+    );
+    assert_eq!(named.structured["source"], "catalog");
+    let map = topology_map(db, None, None, None, Some(false), None).unwrap();
+    assert!(
+        map.text
+            .contains("declared by file (owner team-core), catalog (owner team-web); they differ"),
+        "{}",
+        map.text
+    );
+    let service = &map.structured["map"]["services"][0];
+    assert_eq!(service["owner"], "team-core", "{service}");
+    assert_eq!(service["sources_differ"], true, "{service}");
+    let sources = topology_sources(db).unwrap();
+    assert_eq!(sources.sources.len(), 2);
+
+    let bad = topology_import(db, Some(&shop("x")), None, Some("No Name")).unwrap_err();
+    assert!(matches!(bad, ToolError::InvalidInput(_)), "{bad}");
+    let nobody = topology_remove(db, "nobody").unwrap_err();
+    assert!(matches!(nobody, ToolError::NotFound(_)), "{nobody}");
+    let removed = topology_remove(db, "file").unwrap();
+    assert_eq!(
+        removed.text,
+        "removed source file: 1 services, 0 dependencies\n"
+    );
+    assert_eq!(removed.structured["services"], 1);
 }

@@ -113,6 +113,7 @@ impl Daemon {
             revoked: false,
             expires_at_ns: None,
             kind: tumult_lake::TOKEN_FOR_API.into(),
+            environment: None,
         };
         self.runtime
             .block_on(

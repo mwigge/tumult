@@ -14,9 +14,9 @@
 # install.sh runs it in two parts, so the addresses are in its last lines:
 #   sh scripts/demo-up.sh --start-only   write .env and start the stack
 #   sh scripts/demo-up.sh --hints        print the addresses and what to try
-# The hints show the password admin of a new demo anywhere: it is no secret.
-# They show a DEMO_PASSWORD of your own on a terminal only, and never a
-# password that Krönika refuses.
+# The hints show the passwords of a new demo anywhere: they are no secret.
+# They show a DEMO_PASSWORD or a SIGNOZ_PASSWORD of your own on a terminal
+# only, and never a password that Krönika refuses.
 # make demo-check runs `sh scripts/demo-up.sh --check`: delete all the data,
 # as --reset does, start the stack and make the token of tumult-mcp. No
 # warm-up, no dashboards and no hints: the check runs the sweep itself.
@@ -41,7 +41,10 @@
 # again when tumultd no longer knows the token of .env. .env also keeps
 # SIGNOZ (1, the default, or 0: no SigNoz) and COMPOSE_PROFILES. A value of
 # the command line goes into .env, so the next start and docker compose by
-# hand use it too. These are credentials for a local demo only.
+# hand use it too. COMPOSE_PROFILES= make demo switches every profile off, and
+# takes its container away. SIGNOZ_EMAIL and SIGNOZ_PASSWORD are the account of SigNoz:
+# admin@tumult.local and Tumult-local-1, unless .env names others. These are
+# credentials for a local demo only.
 #
 # Each host port of the stack is a setting of .env, such as
 # DEMO_POSTGRES_PORT (.env.example names them all). Before it deletes or
@@ -58,9 +61,18 @@ COMPOSE="docker compose --env-file .env -p tumult-demo -f docker/docker-compose.
 # The memory limits of the stack in MiB, as the compose files set them:
 # every service that starts by default, SigNoz of them, and forecastd of
 # the profile forecast. A test keeps them equal to the compose files.
-LIMITS_MIB=11776
-SIGNOZ_MIB=4096
+LIMITS_MIB=11264
+SIGNOZ_MIB=3584
 FORECAST_MIB=2048
+# The services of SigNoz, which SIGNOZ=0 leaves out: the UI, its database
+# and its collector.
+SIGNOZ_SERVICES="signoz signoz-clickhouse signoz-ingester"
+# The service of each profile that starts one, as profile:service. A test
+# keeps it equal to the compose files.
+PROFILE_SERVICES="forecast:forecastd dynatrace-stand-in:dynatrace-stand-in incident-stand-ins:incident-stand-ins"
+# The volumes of the SigNoz of Tumult 3.1.3 and before. The one of today can
+# not read them, so it starts with volumes of its own.
+OLD_SIGNOZ_VOLUMES="tumult-demo_signoz-clickhouse-data tumult-demo_signoz-data"
 # How long the start waits for tumultd to answer: tries, 2 seconds apart.
 DAEMON_TRIES=60
 # Where each release publishes the images of tumult, tumultd and
@@ -77,6 +89,9 @@ esac
 KRONIKA_DATA="--filter label=com.docker.compose.project=tumult-demo --filter label=com.docker.compose.volume=tumult-kronika-data"
 # The password of every person of a new demo, unless .env has another one.
 DEFAULT_PASSWORD=admin
+# The account of SigNoz, as compose has it. SigNoz refuses a short password.
+DEFAULT_SIGNOZ_EMAIL=admin@tumult.local
+DEFAULT_SIGNOZ_PASSWORD=Tumult-local-1
 
 # tumult-mcp gets the token of .env, and the people the password of .env.
 # Compose would take one of the caller's shell first.
@@ -212,7 +227,7 @@ start_stack() {
     me="$(ask "$(value KRONIKA_BOOTSTRAP_TOKEN)" GET /api/me)" || exit 1
     case "$me" in
         *'"authenticated":false'*)
-            echo "Krönika runs, but its data does not take KRONIKA_BOOTSTRAP_TOKEN of $ENV_FILE: the user admin is disabled or is no admin any more, or the token was revoked. The rest of the demo can not start. Nothing is deleted. To delete all the data of the demo and start again: make demo-reset" >&2
+            echo "Krönika runs, but its data does not take KRONIKA_BOOTSTRAP_TOKEN of $ENV_FILE: the user admin is disabled or is no admin any more, or the token was revoked. The rest of the demo cannot start. Nothing is deleted. To delete all the data of the demo and start again: make demo-reset" >&2
             ;;
     esac
     exit 1
@@ -232,6 +247,76 @@ stop_old_kronika() {
     echo "Its data stays in its volumes. To delete it: docker volume rm $volumes"
 }
 
+# Take away the container of each profile that is not chosen now. Compose
+# leaves it running: to `up` it is a service that is not asked for. Its
+# volumes stay.
+stop_unchosen_profiles() {
+    for entry in $PROFILE_SERVICES; do
+        profile="${entry%%:*}"
+        service="${entry#*:}"
+        case ",$COMPOSE_PROFILES," in *",$profile,"*) continue ;; esac
+        there="$(docker ps -aq --filter label=com.docker.compose.project=tumult-demo --filter "label=com.docker.compose.service=$service")"
+        [ -n "$there" ] || continue
+        echo "Taking $service away: the profile $profile is off now. Its data stays."
+        $COMPOSE --profile "$profile" rm --stop --force "$service"
+    done
+}
+
+# The old volumes of SigNoz that are still on this machine, on one line.
+old_signoz_volumes() {
+    for volume in $OLD_SIGNOZ_VOLUMES; do
+        docker volume ls -q --filter "name=$volume" | grep -Fx "$volume" || true
+    done | tr '\n' ' '
+}
+
+# Say that SigNoz starts with no data after the move to its new version, and
+# that the old data is kept.
+say_signoz_is_new() {
+    volumes="$(old_signoz_volumes)"
+    volumes="${volumes% }"
+    [ -n "$volumes" ] || return 0
+    echo "SigNoz has a new version here, and it cannot read the data of the old one. So its traces, metrics and account start new. Krönika keeps all its data."
+    echo "The old data of SigNoz stays in its volumes, and nothing reads it. To delete it: docker volume rm $volumes"
+}
+
+# Give Krönika a key to read SigNoz with (docker/signoz/read-key.sh), unless
+# it has one that SigNoz takes. The key goes from pipe to pipe into the
+# volume of Krönika, for its user only: it is in no argument list, no log
+# and not in .env. The daemon reads the file each time, so it needs no
+# restart.
+connect_signoz() {
+    [ "$SIGNOZ" = 1 ] || return 0
+    at="http://localhost:$(setting SIGNOZ_PORT 3301)"
+    held="$($COMPOSE exec -T tumultd cat /data/keys/signoz </dev/null 2>/dev/null)" || held=""
+    if [ -n "$held" ] && printf '%s\n' "$held" | bash docker/signoz/read-key.sh --check "$at"; then
+        echo "Krönika has its key to read SigNoz."
+        return 0
+    fi
+    key="$(SIGNOZ_EMAIL="$(setting SIGNOZ_EMAIL "$DEFAULT_SIGNOZ_EMAIL")" SIGNOZ_PASSWORD="$(setting SIGNOZ_PASSWORD "$DEFAULT_SIGNOZ_PASSWORD")" bash docker/signoz/read-key.sh "$at")" || return 1
+    printf '%s\n' "$key" | $COMPOSE exec -T tumultd sh -c 'umask 077 && mkdir -p /data/keys && cat > /data/keys/signoz.new && mv /data/keys/signoz.new /data/keys/signoz' || {
+        echo "The key to read SigNoz could not be written into the volume of Krönika." >&2
+        return 1
+    }
+    echo "Krönika got a key to read SigNoz, with the role signoz-viewer."
+}
+
+# SigNoz takes a password of 12 characters or more, with an upper case
+# letter, a lower case letter, a digit and a sign, and does not start with
+# another one.
+check_signoz_password() {
+    [ "$SIGNOZ" = 1 ] || return 0
+    password="$(setting SIGNOZ_PASSWORD "$DEFAULT_SIGNOZ_PASSWORD")"
+    strong=1
+    [ "${#password}" -ge 12 ] || strong=0
+    case "$password" in *[A-Z]*) ;; *) strong=0 ;; esac
+    case "$password" in *[a-z]*) ;; *) strong=0 ;; esac
+    case "$password" in *[0-9]*) ;; *) strong=0 ;; esac
+    case "$password" in *[!A-Za-z0-9]*) ;; *) strong=0 ;; esac
+    [ "$strong" = 0 ] || return 0
+    echo "SigNoz does not start with the SIGNOZ_PASSWORD of $ENV_FILE. It needs 12 characters or more, with an upper case letter, a lower case letter, a digit and a sign such as a dash. Correct it, or delete the line: the password is then $DEFAULT_SIGNOZ_PASSWORD." >&2
+    exit 2
+}
+
 # What each host port of the stack is for, and the setting of .env that
 # moves it: by service and port in the container. A test keeps it equal to
 # the compose files.
@@ -241,6 +326,8 @@ port_use() {
         demo-app:8080) echo "DEMO_APP_PORT the demo app" ;;
         demo-sshd:22) echo "DEMO_SSH_PORT the SSH target of the demo" ;;
         signoz:8080) echo "SIGNOZ_PORT SigNoz, traces and metrics" ;;
+        dynatrace-stand-in:8080) echo "DYNATRACE_STAND_IN_PORT the stand-in for Dynatrace, which is not Dynatrace" ;;
+        incident-stand-ins:8080) echo "INCIDENT_STAND_INS_PORT the stand-ins for PagerDuty and incident.io, which are neither" ;;
         tumult-collector:8888) echo "COLLECTOR_METRICS_PORT the metrics of the collector" ;;
         tumult-mcp:3100) echo "TUMULT_MCP_PORT Tumult MCP" ;;
         tumultd:4317) echo "KRONIKA_HOST_GRPC_PORT OTLP gRPC of Krönika" ;;
@@ -550,6 +637,7 @@ set_if_empty KRONIKA_INGEST_TOKEN "kro_demo_ingest_$(secret)"
 read_settings
 read_password
 check_sign_in_rules
+check_signoz_password
 say_old_keys
 set_value SIGNOZ "$SIGNOZ"
 set_value COMPOSE_PROFILES "$COMPOSE_PROFILES"
@@ -577,22 +665,34 @@ warn_memory
 
 if [ "$MODE" = "--reset" ] || [ "$MODE" = "--check" ]; then
     echo "Deleting all the data of the demo stack: Krönika, SigNoz and the demo..."
-    $COMPOSE --profile forecast down -v --remove-orphans
+    $COMPOSE --profile forecast --profile dynatrace-stand-in --profile incident-stand-ins down -v --remove-orphans
+    for volume in $(old_signoz_volumes); do
+        docker volume rm "$volume" >/dev/null
+    done
 elif [ "$FIRST_START" = 1 ]; then
     say_other_data
 fi
+[ "$SIGNOZ" = 0 ] || say_signoz_is_new
 
 build_images
 set_value DOCKER_SOCKET_GID "$(socket_group)"
+stop_unchosen_profiles
 echo "Starting the demo stack..."
 if [ "$SIGNOZ" = 0 ]; then
-    start_stack --scale signoz=0
+    without=""
+    for service in $SIGNOZ_SERVICES; do
+        without="$without --scale $service=0"
+    done
+    # shellcheck disable=SC2086 # one word for each option
+    start_stack $without
 else
+    echo "The first start of SigNoz takes a few minutes: it makes its tables."
     start_stack
 fi
 
 wait_for_daemon
 mcp_token
+connect_signoz || echo "  Krönika does not read SigNoz yet: the line above says why. Everything else of the demo works. Run make demo again when SigNoz answers." >&2
 [ "$MODE" != "--check" ] || exit 0
 
 echo "Running one fault per domain once, so the dashboards and Krönika have data..."
@@ -600,7 +700,7 @@ COMPOSE_DEMO="$COMPOSE" bash scripts/demo-check.sh --mode populate
 if [ "$SIGNOZ" = 1 ]; then
     echo "Importing the SigNoz dashboards..."
     SIGNOZ_EMAIL="${SIGNOZ_EMAIL:-$(value SIGNOZ_EMAIL)}" SIGNOZ_PASSWORD="${SIGNOZ_PASSWORD:-$(value SIGNOZ_PASSWORD)}" bash docker/signoz/dashboards/import-dashboards.sh "http://localhost:$(setting SIGNOZ_PORT 3301)" \
-        || echo "  (dashboards not imported: see docker/signoz/README.md, then run 'make dashboards')"
+        || echo "  (some dashboards are not imported: the lines above say why. Then run 'make dashboards')"
 fi
 
 fi
@@ -637,8 +737,22 @@ who_keeps_a_password() {
     echo "${keep#, }"
 }
 
-# What the hints say about the sign-in: a password only when it works, and
-# one that is not the default only on a terminal.
+# Print the password $1. One that is not the default $2 goes to a terminal
+# only, as a log or a pipe may be kept or shared, and $3 says where it is.
+show_password() {
+    if [ "$1" = "$2" ]; then
+        echo "  Password:  $1"
+        return 0
+    fi
+    if [ -t 1 ]; then
+        echo "  Password:  $1"
+    else
+        echo "  Password:  not shown: this output is not a terminal"
+    fi
+    echo "  $3"
+}
+
+# What the hints say about the sign-in: a password only when it works.
 sign_in_hint() {
     where="It is DEMO_PASSWORD in $(pwd)/$ENV_FILE."
     if ! keep="$(who_keeps_a_password)"; then
@@ -649,17 +763,7 @@ sign_in_hint() {
     [ "$DEMO_PASSWORD" = "$DEFAULT_PASSWORD" ] || again="DEMO_PASSWORD of $ENV_FILE"
     case ", $keep," in
         *", admin,"*) echo "  Password:  the one admin has in this demo" ;;
-        *)
-            if [ "$DEMO_PASSWORD" = "$DEFAULT_PASSWORD" ]; then
-                echo "  Password:  $DEFAULT_PASSWORD"
-            elif [ -t 1 ]; then
-                echo "  Password:  $DEMO_PASSWORD"
-                echo "  $where"
-            else
-                echo "  Password:  not shown: this output is not a terminal"
-                echo "  $where"
-            fi
-            ;;
+        *) show_password "$DEMO_PASSWORD" "$DEFAULT_PASSWORD" "$where" ;;
     esac
     if [ -z "$keep" ]; then
         echo "  learner, reviewer, second-admin and bob have the same password."
@@ -668,6 +772,18 @@ sign_in_hint() {
     echo "  Krönika refused DEMO_PASSWORD of $ENV_FILE for: $keep."
     echo "  They were in this demo before, and keep the password they have. Lost it?"
     echo "  'make demo-reset' deletes all the data of the demo, and all people sign in with $again again."
+}
+
+# How to sign in to SigNoz. At each start SigNoz gives its account the
+# password it is started with, so what this prints is the one it takes.
+signoz_hint() {
+    [ "$SIGNOZ" = 1 ] || return 0
+    where="It is SIGNOZ_PASSWORD in $(pwd)/$ENV_FILE."
+    [ -z "${SIGNOZ_PASSWORD:-}" ] || where="It is SIGNOZ_PASSWORD of your shell."
+    echo ""
+    echo "Sign in to SigNoz, to see the traces and the dashboards of Tumult:"
+    echo "  User:      $(setting SIGNOZ_EMAIL "$DEFAULT_SIGNOZ_EMAIL")"
+    show_password "$(setting SIGNOZ_PASSWORD "$DEFAULT_SIGNOZ_PASSWORD")" "$DEFAULT_SIGNOZ_PASSWORD" "$where"
 }
 
 # After the lines of a start, a blank line comes first.
@@ -686,6 +802,7 @@ Sign in to Krönika:
   User:      admin
 HINTS
 sign_in_hint
+signoz_hint
 cat <<HINTS
 
 The demo runs eight experiments and one GameDay now, and defines three SLOs. The pages fill within

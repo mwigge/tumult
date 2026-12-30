@@ -169,7 +169,7 @@ def check_users(stack):
 def check_token(stack):
     shown = stack.in_labs("stat -c '%a %u' /lab-daemon/lab-runner.token")
     stack.line(
-        shown == "600 10001",
+        shown == "640 10001",
         f"the token of lab-runner is on the volume of labs, for labs alone ({shown})",
     )
     shown = stack.in_labs("env | grep -c '^KRONIKA_BOOTSTRAP_TOKEN=' || true")
@@ -182,6 +182,19 @@ def demo_view(stack):
     for key in MOVING:
         view.pop(key, None)
     return status, view
+
+
+def settled_view(stack):
+    """The DORA view of Demo Firm once it stayed the same for 15 seconds: the
+    runs of the demo still land after its services are healthy."""
+    deadline = time.monotonic() + 300
+    seen, since = demo_view(stack), time.monotonic()
+    while time.monotonic() < deadline and time.monotonic() - since < 15:
+        time.sleep(2)
+        again = demo_view(stack)
+        if again != seen:
+            seen, since = again, time.monotonic()
+    return seen
 
 
 def run_lesson(stack):
@@ -303,7 +316,7 @@ def main():
     users = check_users(stack)
     if args.phase == "evidence":
         check_token(stack)
-        _, before = demo_view(stack)
+        _, before = settled_view(stack)
         record = run_lesson(stack)
         if record is not None:
             run_id = check_saved(stack, record)

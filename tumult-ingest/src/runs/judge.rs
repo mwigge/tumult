@@ -45,7 +45,7 @@ pub(super) fn safe_error(error: String) -> String {
     if error.starts_with("sources:") {
         return error;
     }
-    "the plan of this run can not be resolved any more".into()
+    "the plan of this run cannot be resolved any more".into()
 }
 
 /// The rule of a definition that fails the checks of `tumult validate`.
@@ -152,7 +152,7 @@ impl RunQueue {
         vars: &HashMap<String, String>,
     ) -> Result<(Experiment, Experiment), String> {
         let written = tumult_core::engine::parse_experiment(definition_toon)
-            .map_err(|_| "the definition can not be read".to_string())?;
+            .map_err(|_| "the definition cannot be read".to_string())?;
         let (filled, _) =
             prepare_run(definition_toon, vars, &self.shared.sources).map_err(safe_error)?;
         Ok((written, filled))
@@ -170,6 +170,6 @@ mod tests {
 
         let told = safe_error("template: the port is s3cret-value".into());
 
-        assert_eq!(told, "the plan of this run can not be resolved any more");
+        assert_eq!(told, "the plan of this run cannot be resolved any more");
     }
 }

@@ -21,7 +21,7 @@ fi
 read_rule() {
     RULE=""
     SHOWN=$(tc qdisc show dev "${INTERFACE}" 2>&1) || {
-        echo "error: can not read the tc rules on ${INTERFACE}: ${SHOWN}" >&2
+        echo "error: cannot read the tc rules on ${INTERFACE}: ${SHOWN}" >&2
         exit 1
     }
     while IFS= read -r LINE; do

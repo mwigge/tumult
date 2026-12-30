@@ -112,8 +112,8 @@ Set it with `tumult run --baseline-mode`.
 
 | Mode | What runs |
 |---|---|
-| `full` (default) | Everything, with the tolerances the file declares. |
-| `skip` | The same. Tumult does not derive a statistical baseline in a run. |
+| `full` (default) | Everything. With a `baseline:` block, the run first measures what is normal and records it. The probes are judged by the tolerances of the file. |
+| `skip` | Everything but the baseline. |
 | `only` | The steady-state probes, once. No controls, method, load or rollback. The journal is an observation and does not go into the lake. |
 
 ## What the journal records
@@ -127,6 +127,7 @@ Set it with `tumult run --baseline-mode`.
 | `load_result` | What the load tool measured. |
 | `objectives` | A verdict per objective: met, breached or inconclusive. |
 | `halt` | The guard that stopped the run, and when. |
+| `planned_outages` | Each guard with [`back_within_s`](experiment-format.md#guards-and-controls): how long it gave the target, and after how many seconds the target was down and back. |
 | `analysis` | Only with an `estimate`: whether your guess was right. See [The estimate](experiment-format.md#the-estimate). |
 
 Read these with care:

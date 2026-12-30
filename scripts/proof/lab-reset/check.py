@@ -260,7 +260,8 @@ def check_unknown(stack):
     )
     stack.line(
         ran.returncode != 0
-        and "There is no lab 'nope'. The labs: tour, chaos." in ran.stderr,
+        and "There is no lab 'nope'. The labs: tour, chaos, perf, dr, resilience."
+        in ran.stderr,
         f"make lab-reset LAB=nope names the labs ({ran.stderr.strip()})",
     )
 

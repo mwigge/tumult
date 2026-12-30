@@ -26,6 +26,19 @@ pub enum Effect {
     Stays,
 }
 
+/// What an action of the method does besides a fault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    /// Any other step: it counts as one of the faults of the test.
+    Counts,
+    /// It only waits.
+    Waits,
+    /// It undoes the fault of the method step `fault`, an earlier one.
+    /// `in_rollbacks` is whether a rollback undoes that fault too: when a
+    /// run stops early, only the rollbacks run.
+    Undoes { fault: usize, in_rollbacks: bool },
+}
+
 /// What is known of the step at `place`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StepEffect {
@@ -38,6 +51,8 @@ pub struct StepEffect {
     pub undoes: bool,
     /// Whether a manifest has its function. No one knows what a program does.
     pub is_known: bool,
+    /// What it does besides a fault, when it is a step of the method.
+    pub part: Part,
 }
 
 /// What each step of a plan does, the load left out.
@@ -122,6 +137,7 @@ impl Known {
         };
         let undone = rollbacks().any(|step| step.undoes);
         let stays = faults.iter().find(|step| step.effect == Effect::Stays);
+        let counted = self.without_waits_and_undos(plan);
 
         let mut stops = Vec::new();
         if let Some(fault) = stays.filter(|_| !undone) {
@@ -130,12 +146,15 @@ impl Known {
                  under rollbacks: a probe and a step of tumult-hold undo nothing",
                 fault.place
             ));
-        } else if plan.rollbacks.is_empty() && plan.method.iter().any(is_an_action) {
+        } else if plan.rollbacks.is_empty() && counted.method.iter().any(is_an_action) {
             stops.push(
                 "it has no rollbacks. Add one: when its fault ends by itself, a step of \
                  tumult-hold is enough"
                     .into(),
             );
+        }
+        if stops.is_empty() {
+            stops.extend(self.not_undone_too());
         }
         for step in rollbacks() {
             let fault = step.effect != Effect::NoFault;
@@ -161,18 +180,21 @@ impl Known {
         }
         let faults_at = faults.iter().map(|step| step.place);
         let actions_at = plan.method.iter().enumerate();
-        let actions_at = actions_at.filter(|(_, step)| is_an_action(step));
+        let actions_at =
+            actions_at.filter(|(at, step)| is_an_action(step) && self.part_of(*at) == Part::Counts);
         let actions_at = actions_at.map(|(at, _)| Place::Method(at));
         if let Some(places) = more_than_one_kind(faults_at, plan) {
             stops.push(format!(
                 "it has more than one kind of fault, in {places}. Write one test for each"
             ));
-        } else if crate::approvals::introspect(plan).fault_kinds > 1 {
-            // The tier counts each action of the method, also one that undoes.
+        } else if crate::approvals::introspect(&counted).fault_kinds > 1 {
+            // An action that is no undo of an earlier fault counts, whatever
+            // it does.
             let places = more_than_one_kind(actions_at, plan).unwrap_or_default();
             stops.push(format!(
                 "its method has more than one kind of action, in {places}. Put the one that \
-                 undoes the fault under rollbacks"
+                 undoes the fault under rollbacks. Tumult knows an undo in the method only when it \
+                 comes after its fault, for the same target, and neither runs in the background"
             ));
         }
         if !stops.is_empty() {
@@ -183,6 +205,69 @@ impl Known {
             (false, None) => Ending::ByItself,
             (false, Some(_)) => Ending::Undone,
         })
+    }
+}
+
+impl Known {
+    /// What the action at `at` of the method does besides a fault.
+    fn part_of(&self, at: usize) -> Part {
+        let steps = self.steps.as_deref().unwrap_or_default();
+        steps
+            .iter()
+            .find(|step| step.place == Place::Method(at))
+            .map_or(Part::Counts, |step| step.part)
+    }
+
+    /// `plan` with only the steps of its method that count as its fault: no
+    /// step that waits or undoes an earlier one.
+    pub(crate) fn without_waits_and_undos(&self, plan: &Experiment) -> Experiment {
+        let mut counted = plan.clone();
+        let mut at = 0..;
+        counted
+            .method
+            .retain(|_| at.next().is_some_and(|at| self.part_of(at) == Part::Counts));
+        counted
+    }
+
+    /// Why an undo in the method is not enough, each with what to change:
+    /// one that no rollback has too, and a fault that stays next to it.
+    /// Empty for a plan with no undo in its method.
+    fn not_undone_too(&self) -> Vec<String> {
+        let steps = self.steps.as_deref().unwrap_or_default();
+        let undos: Vec<(Place, usize, bool)> = steps
+            .iter()
+            .filter_map(|step| match step.part {
+                Part::Undoes {
+                    fault,
+                    in_rollbacks,
+                } => Some((step.place, fault, in_rollbacks)),
+                Part::Counts | Part::Waits => None,
+            })
+            .collect();
+        if undos.is_empty() {
+            return Vec::new();
+        }
+        let only_there = undos.iter().filter(|(_, _, in_rollbacks)| !in_rollbacks);
+        let only_there = only_there.map(|(undo, fault, _)| {
+            format!(
+                "the {undo} undoes the fault of the {}, and no rollback does the same. When a run \
+                 stops early only its rollbacks run, so add that action under rollbacks too",
+                Place::Method(*fault)
+            )
+        });
+        let left = steps.iter().filter(|step| {
+            step.effect == Effect::Stays
+                && matches!(step.place, Place::Method(at)
+                    if !undos.iter().any(|(_, fault, _)| *fault == at))
+        });
+        let left = left.map(|step| {
+            format!(
+                "the fault of the {} is not undone in the method, and another one is. Undo each \
+                 fault there, or undo all of them only under rollbacks",
+                step.place
+            )
+        });
+        only_there.chain(left).collect()
     }
 }
 
@@ -308,6 +393,7 @@ mod tests {
             in_the_method: effect,
             undoes: false,
             is_known: true,
+            part: Part::Counts,
         }
     }
 
@@ -440,6 +526,91 @@ mod tests {
             &undone_there,
             "more than one kind of action, in method step 1, method step 2",
         );
+    }
+
+    /// A step of the method that undoes the step `fault`.
+    fn undo_there(at: usize, fault: usize, in_rollbacks: bool) -> StepEffect {
+        let part = Part::Undoes {
+            fault,
+            in_rollbacks,
+        };
+        StepEffect {
+            part,
+            ..step(Place::Method(at), NoFault)
+        }
+    }
+
+    /// A plan whose method has `steps` actions, each of another kind.
+    fn of_kinds(steps: usize, rollbacks: usize) -> Experiment {
+        let kinds = (0..steps).map(|at| native(&format!("own-{at}"), serde_json::json!({})));
+        Experiment {
+            method: kinds.collect(),
+            ..plan(0, rollbacks)
+        }
+    }
+
+    #[test]
+    fn an_undo_in_the_method_is_no_other_kind_once_the_rollbacks_have_it_too() {
+        let fault = step(Place::Method(0), Stays);
+        let there = |in_rollbacks| undo_there(1, 0, in_rollbacks);
+        let two = of_kinds(2, 1);
+        let ended = ends(&two, &[fault, there(true), undo(0)]);
+        assert_eq!(ended, Ok(Ending::Undone));
+        let too = "the method step 2 undoes the fault of the method step 1, and no rollback does \
+                   the same";
+        assert_stops(&two, &[fault, there(false), undo(0)], too);
+        // What nothing undoes when the run stops early has the older reason.
+        let rest = step(Place::Rollback(0), NoFault);
+        let stays = "the fault of the method step 1 stays, and no rollback undoes it";
+        assert_stops(&two, &[fault, there(false), rest], stays);
+        // A fault that is over by itself, or that reaches nothing, too.
+        for effect in [Ends, NoFault] {
+            let fault = step(Place::Method(0), effect);
+            assert_stops(&two, &[fault, there(false), rest], too);
+        }
+        // Another action next to them is another kind.
+        let other = step(Place::Method(2), NoFault);
+        let steps = [fault, there(true), other, undo(0)];
+        let kinds = "more than one kind of action, in method step 1, method step 3";
+        assert_stops(&of_kinds(3, 1), &steps, kinds);
+    }
+
+    #[test]
+    fn a_method_that_undoes_one_fault_undoes_each_that_stays() {
+        let of = |second: Effect, undone: usize| {
+            let steps = [
+                step(Place::Method(0), Stays),
+                step(Place::Method(1), second),
+                undo_there(2, undone, true),
+                undo(0),
+            ];
+            let mut plan = plan(3, 1);
+            plan.method[2] = native("the-undo", serde_json::json!({}));
+            ends(&plan, &steps)
+        };
+        for (undone, left) in [(0, 2), (1, 1)] {
+            let said = of(Stays, undone).unwrap_err();
+            let why = format!("the fault of the method step {left} is not undone in the method");
+            assert!(said.starts_with(&why), "{said}");
+        }
+        assert_eq!(of(Ends, 0), Ok(Ending::Undone));
+        assert_eq!(of(NoFault, 0), Ok(Ending::Undone));
+    }
+
+    #[test]
+    fn a_step_that_only_waits_counts_for_nothing() {
+        let waits = |at| StepEffect {
+            part: Part::Waits,
+            ..step(Place::Method(at), NoFault)
+        };
+        assert_eq!(
+            ends(&of_kinds(2, 0), &[waits(0), waits(1)]),
+            Ok(Ending::NoFault)
+        );
+        let steps = [step(Place::Method(0), Stays), waits(1), undo(0)];
+        assert_eq!(ends(&of_kinds(2, 1), &steps), Ok(Ending::Undone));
+        let steps = [step(Place::Method(0), Ends), waits(1)];
+        assert_stops(&of_kinds(2, 0), &steps, "it has no rollbacks");
     }
 
     #[test]

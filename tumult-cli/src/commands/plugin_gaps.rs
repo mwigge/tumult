@@ -47,7 +47,7 @@ pub(super) fn gaps(folder: &Path, manifest: &ScriptPluginManifest) -> Result<Vec
         let path = folder.join(script);
         // A script may hold bytes that are not UTF-8, in a comment say.
         let bytes = std::fs::read(&path)
-            .with_context(|| format!("can not read the script {}", path.display()))?;
+            .with_context(|| format!("cannot read the script {}", path.display()))?;
         let undeclared = undeclared_arguments(&String::from_utf8_lossy(&bytes), arguments);
         if !undeclared.is_empty() {
             found.push(format!(

@@ -251,6 +251,7 @@ fn provision_token(writer: &tumult_lake::Writer, admin: &UserRow, token: &str) -
         revoked: false,
         expires_at_ns: None,
         kind: tumult_lake::TOKEN_FOR_API.into(),
+        environment: None,
     })?;
     tracing::warn!(
         name: "auth.bootstrap.token.provisioned",

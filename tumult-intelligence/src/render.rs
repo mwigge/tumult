@@ -76,7 +76,7 @@ pub(crate) fn render_text(output: &RecommendationOutput) -> String {
     text
 }
 
-/// The candidates of the generator: each fault and target, why, what it
+/// The candidates of the generator: what each does, its fault and target, why, what it
 /// proves and its tier. The drafts are in the JSON output.
 pub(crate) fn render_candidates(text: &mut String, output: &RecommendationOutput) {
     if output.candidates.is_empty() {
@@ -87,8 +87,8 @@ pub(crate) fn render_candidates(text: &mut String, output: &RecommendationOutput
     for (rank, candidate) in (1..).zip(&output.candidates) {
         writeln!(
             text,
-            "{rank}. {} on {}",
-            candidate.function, candidate.target
+            "{rank}. {}\n   {}\n   Test: {} on {}",
+            candidate.summary.does, candidate.summary.passes, candidate.function, candidate.target
         )
         .ok();
         for fired in &candidate.why {

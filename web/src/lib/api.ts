@@ -5,6 +5,9 @@ import { goto } from '$app/navigation';
 import { signInHref } from './return-path';
 import type {
     AdminUser,
+    AlertList,
+    AlertQuery,
+    AlertSuggestions,
     AllowedTest,
     AllowedTests,
     ApiToken,
@@ -13,7 +16,10 @@ import type {
     AskResponse,
     CreateTokenResponse,
     CreateUserResponse,
+    CandidateDetail,
     CatalogResponse,
+    CausesRead,
+    ConnectorList,
     CreateWebhookResponse,
     Dimensions,
     DraftDetail,
@@ -26,6 +32,7 @@ import type {
     ExperimentRow,
     ExperimentWindow,
     LogEntry,
+    MadeDraft,
     LoginResponse,
     LogVolume,
     EvidenceAttachment,
@@ -43,6 +50,7 @@ import type {
     MetricCatalogEntry,
     MetricDefInfo,
     MetricQueryResult,
+    OddBehaviour,
     Overview,
     PlannedRun,
     ConformanceReport,
@@ -50,6 +58,7 @@ import type {
     DoraReport,
     DrQuery,
     DrView,
+    IncidentCauses,
     IncidentDetail,
     IncidentLinkAdded,
     IncidentLinkKind,
@@ -57,6 +66,7 @@ import type {
     MaturityReport,
     PostureResponse,
     ProposedSli,
+    PutAway,
     RiskReport,
     RiskTest,
     SuppressionRow,
@@ -91,6 +101,7 @@ import type {
     ValidateGameDayResponse,
     ValidateToonResponse,
     Webhook,
+    TokenKind,
 } from './types';
 
 // A 401 on any non-auth endpoint means the session is gone (or absent) — send
@@ -340,6 +351,66 @@ export const api = {
         );
         return (await resp.json()) as { removed: boolean };
     },
+
+    /** The causes a person confirmed, and the test of each. */
+    incidentCauses: (lei: string, reference: string) =>
+        get<IncidentCauses>(
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/causes`,
+        ),
+
+    /** The symptoms that `text` may speak of, or without one the post-mortem
+        that Tumult keeps. Nothing is stored (Operator). */
+    readCauses: (lei: string, reference: string, text?: string) =>
+        send<CausesRead>(
+            'POST',
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/causes/read`,
+            { text },
+        ),
+
+    /** Confirm a symptom, with the words and the digest of a read or by hand (Operator). */
+    confirmCause: (
+        lei: string,
+        reference: string,
+        cause: { symptom: string; words?: string[]; text_sha256?: string },
+    ) =>
+        send<{ confirmed: boolean }>(
+            'POST',
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/causes`,
+            cause,
+        ),
+
+    /** Take a confirmed symptom back (Operator). */
+    withdrawCause: async (lei: string, reference: string, symptom: string) => {
+        const query = new URLSearchParams({ symptom });
+        const resp = await raw(
+            'DELETE',
+            `/api/incidents/${encodeURIComponent(lei)}/${encodeURIComponent(reference)}/causes?${query}`,
+        );
+        return (await resp.json()) as { withdrawn: boolean };
+    },
+
+    // --- Alerts: what other tools sent, and what Tumult reads there ----------
+
+    /** The alerts of other tools. An empty filter is left out. */
+    alerts: (query: AlertQuery = {}) => {
+        const given = Object.entries(query).filter(([, value]) => value);
+        const q = new URLSearchParams(given).toString();
+        return get<AlertList>(`/api/alerts${q ? `?${q}` : ''}`);
+    },
+
+    /** How far each connector is with the tool it reads. */
+    connectors: () => get<ConnectorList>('/api/connectors'),
+
+    alertSuggestions: () => get<AlertSuggestions>('/api/alerts/suggestions'),
+
+    putSuggestionAway: (id: string, reason: string, actor?: string) =>
+        send<PutAway>('POST', `/api/alerts/suggestions/${encodeURIComponent(id)}/put-away`, {
+            reason,
+            ...(actor ? { actor } : {}),
+        }),
+
+    /** The services that behave in an odd way or are on their way to a limit. */
+    oddBehaviour: () => get<OddBehaviour>('/api/odd-behaviour'),
 
     // --- The DR view: due register and DR tests -----------------------------
 
@@ -627,6 +698,11 @@ export const api = {
             `/api/registry/${encodeURIComponent(id)}`,
         ),
 
+    /** A suggested test, with nothing kept. */
+    candidate: (id: string) => get<CandidateDetail>(`/api/candidates/${encodeURIComponent(id)}`),
+
+    makeDraft: (candidate: string) => send<MadeDraft>('POST', '/api/drafts', { candidate }),
+
     draft: (id: string, version?: string) =>
         get<DraftDetail>(
             `/api/drafts/${encodeURIComponent(id)}` +
@@ -635,6 +711,10 @@ export const api = {
 
     dryRun: (registry_id: string, vars: Record<string, string>, env?: string, target?: string) =>
         send<DryRunResponse>('POST', '/api/runs/dry-run', { registry_id, vars, env, target }),
+
+    /** The dry run of a suggested test, as its draft would have it. */
+    dryRunOfCandidate: (candidate: string, env: string, target?: string) =>
+        send<DryRunResponse>('POST', '/api/runs/dry-run', { candidate, env, target }),
 
     startRun: (
         registry_id: string,
@@ -825,8 +905,13 @@ export const api = {
 
     tokens: () => get<{ tokens: ApiToken[] }>('/api/tokens'),
 
-    createToken: (req: { name: string; user_id?: string; expires_at_ns?: number }) =>
-        send<CreateTokenResponse>('POST', '/api/tokens', req),
+    createToken: (req: {
+        name: string;
+        user_id?: string;
+        expires_at_ns?: number;
+        kind?: TokenKind;
+        environment?: string;
+    }) => send<CreateTokenResponse>('POST', '/api/tokens', req),
 
     revokeToken: (id: string) =>
         send<{ ok: boolean }>('POST', `/api/tokens/${encodeURIComponent(id)}/revoke`, {}),
@@ -853,7 +938,10 @@ export function fmtKpi(value: number | null, unit: string): string {
     return `${Math.round(value)}`;
 }
 
-export function fmtDelta(delta: number | null, unit: string): { text: string; cls: string } {
+export function fmtDelta(
+    delta: number | null,
+    unit: string,
+): { text: string; cls: 'up' | 'down' | 'flat' } {
     if (delta === null || delta === undefined || Number.isNaN(delta)) {
         return { text: '', cls: 'flat' };
     }

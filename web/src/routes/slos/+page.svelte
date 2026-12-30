@@ -59,7 +59,7 @@
             </thead>
             <tbody>
                 {#each slos as slo (slo.id)}
-                    {@const evaluation = slo.evaluation}
+                    {const evaluation = $derived(slo.evaluation)}
                     <tr data-slo={slo.id}>
                         <th scope="row">
                             <a class="row-link" href="/slos/{encodeURIComponent(slo.id)}">

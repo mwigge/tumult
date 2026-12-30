@@ -109,7 +109,7 @@
                         {#if at.kind === 'file'}
                             {at.label ?? 'attachment'}
                         {:else}
-                            {@const href = webLink(at.uri)}
+                            {const href = $derived(webLink(at.uri))}
                             {#if href}
                                 <a {href} target="_blank" rel="noreferrer">{at.label ?? at.uri}</a>
                             {:else}

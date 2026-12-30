@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use tumult_auth::Role;
 use tumult_autopilot::{AmbientContext, ConfidenceTier, Trigger};
 use tumult_core::engine::parse_experiment;
-use tumult_intelligence::generator::{Candidate, Generated, Lake, NotDrafted};
+use tumult_intelligence::generator::{Candidate, Generated, Lake, NotDrafted, NotOffered, Refusal};
 use tumult_risk::{Definition, ExperimentLatest, Inputs, Risk, Severity};
 
 use crate::auth::Principal;
@@ -75,9 +75,9 @@ pub(crate) enum Registration {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NoTest {
     status: StatusCode,
-    /// The whole reason: the answer of `recommend`.
+    /// What is missing, with no full stop.
     why: String,
-    /// What the reader can do, in one short line.
+    /// What the reader does about it, in one short line.
     what_to_do: String,
 }
 
@@ -93,7 +93,7 @@ impl NoTest {
     fn not_registered(name: &str) -> Self {
         Self {
             status: StatusCode::NOT_FOUND,
-            why: format!("no registered definition named {name}; register it first"),
+            why: format!("no registered definition has the name {name}"),
             what_to_do: "Register its experiment first. Then Tumult can run it again.".into(),
         }
     }
@@ -102,7 +102,10 @@ impl NoTest {
 impl From<NoTest> for ApiError {
     fn from(no: NoTest) -> Self {
         use axum::response::IntoResponse;
-        (no.status, Json(json!({"error": no.why})))
+        (
+            no.status,
+            Json(json!({"error": format!("{}. {}", no.why, no.what_to_do)})),
+        )
             .into_response()
             .into()
     }
@@ -234,8 +237,34 @@ fn tests_the(kind: &str, candidate: &Candidate) -> bool {
     }
 }
 
+/// Whether what is `not` offered would be a test of the discipline `kind`: a
+/// load for performance, else a fault. A target that nothing fits has no
+/// function, and its reason is for each kind.
+fn could_test_the(kind: &str, not: &NotOffered) -> bool {
+    let is_a_load = not.function.starts_with("load::");
+    not.function.is_empty() || is_a_load == (kind == "performance")
+}
+
 /// Why nothing the generator has fits `target` for a test of `kind`.
 fn nothing_fits(target: &str, kind: &str, found: Option<&Generated>) -> NoTest {
+    // One reason of several: with all of them a reader could not tell which
+    // advice is for which.
+    let refused = found.and_then(|found| {
+        let of_the_kind = found
+            .not_offered
+            .iter()
+            .filter(|not| could_test_the(kind, not));
+        of_the_kind.map(|not| &not.reason).min()
+    });
+    if let Some(Refusal {
+        why, what_to_do, ..
+    }) = refused
+    {
+        return NoTest::unfit(
+            format!("no {kind} test fits {target}: {why}"),
+            format!("{what_to_do}."),
+        );
+    }
     let (because, what_to_do) = match found {
         None => (
             "no registered experiment names it as its target, so its kind of system and its \
@@ -245,18 +274,7 @@ fn nothing_fits(target: &str, kind: &str, found: Option<&Generated>) -> NoTest {
                 "Tumult does not know {target} yet. Register an experiment that has it as target."
             ),
         ),
-        Some(found) if !found.not_offered.is_empty() => {
-            let reasons: BTreeSet<&str> = found
-                .not_offered
-                .iter()
-                .map(|not| not.reason.as_str())
-                .collect();
-            (
-                reasons.into_iter().collect::<Vec<_>>().join("; "),
-                format!("Tumult can not aim a test at {target} yet. Read why, then change its experiment."),
-            )
-        }
-        Some(found) if found.candidates.is_empty() => (
+        Some(found) if found.candidates.is_empty() && found.not_offered.is_empty() => (
             "no fault that fits it is due: each ran not long ago".to_string(),
             format!("Each fault that fits {target} ran not long ago. Wait, or pick one yourself."),
         ),
@@ -329,8 +347,9 @@ pub(crate) async fn say_of_each(
     }
     let reads = systems.into_iter().map(|(envs, targets)| {
         let path = state.db_path.as_ref().clone();
+        let readers = state.connectors.readers();
         tokio::task::spawn_blocking(move || {
-            let lake = Lake::read(&path, &envs)?;
+            let lake = Lake::read_beside(&path, &envs, readers.as_ref())?;
             let suggest = |target: String| (target.clone(), lake.suggest_for(&target));
             Ok::<_, String>((envs, targets.into_iter().map(suggest).collect()))
         })
@@ -427,7 +446,7 @@ async fn draft_what_fits(
             Ok(candidate) => candidate,
             Err(NotDrafted::NoSuchCandidate) => continue,
             Err(NotDrafted::Refused(reason)) => {
-                refused.push(reason);
+                refused.push(reason.to_string());
                 continue;
             }
         };
@@ -828,10 +847,7 @@ mod tests {
 
         let gone = wanted_for(&risk("latest_run_failed", None, "gone"), &lake).unwrap_err();
         assert_eq!(gone.status, StatusCode::NOT_FOUND);
-        assert_eq!(
-            gone.why,
-            "no registered definition named gone; register it first"
-        );
+        assert_eq!(gone.why, "no registered definition has the name gone");
     }
 
     #[test]
@@ -893,27 +909,62 @@ mod tests {
 
     #[test]
     fn why_nothing_fits_says_what_is_known_of_the_target() {
-        let not = |reason: &str| tumult_intelligence::generator::NotOffered {
+        let not = |reason: Refusal| NotOffered {
             target: "def:database".into(),
             function: String::new(),
-            reason: reason.into(),
+            reason,
         };
         let mut found = Generated::default();
         let unknown = nothing_fits("database", "dr", None);
         let nothing_due = nothing_fits("database", "dr", Some(&found));
-        found.not_offered = vec![not("of no class"), not("of no class"), not("no host")];
+        found.not_offered = vec![
+            not("a secret".into()),
+            not(Refusal::new("no host", "Name the host")),
+        ];
         let not_offered = nothing_fits("database", "dr", Some(&found));
 
         let starts = "no dr test fits database: no registered";
         assert!(unknown.why.starts_with(starts), "{unknown:?}");
         assert!(nothing_due.why.contains("is due"), "{nothing_due:?}");
-        assert_eq!(
-            not_offered.why,
-            "no dr test fits database: no host; of no class"
-        );
+        // What a small change mends comes before what only a person can write.
+        assert_eq!(not_offered.why, "no dr test fits database: no host");
+        assert_eq!(not_offered.what_to_do, "Name the host.");
         let to_do = [unknown, nothing_due, not_offered].map(|no| no.what_to_do);
         let different: BTreeSet<&String> = to_do.iter().collect();
         assert_eq!(different.len(), 3, "{to_do:?}");
+    }
+
+    /// The address that a load lacks is no help for a fault, and the other way
+    /// round.
+    #[test]
+    fn the_reason_is_one_of_the_kind_that_is_asked_for() {
+        let not = |function: &str, why: &str| NotOffered {
+            target: "def:cart".into(),
+            function: function.into(),
+            reason: Refusal::new(why, "Name it"),
+        };
+        let found = Generated {
+            not_offered: vec![
+                not("load::oha", "an address"),
+                not("tumult-containers::pause-container", "container"),
+            ],
+            ..Generated::default()
+        };
+        let why = |kind: &str| nothing_fits("cart", kind, Some(&found)).why;
+        assert_eq!(why("chaos"), "no chaos test fits cart: container");
+        assert_eq!(why("dr"), "no dr test fits cart: container");
+        assert_eq!(
+            why("performance"),
+            "no performance test fits cart: an address"
+        );
+        let faults = Generated {
+            not_offered: found.not_offered[1..].to_vec(),
+            ..Generated::default()
+        };
+        assert_eq!(
+            nothing_fits("cart", "performance", Some(&faults)).why,
+            "no performance test fits cart: what fits it is no performance test"
+        );
     }
 
     /// The faults of a Redis server in a container: some end by themselves,

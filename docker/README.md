@@ -70,6 +70,8 @@ tumult run examples/redis-chaos.toon
 open http://localhost:3301                     # the traces in SigNoz
 ```
 
+Sign in to SigNoz as `admin@tumult.local` with the password `Tumult-local-1`.
+
 The PostgreSQL failover and restore examples need the demo stack, not the
 lab: see [the demo](../demo/README.md#the-dr-examples-and-the-demo-gameday).
 
@@ -88,20 +90,16 @@ login only) to `/tmp/tumult-test-key`.
 ### The MCP server
 
 ```bash
+export TUMULT_MCP_DAEMON_URL=https://tumultd.example.org:4318
 ./start.sh tumult                              # then http://localhost:3100/mcp
 ```
 
-This bundle starts no daemon, so its server only reads. It takes the shared
-token `TUMULT_MCP_TOKEN`, `tumult-dev` when you set none. An agent asks for a
-run through it when you name a `tumultd` it reaches. That daemon runs it, on
-its own host, so this container has no Docker socket. Turn the shared token off:
+This bundle starts no daemon, and its server needs one: a `tumultd` that says
+who the token of each caller names. Without one the server does not start. That
+daemon runs what an agent asks for, on its own host, so this container has no
+Docker socket.
 
-```bash
-export TUMULT_MCP_DAEMON_URL=https://tumultd.example.org:4318
-TUMULT_MCP_TOKEN= ./start.sh tumult
-```
-
-Each user then gives their agent a
+Each user gives their agent a
 [token for MCP](../docs/guides/mcp-guide.md#tokens-for-agents) of that
 daemon. Agentic QE takes it from `AQE_MCP_TOKEN`. A daemon with no TLS on a
 network you trust needs `TUMULT_MCP_DAEMON_INSECURE=1`. The demo stack has a
@@ -143,7 +141,6 @@ Targets and the collector use ports from 10000 up. Two clashes:
 | observe | SigNoz OTLP gRPC and HTTP | 4317, 4318 |
 | observe | Collector OTLP gRPC, HTTP, Arrow | 14317, 14318, 14319 |
 | observe | Collector Prometheus, self-telemetry, health | 18889, 18888, 13133 |
-| observe, profile `classic` | Jaeger, Prometheus, Grafana | 16686, 19090, 13000 |
 | tumult | MCP server | 3100 |
 | Krönika demo (project `tumult-demo`) | tumultd: OTLP, web UI and API | 14317, 14318 |
 
@@ -165,12 +162,12 @@ Before you set it:
 
 | Stack | What to do first |
 |---|---|
-| The MCP server | Set a strong `TUMULT_MCP_TOKEN`, such as the output of `openssl rand -hex 32`. Or name a daemon and turn the shared token off |
+| The MCP server | Nothing more: each caller needs a token of your `tumultd`. Put a TLS proxy in front on a network you do not trust |
 | The test targets | They have fixed passwords. Open them only on a network you trust |
-| SigNoz, the collectors, Grafana | The collectors take data from anyone who reaches them. Open them only on a network you trust |
+| SigNoz, the collectors, Grafana | Set `SIGNOZ_PASSWORD` before the first start: without it SigNoz has a password that everyone can read here. The collectors take data from anyone who reaches them. Open them only on a network you trust |
 
 Containers of the lab reach each other by name, on the `tumult-e2e` network.
-A container outside it can not reach a port on 127.0.0.1 through the address
+A container outside it cannot reach a port on 127.0.0.1 through the address
 of the host: let it join `tumult-e2e`. Kafka gives its clients the address
 `localhost:19092`, so from another machine it does not work.
 
@@ -179,7 +176,7 @@ of the host: let it join `tumult-e2e`. Kafka gives its clients the address
 | File | What it is |
 |---|---|
 | `docker-compose.yml` | The test targets |
-| `docker-compose.observability.yml` | SigNoz, the OTel Collector, and the `classic` profile |
+| `docker-compose.observability.yml` | SigNoz and the OTel Collector |
 | `docker-compose.tumult.yml` | The MCP server |
 | `docker-compose.aqe.yml` | Agentic QE Fleet |
 | `docker-compose.kronika.yml` | The Krönika demo: tumultd with entity events on, seed, report and forecast; one project with `docker-compose.demo.yml` and `docker-compose.labs.yml` |
@@ -193,15 +190,17 @@ of the host: let it join `tumult-e2e`. Kafka gives its clients the address
 | `tumult-collector/config.yaml` | The collector pipeline |
 | `tumult-collector/tumultd.yaml` | The traces and host entity pipelines to tumultd that the demo collector adds |
 | `tumult-collector/signoz-1.yaml`, `signoz-0.yaml` | The demo collector with SigNoz (the default) and without it (`SIGNOZ=0`) |
-| `signoz/` | SigNoz dashboards |
+| `signoz/` | The image and the settings of the ClickHouse of SigNoz, the settings of its collector, and the dashboards |
 
 ## When something goes wrong
 
 | Problem | Fix |
 |---|---|
 | A port is taken | Change the port in the compose file |
-| Another machine can not reach a port | See [who can reach the ports](#who-can-reach-the-ports) |
+| Another machine cannot reach a port | See [who can reach the ports](#who-can-reach-the-ports) |
 | The build is slow | Pull the published images: `docker compose pull` |
 | Kafka is slow to start | KRaft needs about 30 seconds: `docker compose logs kafka` |
+| SigNoz takes minutes at its first start | It makes its tables. The next start takes seconds |
+| SigNoz asks for a sign-in | See [its account](signoz/README.md#the-account) |
 | SigNoz shows nothing | Wait 30 seconds for the first data |
 | ClickHouse runs out of memory | Give Docker 4 GB or more |

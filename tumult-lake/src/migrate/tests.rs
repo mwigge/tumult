@@ -102,6 +102,30 @@ fn the_checksum_of_each_step_is_pinned() {
                 37,
                 "8fdc726cca4414fa944974a5b8e5dd648329f4d4f2c69dd2ced4a0d3901c8079".to_string()
             ),
+            (
+                38,
+                "914a5fc4c31eaf9df0f6fb3608dd21f36688f560eeeb3716bad9d5201191ed95".to_string()
+            ),
+            (
+                39,
+                "72838c80da3420ff14a9234f778cc57eb3275a372ee33da6a74e60b0c9c08822".to_string()
+            ),
+            (
+                40,
+                "521a96b7a347854d763af234a1a401afbbba5b5a60ab4a869687b32a73da66aa".to_string()
+            ),
+            (
+                41,
+                "12b3d5830b10e914ca69a540e3799f81ea53b8650598a15517bb794180f0e058".to_string()
+            ),
+            (
+                42,
+                "2d8d8298fc62b53e3c1425af00b02965d0dfe43af5375b930da270fb50c91c59".to_string()
+            ),
+            (
+                43,
+                "8e30152559e82f394df0e78b37ecb2ef2a991ec7e3fc9b156b3fddad7cbfb2a5".to_string()
+            ),
         ]
     );
 }
@@ -158,7 +182,10 @@ fn a_lake_at_v27_runs_step_28_and_its_stored_days_read_with_no_inputs() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]);
+    assert_eq!(
+        applied,
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]
+    );
     let maturity = reader
         .maturity_daily_between("529900T8BM49AURSDO55", 0, 30_000)
         .unwrap();
@@ -206,7 +233,10 @@ fn a_lake_at_v28_runs_step_29_and_its_stored_verdicts_name_no_slo() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]);
+    assert_eq!(
+        applied,
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]
+    );
     let verdicts = reader
         .query_json_rows("SELECT nfr_id, observed, state, slo_id FROM nfr_verdicts")
         .unwrap();
@@ -258,7 +288,10 @@ fn a_lake_at_v29_runs_step_30_and_keeps_its_rows_with_no_incident() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]);
+    assert_eq!(
+        applied,
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]
+    );
     assert_eq!(reader.ict_register_version().unwrap(), Some(1));
     let lei = "529900T8BM49AURSDO55";
     assert!(reader.incident_imports(lei).unwrap().is_empty());
@@ -356,7 +389,10 @@ fn a_lake_at_v31_runs_step_32_and_keeps_its_incidents_with_no_roi_import() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]);
+    assert_eq!(
+        applied,
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]
+    );
     let lei = "529900T8BM49AURSDO55";
     assert_eq!(reader.incident_imports(lei).unwrap().len(), 1);
     assert!(reader.roi_imports(None).unwrap().is_empty());
@@ -409,7 +445,10 @@ fn a_lake_at_v32_runs_step_33_and_its_kept_reports_read_as_given() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]);
+    assert_eq!(
+        applied,
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]
+    );
     let versions = reader.incident_versions("529900T8BM49AURSDO55").unwrap();
     assert_eq!(versions.len(), 1);
     assert!(versions[0].report.time_given);
@@ -445,7 +484,10 @@ fn a_lake_at_v33_runs_step_34_and_its_kept_impacts_have_no_band_at_start() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]);
+    assert_eq!(
+        applied,
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]
+    );
     let rows = reader
         .query_json_rows("SELECT slo_id, bad_events, band_at_start FROM run_slo_impacts")
         .unwrap();
@@ -489,7 +531,10 @@ fn a_lake_at_v34_runs_step_35_and_its_kept_tokens_are_tokens_for_the_api() {
         .iter()
         .map(|row| row.step)
         .collect();
-    assert_eq!(applied, [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37]);
+    assert_eq!(
+        applied,
+        [26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43]
+    );
     let rows = reader
         .query_json_rows("SELECT id, name, kind FROM tokens")
         .unwrap();
@@ -539,6 +584,78 @@ fn a_lake_at_v35_runs_step_36_and_its_waiting_request_binds_no_tool_yet() {
             "requested_by": null, "approved_by": null, "break_glass_by": null
         })]
     );
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+}
+
+/// A lake that the build of step 42 made runs step 43 alone on its next open.
+/// Its runs name no planned outage, and its catalog is the catalog of a new
+/// lake.
+#[test]
+fn a_lake_at_v42_runs_step_43_and_its_runs_name_no_planned_outage() {
+    let v42_rows = "
+        INSERT INTO experiments (experiment_id, title, status, started_at_ns, ended_at_ns,
+            duration_ms, method_step_count, rollback_count)
+        VALUES ('exp-1', 'an older run', 'completed', 1, 2, 1, 1, 0);
+    ";
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, &STEPS[..17], None).unwrap();
+        conn.execute_batch(v42_rows).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+
+    let store = crate::Store::open(&old).unwrap();
+
+    let reader = store.read_only().unwrap();
+    let rows = reader
+        .query_json_rows("SELECT experiment_id, planned_outages FROM experiments")
+        .unwrap();
+    assert_eq!(
+        rows,
+        [serde_json::json!({ "experiment_id": "exp-1", "planned_outages": null })]
+    );
+    drop(reader);
+    assert_eq!(catalog(&old), catalog(&fresh));
+}
+
+/// A lake that the build of step 37 made, as 3.1.3 did, runs steps 38 to 43
+/// on its next open. It has no alert, the tokens it kept name no environment
+/// and do what they did, and its catalog is the catalog of a new lake.
+#[test]
+fn a_lake_at_v37_runs_steps_38_to_43_and_keeps_its_tokens_with_no_alert() {
+    let v37_rows = "
+        INSERT INTO tokens (id, user_id, name, token_hash, created_at_ns,
+            last_used_at_ns, revoked, expires_at_ns, kind)
+        VALUES ('t-1', 'u-1', 'agent', 'hash-1', 1, NULL, false, NULL, 'mcp');
+    ";
+    let dir = tempfile::TempDir::new().unwrap();
+    let old = dir.path().join("old.duckdb");
+    {
+        let conn = duckdb::Connection::open(&old).unwrap();
+        super::run_steps(&conn, &STEPS[..12], None).unwrap();
+        conn.execute_batch(v37_rows).unwrap();
+    }
+    let fresh = dir.path().join("fresh.duckdb");
+    crate::Store::open(&fresh).unwrap();
+
+    let store = crate::Store::open(&old).unwrap();
+
+    let reader = store.read_only().unwrap();
+    let applied = super::applied(&reader.conn).unwrap();
+    let since: Vec<i64> = applied[12..].iter().map(|row| row.step).collect();
+    assert_eq!(since, [38, 39, 40, 41, 42, 43]);
+    let tokens = reader.list_tokens().unwrap();
+    assert_eq!(tokens.len(), 1);
+    assert_eq!(
+        (tokens[0].kind.as_str(), &tokens[0].environment),
+        ("mcp", &None)
+    );
+    let alerts = reader.alerts(&crate::AlertFilter::default(), 10).unwrap();
+    assert!(alerts.is_empty(), "{alerts:?}");
     drop(reader);
     assert_eq!(catalog(&old), catalog(&fresh));
 }

@@ -464,7 +464,7 @@ fn claims_of(folder: &Path) -> (Vec<Claim>, Option<&'static str>) {
     (claims.into_iter().collect(), odd)
 }
 
-const NOT_READ: &str = "the claims of the run can not be read";
+const NOT_READ: &str = "the claims of the run cannot be read";
 const NOT_PRIVATE: &str = "the private folder of the run has another owner or mode";
 const TOO_MANY: &str = "the run holds more claims than Tumult reads";
 

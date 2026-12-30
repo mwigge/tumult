@@ -272,7 +272,7 @@ fn unreadable_copy(name: &str, error: &tumult_plugin::tree::TreeError) -> String
         target: tumult_core::tool_policy::SERVICE_ONLY,
         plugin = %name,
         reason = %full,
-        "the private copy of a plugin can not be read"
+        "the private copy of a plugin cannot be read"
     );
     format!(
         "the private copy of the plugin '{name}' changed during the run; the log of the service \

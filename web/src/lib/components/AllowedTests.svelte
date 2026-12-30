@@ -3,7 +3,7 @@
     // when, and Remove for an admin. It is a part of the page Approvals.
     import { onMount } from 'svelte';
     import { api, fmtAgo, fmtTs } from '#lib/api.js';
-    import { allowedBy } from '#lib/allowed.js';
+    import { allowedBy, withValues } from '#lib/allowed.js';
     import type { AllowedTest, AllowedTests } from '#lib/types.js';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
@@ -58,7 +58,7 @@
             starts at once, when the test undoes its fault or the fault ends by itself. In
             production another admin approves each run. Remove a test, and its next run waits for an
             admin again. A run that is in the queue then fails, and a user who may use only some
-            environments can not start it.
+            environments cannot start it.
         </p>
         {#if list?.how_to_start_alone}<p>{list.how_to_start_alone}</p>{/if}
         {#if list?.kept_by_operator}
@@ -86,6 +86,10 @@
                 </thead>
                 <tbody>
                     {#each list.bindings as test, i (i)}
+                        {const values = $derived(withValues(test))}
+                        {const which = $derived(
+                            [test.name, 'in', test.env, values].filter(Boolean).join(' '),
+                        )}
                         <tr>
                             <td>
                                 {#if test.name && test.registry_id}
@@ -95,6 +99,7 @@
                                 {:else}
                                     not named in the file
                                 {/if}
+                                {#if values}<div class="hint values">{values}</div>{/if}
                             </td>
                             <td>{test.env}</td>
                             <td>{test.target ?? '—'}</td>
@@ -108,8 +113,8 @@
                                         <button
                                             class="btn danger"
                                             aria-label={asksId === test.id
-                                                ? `Confirm: remove ${test.name} in ${test.env}`
-                                                : `Remove ${test.name} in ${test.env}`}
+                                                ? `Confirm: remove ${which}`
+                                                : `Remove ${which}`}
                                             disabled={busy}
                                             onclick={() => remove(test)}
                                         >
@@ -126,3 +131,10 @@
         {#if rowError}<State kind="error">{rowError}</State>{/if}
     </Panel>
 </div>
+
+<style>
+    .values {
+        /* A value is as long as its author made it. */
+        overflow-wrap: anywhere;
+    }
+</style>

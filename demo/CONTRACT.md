@@ -68,7 +68,7 @@ failure and leaves the stack up.
 | Project name | `tumult-demo`, in the three files and in `-p` |
 | Network name | `tumult-demo`, the default network of the project (external: false, single network for all services). No service names a network, so the services of Krönika and of the labs join it unchanged |
 | Host ports | Every one binds `127.0.0.1`. Each is a setting of `.env`, such as `DEMO_POSTGRES_PORT`, and the port below is its default. The ports table of `demo/README.md` names each setting |
-| SigNoz | In the default set (`SIGNOZ=1`). `SIGNOZ=0` leaves it out: `up --scale signoz=0`, and the collector reads `signoz-0.yaml` |
+| SigNoz | In the default set (`SIGNOZ=1`). `SIGNOZ=0` leaves its three services out: `up --scale signoz=0 --scale signoz-clickhouse=0 --scale signoz-ingester=0`, and the collector reads `signoz-0.yaml` |
 | Profile | `forecast` (forecastd of Krönika) |
 | Examples proof | It starts `demo-postgres` and `demo-app` from `docker/docker-compose.demo.yml` alone, so that file needs no value of `.env` and names no service of Krönika |
 
@@ -80,7 +80,9 @@ failure and leaves the stack up.
 | `demo-postgres-standby` | A streaming standby of demo-postgres, the target of `examples/postgres-failover.toon` | none |
 | `demo-app` | Purpose-built axum order service, OTel-instrumented | 8080:8080 |
 | `demo-sshd` | sshd container as the ssh fault target (reuse `docker/Dockerfile.sshd`) | 2222:22 |
-| `signoz` | Observability UI (traces, metrics, dashboards), on by default, not with `SIGNOZ=0` | 3301:8080 |
+| `signoz` | Observability UI (traces, metrics, dashboards), on by default, not with `SIGNOZ=0`. The official community image, with its first account from `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` of `.env` | 3301:8080 |
+| `signoz-clickhouse` | The ClickHouse of SigNoz, with the Keeper inside (`docker/signoz/Dockerfile`) | none |
+| `signoz-ingester` | The collector of SigNoz. It makes the tables at the first start, which takes a few minutes | none |
 | `tumult-collector` | OTel collector. It reads `docker/tumult-collector/config.yaml`, then `tumultd.yaml` (traces and the host entity to tumultd), then `signoz-1.yaml` (SigNoz kept in the pipelines, the default) or `signoz-0.yaml` (`SIGNOZ=0`). By default the traces go to both SigNoz and tumultd | No OTLP host port; 18888:8888, its self-telemetry |
 | `tumult-mcp` | Tumult MCP server, HTTP transport. It starts no step and has no Docker socket: it asks tumultd for a run. Its workspace is `/demo`: the MCP tools read and write files there only, and `/demo/journals` is the volume of `/journals`. The CLI in it sends each journal to tumultd | 3100:3100 |
 | `tumult-mcp-volumes` | One-shot at each start, gives the volumes of `tumult-mcp` to its user | No network |
@@ -98,6 +100,8 @@ failure and leaves the stack up.
 | `seed`, `report` | One-shot services of Krönika: the demo suite and the reports | none |
 | `report-folder` | One-shot at each start, opens the folder `demo-out` for the user of `report` | No network |
 | `forecastd` | The forecast sidecar of Krönika, profile `forecast` only | none |
+| `dynatrace-stand-in` | Our own small server in the place of Dynatrace (`docker/dynatrace-stand-in/server.py`), profile `dynatrace-stand-in` only. It answers `tumultd` with made-up values, and its page shows the events it got | 3302:8080 |
+| `incident-stand-ins` | Our own small server in the place of PagerDuty and incident.io (`docker/incident-stand-ins/server.py`), profile `incident-stand-ins` only. It answers `tumultd` with made-up incidents, and its page lists them | 3303:8080 |
 
 ## Limits (memory, CPU) of each service
 | Service | Memory | CPUs |
@@ -113,8 +117,12 @@ failure and leaves the stack up.
 | seed | 512M | 1 |
 | report | 48M | 0.25 |
 | report-folder | 16M | 0.25 |
-| signoz | 4G | 4 |
+| signoz | 512M | 2 |
+| signoz-clickhouse | 2560M | 4 |
+| signoz-ingester | 512M | 2 |
 | forecastd (profile) | 2G | 4 |
+| dynatrace-stand-in (profile) | 64M | 0.25 |
+| incident-stand-ins (profile) | 64M | 0.25 |
 | labs | 768M | 2 |
 | chaos-target | 128M | 1 |
 | shop | 128M | 1 |
@@ -123,7 +131,7 @@ failure and leaves the stack up.
 | docker-proxy | 64M | 0.5 |
 | chaos-setup, lab-setup, dr-setup | 64M each | 0.25 each |
 
-By default the limits add up to about 12 GB of memory (11.5 GiB), SigNoz 4
+By default the limits add up to about 12 GB of memory (11 GiB), SigNoz 3.5
 of them; `SIGNOZ=0` leaves about 7.5 GB. They are limits, not what the stack
 uses; round 3.1.1 measures that.
 
@@ -238,8 +246,13 @@ What `make demo-check` runs:
 
 On by default; `SIGNOZ=0` leaves it out. Reuse
 `docker/signoz/dashboards/*.json` + `import-dashboards.sh` (import against
-http://localhost:3301). The headline dashboards are experiment-phases,
-experiments-overview, postgres and resilience-score.
+http://localhost:3301). Its account is `admin@tumult.local` with the password
+`Tumult-local-1`, unless `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` of `.env` name
+another. SigNoz makes it at its start, the import signs in with it, and the
+hints of `make demo` show it. Made-up spans (`tumult.synthetic=true`), such as
+the request history of `demo/kronika/slos/seed-slos.sh`, never reach SigNoz.
+The headline dashboards are experiment-phases, experiments-overview, postgres
+and resilience-score.
 
 ## Ports summary (host, all on 127.0.0.1)
 

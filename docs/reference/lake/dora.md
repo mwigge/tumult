@@ -199,38 +199,52 @@ One row per day and legal entity: the maturity level and index the score showed 
 
 ## `incident_imports`
 
-One row per import of an incident file. Never changed or deleted.
+One row per import of an incident file, and one per read of an incident tool that brought something new. Never changed or deleted.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
 | `import_id` | `VARCHAR` | no | The id of the import. The API gives a new UUID. | `imp-1` |
-| `lei` | `VARCHAR` | no | The legal entity the file is for. | `529900T8BM49AURSDO55` |
-| `source_format` | `VARCHAR` | no | The format of the file: `tumult-v1` (`tumult.incidents/v1`), `fi-se-v2` (a report to Finansinspektionen) or `cssf-dictir-v1` (a DICTIR report to the CSSF). | `tumult-v1` |
+| `lei` | `VARCHAR` | no | The legal entity the file is for, or `tool:` and the name of the connector. | `529900T8BM49AURSDO55` |
+| `source_format` | `VARCHAR` | no | The format of the file: `tumult-v1` (`tumult.incidents/v1`), `fi-se-v2` (a report to Finansinspektionen) or `cssf-dictir-v1` (a DICTIR report to the CSSF). For a read of a tool `pagerduty` or `incident_io`. | `tumult-v1` |
 | `file_sha256` | `VARCHAR` | no | The SHA-256 of the file, in lower-case hex. | `9c2e...41b7` |
 | `period_from` | `DATE` | no | The first day of the period the file covers. | `2026-03-01` |
 | `period_to` | `DATE` | no | The last day of the period the file covers. | `2026-03-31` |
-| `imported_by` | `VARCHAR` | no | Who imported the file: the user name of the caller. | `ops` |
+| `imported_by` | `VARCHAR` | no | Who imported the file: the user name of the caller, or `connector` and its name. | `ops` |
 | `imported_at_ns` | `BIGINT` | no | When the file was imported, in nanoseconds since 1970 UTC. | `1772440200000000000` |
 | `incident_count` | `BIGINT` | no | How many incidents the file held. | `1` |
 
 ## `incident_versions`
 
-One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident.
+One row per report of an incident: one version. An import adds only the reports the lake does not keep yet. The view `incident_latest` reads the newest version of each incident. An incident that a [connector](../../operate/incidents-of-your-tools.md#from-an-incident-to-a-test) read from an incident tool is one row too, which changes when the tool changes it. Its title and post-mortem are in `incident_texts`.
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
-| `lei` | `VARCHAR` | no | The legal entity of the incident. | `529900T8BM49AURSDO55` |
+| `lei` | `VARCHAR` | no | The legal entity of the incident. `tool:` and the name of the connector for one of a tool. | `529900T8BM49AURSDO55` |
 | `incident_ref` | `VARCHAR` | no | The reference of the incident: field 2.1 of the ITS report. | `INC-1` |
 | `authority_ref` | `VARCHAR` | yes | The reference the competent authority gave: field 3.1 of the report. NULL until the authority gives one. | `CAFIX0123456789AB` |
-| `stage` | `VARCHAR` | no | The stage of the report: `initial`, `intermediate`, `final` or `reclassified` (a major incident reclassified as non-major). | `initial` |
+| `stage` | `VARCHAR` | no | The stage of the report: `initial`, `intermediate`, `final` or `reclassified` (a major incident reclassified as non-major). `none` for an incident of a tool, which is no report. | `initial` |
 | `submitted_at_ns` | `BIGINT` | no | When the report was sent, in nanoseconds since 1970 UTC. When the file gives no time, the latest time it was sent by. | `1772454600000000000` |
 | `content_sha256` | `VARCHAR` | no | The SHA-256 of the JSON of the report, in lower-case hex. The same report sent again adds no version. | `5d0a...c3f2` |
-| `fields_json` | `VARCHAR` | no | The fields of the report by ITS field number, as JSON. | `{"2.1":"INC-1","2.4":"payments were down",...}` |
+| `fields_json` | `VARCHAR` | no | The fields of the report by ITS field number, as JSON. For an incident of a tool: its id 2.1, start 2.2 and end 4.8. | `{"2.1":"INC-1","2.4":"payments were down",...}` |
 | `records_json` | `VARCHAR` | no | The records of activities of the report, each with `at` and `text`, as JSON. | `[{"at":"2026-03-02T08:20:00Z","text":"failed over"}]` |
-| `source` | `VARCHAR` | no | Where the version came from. Today always `dora-its`, a report to an authority. | `dora-its` |
+| `source` | `VARCHAR` | no | Where the version came from: `dora-its`, a report to an authority, or `pagerduty` or `incident_io`. | `dora-its` |
 | `import_id` | `VARCHAR` | no | The import that added the version. Links to `incident_imports.import_id`. | `imp-1` |
 | `recorded_at_ns` | `BIGINT` | no | When the lake stored the version: the time of its import, in nanoseconds since 1970 UTC. | `1772440200000000000` |
 | `submitted_at_given` | `BOOLEAN` | yes | True when the file gives the time the report was sent. False when it gives only a day or one time for all sections, so the report is never called late by it. Default `true`. | `true` |
+| `environment` | `VARCHAR` | yes | The environment of the connector that read the incident. NULL for a report. | `staging` |
+| `tool_json` | `VARCHAR` | yes | What the tool says of the incident beside its text, as JSON: `status` (`open`, `over` or `withdrawn`), `severity`, `link`, `services`, `started_at_ns` and `ended_at_ns`. NULL for a report. | `{"status":"over","severity":"P1",...}` |
+| `text_asked_ns` | `BIGINT` | yes | When Tumult last asked the tool for the post-mortem, in nanoseconds since 1970 UTC. NULL before the first time and for a report. | `1772440200000000000` |
+
+## `incident_texts`
+
+One row per incident of a tool that has a text. The row goes when the tool takes the incident back or no longer shows it. No SQL of a caller reads this table, and no snapshot of the lake has it.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `lei` | `VARCHAR` | no | `tool:` and the name of the connector. | `tool:pagerduty-team` |
+| `incident_ref` | `VARCHAR` | no | The incident: what its tool calls it. Links to `incident_versions.incident_ref`. | `PT4KHLK` |
+| `title` | `VARCHAR` | no | Its title. Text of the tool. | `orders-db is down` |
+| `post_mortem` | `VARCHAR` | yes | Its post-mortem, at most 32,000 characters. Text of the tool. NULL before Tumult read one. | `A lock on orders...` |
 
 ## `incident_links`
 
@@ -238,13 +252,27 @@ One row per link of an incident to a function, service, workload or test. An imp
 
 | Column | Type | Null | Meaning | Example |
 |---|---|---|---|---|
-| `lei` | `VARCHAR` | no | The legal entity of the incident. | `529900T8BM49AURSDO55` |
+| `lei` | `VARCHAR` | no | The legal entity of the incident, or `tool:` and the name of the connector. | `529900T8BM49AURSDO55` |
 | `incident_ref` | `VARCHAR` | no | The incident: field 2.1. Links to `incident_versions.incident_ref`. | `INC-1` |
 | `kind` | `VARCHAR` | no | What the incident touches: `function`, `service`, `workload` or `test`. | `function` |
 | `target` | `VARCHAR` | no | The function id, service name, workload name or experiment name. A `test` is a test that must pass after the incident. | `cif-0001` |
-| `added_by` | `VARCHAR` | no | Who added the link: the importer, or the person who added it. | `ops` |
+| `added_by` | `VARCHAR` | no | Who added the link: the importer, the person who added it, or `connector` and its name. | `ops` |
 | `added_at_ns` | `BIGINT` | no | When the link was added, in nanoseconds since 1970 UTC. | `1772440200000000000` |
 | `import_id` | `VARCHAR` | yes | The import that added the link. NULL for a link a person added. | `imp-1` |
+
+## `incident_causes`
+
+One row per symptom that a person confirmed for an incident. It has no text of the incident. The row stays when a tool takes its incident back, and a person may remove it.
+
+| Column | Type | Null | Meaning | Example |
+|---|---|---|---|---|
+| `lei` | `VARCHAR` | no | The legal entity of the incident, or `tool:` and the name of the connector. | `529900T8BM49AURSDO55` |
+| `incident_ref` | `VARCHAR` | no | The incident: field 2.1. Links to `incident_versions.incident_ref`. | `INC-1` |
+| `symptom` | `VARCHAR` | no | The name of the symptom in the table of Tumult. | `connections-full` |
+| `words_json` | `VARCHAR` | no | The words of that table that the text held, as JSON. `[]` when the person named the symptom without a text. | `["too many connections"]` |
+| `text_sha256` | `VARCHAR` | yes | The SHA-256 of the text, in lower-case hex. NULL without a text, and for an incident of a tool. | `5d0a...c3f2` |
+| `confirmed_by` | `VARCHAR` | no | Who confirmed it. | `olga` |
+| `confirmed_at_ns` | `BIGINT` | no | When it was confirmed, in nanoseconds since 1970 UTC. | `1772440200000000000` |
 
 ## `roi_imports`
 

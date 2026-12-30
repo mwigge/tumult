@@ -86,6 +86,8 @@ section, footer {
   border: 1px solid var(--border);
   border-radius: 10px;
 }
+/* A table wider than a phone scrolls in its part of the report. */
+section { overflow-x: auto; }
 section.cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -112,12 +114,11 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; }
 table + h3, table + table { margin-top: 18px; }
 th, td {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
+  border: 1px solid var(--border-input);
   text-align: left;
   vertical-align: top;
 }
 thead th { color: var(--text-dim); font-size: 12px; font-weight: 600; }
-tbody tr:last-child > * { border-bottom: 0; }
 table.facts th { width: 240px; color: var(--text-dim); font-weight: 500; }
 tr.row-failed td:first-child { box-shadow: inset 3px 0 0 var(--fail); }
 .badge {
@@ -147,7 +148,9 @@ a { color: var(--accent); }
 footer { color: var(--text-dim); font-size: 13px; }
 footer p { margin: 0; }
 figure { margin: 0 0 16px; }
+table + figure { margin-top: 18px; }
 .chart { width: 100%; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0 0; color: var(--text-dim); font-size: 13px; }
 @media print {
   section, footer, .card { break-inside: avoid; }
 }
@@ -194,7 +197,10 @@ figure { margin: 0 0 16px; }
 <h2>Steps</h2>
 <figure>
 <div class="chart" id="chart-timeline" data-height="164" role="img" aria-label="Timeline of the run: when each step began and how long it took"></div>
-<script type="application/json" data-chart="chart-timeline">{"animation":false,"grid":{"left":12,"right":32,"top":28,"bottom":12},"tooltip":{"trigger":"item","formatter":"{b}"},"xAxis":{"type":"value","min":0,"name":"Time from the start of the run (min)","nameLocation":"middle","nameGap":28},"yAxis":{"type":"category","inverse":true,"data":["orders (before)","stop-the-orders-database","orders (after)"],"axisLabel":{"width":220,"overflow":"truncate"}},"series":[{"type":"bar","stack":"run","silent":true,"itemStyle":{"color":"transparent"},"data":[0.0,4.0,120.0]},{"type":"bar","stack":"run","barMinHeight":2,"data":[{"value":0.0,"name":"orders (before): succeeded, began at +0 ms, took 12 ms","itemStyle":{"color":"token:ok"}},{"value":0.008,"name":"stop-the-orders-database: succeeded, began at +4 min 0 s, took 500 ms","itemStyle":{"color":"token:ok"}},{"value":0.0,"name":"orders (after): succeeded, began at +120 min 0 s, took 12 ms","itemStyle":{"color":"token:ok"}}]}]}</script>
+<script type="application/json" data-chart="chart-timeline">{"animation":false,"grid":{"left":12,"right":32,"top":28,"bottom":12},"tooltip":{"trigger":"item","formatter":"{b}"},"xAxis":{"type":"value","min":0,"name":"Time from the start of the run (min)","nameLocation":"middle","nameGap":28},"yAxis":{"type":"category","inverse":true,"data":["✓ orders (before)","✓ stop-the-orders-database","✓ orders (after)"],"axisLabel":{"width":220,"overflow":"truncate"}},"series":[{"type":"bar","stack":"run","silent":true,"itemStyle":{"color":"transparent"},"data":[0.0,4.0,120.0]},{"type":"bar","stack":"run","barMinHeight":2,"data":[{"value":0.0,"name":"orders (before): succeeded, began at +0 ms, took 12 ms","itemStyle":{"color":"#009E73"}},{"value":0.008,"name":"stop-the-orders-database: succeeded, began at +4 min 0 s, took 500 ms","itemStyle":{"color":"#009E73"}},{"value":0.0,"name":"orders (after): succeeded, began at +120 min 0 s, took 12 ms","itemStyle":{"color":"#009E73"}}]}]}</script>
+<p class="legend">
+<span><b style="color: #009E73">✓</b> succeeded</span>
+</p>
 </figure>
 <table>
 <thead>
@@ -241,7 +247,10 @@ figure { margin: 0 0 16px; }
 <h2>Measurements</h2>
 <figure>
 <div class="chart" id="chart-probes" data-height="260" role="img" aria-label="Time of each probe sample during and after the fault"></div>
-<script type="application/json" data-chart="chart-probes">{"animation":false,"grid":{"left":12,"right":32,"top":40,"bottom":12},"legend":{"top":0},"tooltip":{"trigger":"axis"},"xAxis":{"type":"value","min":0,"name":"Time from the start of the run (min)","nameLocation":"middle","nameGap":28},"yAxis":{"type":"value","name":"Probe time (ms)"},"series":[{"type":"line","name":"orders","data":[[0.0,12],{"value":[5.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"token:fail"}},{"value":[15.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"token:fail"}},{"value":[25.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"token:fail"}},{"value":[35.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"token:fail"}},{"value":[45.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"token:fail"}},{"value":[55.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"token:fail"}},{"value":[65.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"token:fail"}},{"value":[75.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"token:fail"}},{"value":[85.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"token:fail"}},{"value":[95.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"token:fail"}},{"value":[105.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"token:fail"}},[115.0,14],[120.0,12]]}]}</script>
+<script type="application/json" data-chart="chart-probes">{"animation":false,"grid":{"left":12,"right":32,"top":40,"bottom":12},"legend":{"top":0},"tooltip":{"trigger":"axis"},"xAxis":{"type":"value","min":0,"name":"Time from the start of the run (min)","nameLocation":"middle","nameGap":28},"yAxis":{"type":"value","name":"Probe time (ms)"},"series":[{"type":"line","name":"orders","data":[[0.0,12],{"value":[5.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"#D55E00"}},{"value":[15.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"#D55E00"}},{"value":[25.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"#D55E00"}},{"value":[35.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"#D55E00"}},{"value":[45.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"#D55E00"}},{"value":[55.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"#D55E00"}},{"value":[65.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"#D55E00"}},{"value":[75.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"#D55E00"}},{"value":[85.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"#D55E00"}},{"value":[95.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"#D55E00"}},{"value":[105.0,3000],"symbol":"circle","symbolSize":9,"itemStyle":{"color":"#D55E00"}},[115.0,14],[120.0,12]]}]}</script>
+<p class="legend">
+<span><b style="color: #D55E00">●</b> a reading that failed its check</span>
+</p>
 </figure>
 </section>
 <footer>

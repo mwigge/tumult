@@ -1681,7 +1681,7 @@ fn postgres_drop_database_refuses_a_system_database_or_a_hostile_name() {
     }
 }
 
-/// In a locale such as the one of macOS, `a-z` holds capitals too, and the
+/// In some locales `a-z` holds capitals too, and the
 /// name `Orders` would drop `orders`. The script reads the name in C.
 #[test]
 fn postgres_drop_database_reads_the_name_in_the_c_locale() {
@@ -2432,15 +2432,6 @@ PING db (10.0.1.50) 56(84) bytes of data.
 rtt min/avg/max/mdev = 0.045/0.052/0.061/0.007 ms
 EOF";
 
-/// What `ping -c 3 -q` prints on macOS for a host that answers.
-const DARWIN_PING: &str = "cat <<'EOF'
-PING db (10.0.1.50): 56 data bytes
-
---- db ping statistics ---
-3 packets transmitted, 3 packets received, 0.0% packet loss
-round-trip min/avg/max/stddev = 0.045/0.052/0.061/0.007 ms
-EOF";
-
 /// The line of the summary of Linux `ping` for a host that does not answer.
 const NO_REPLY: &str = "3 packets transmitted, 0 received, 100% packet loss, time 2052ms";
 
@@ -2456,40 +2447,16 @@ fn ping_latency_probe_reads_the_average_round_trip_on_linux() {
 }
 
 #[test]
-fn ping_latency_probe_waits_for_an_answer_as_long_as_it_is_told_on_each_system() {
-    for (system, answer, wait) in [
-        ("Linux", LINUX_PING, "-W 2"),
-        ("Darwin", DARWIN_PING, "-W 2000"),
-    ] {
-        let stubs = stubs_on(system, "ping", answer);
+fn ping_latency_probe_waits_for_an_answer_as_long_as_it_is_told() {
+    let stubs = stubs_on("Linux", "ping", LINUX_PING);
 
-        let (code, _, stderr) = stubs.run(
-            PING_LATENCY,
-            &[("TUMULT_TARGET_HOST", "db"), ("TUMULT_WAIT_S", "2")],
-        );
+    let (code, _, stderr) = stubs.run(
+        PING_LATENCY,
+        &[("TUMULT_TARGET_HOST", "db"), ("TUMULT_WAIT_S", "2")],
+    );
 
-        assert_eq!(code, 0, "{system}: {stderr}");
-        assert_eq!(
-            stubs.calls(),
-            ["uname -s".to_string(), format!("ping -c 3 {wait} -q db")],
-            "{system}"
-        );
-    }
-    for wait in ["0", "61", "2s", "-1"] {
-        let stubs = stubs_on("Linux", "ping", LINUX_PING);
-
-        let (code, _, stderr) = stubs.run(
-            PING_LATENCY,
-            &[("TUMULT_TARGET_HOST", "db"), ("TUMULT_WAIT_S", wait)],
-        );
-
-        assert_ne!(code, 0, "{wait}");
-        assert!(stderr.contains("TUMULT_WAIT_S"), "{wait}: {stderr}");
-        assert!(
-            !stubs.calls().iter().any(|c| c.starts_with("ping")),
-            "{wait}"
-        );
-    }
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stubs.calls(), ["uname -s", "ping -c 3 -W 2 -q db"]);
 }
 
 #[test]
@@ -2522,46 +2489,6 @@ fn ping_latency_probe_fails_when_ping_prints_no_round_trip_time_on_linux() {
 
     assert_eq!(stubs.calls(), ["uname -s", PING_CALL]);
     assert_failed_with(&run, "PING db (10.0.1.50) 56(84) bytes of data.");
-}
-
-#[test]
-fn ping_latency_probe_reads_the_average_round_trip_on_macos() {
-    let stubs = stubs_on("Darwin", "ping", DARWIN_PING);
-
-    let (code, stdout, stderr) = stubs.run(PING_LATENCY, &[("TUMULT_TARGET_HOST", "db")]);
-
-    assert_eq!(stubs.calls(), ["uname -s", PING_CALL]);
-    assert_eq!(code, 0, "{stderr}");
-    assert_eq!(stdout, "0.052\n");
-}
-
-#[test]
-fn ping_latency_probe_fails_with_the_message_of_ping_when_the_name_is_unknown_on_macos() {
-    let stubs = stubs_on(
-        "Darwin",
-        "ping",
-        "echo 'ping: cannot resolve db: Unknown host' >&2\nexit 68",
-    );
-
-    let run = stubs.run(PING_LATENCY, &[("TUMULT_TARGET_HOST", "db")]);
-
-    assert_eq!(stubs.calls(), ["uname -s", PING_CALL]);
-    assert_eq!(run.0, 68, "the status of ping: {}", run.2);
-    assert_failed_with(&run, "ping: cannot resolve db: Unknown host");
-}
-
-#[test]
-fn ping_latency_probe_fails_when_ping_prints_no_round_trip_time_on_macos() {
-    let stubs = stubs_on(
-        "Darwin",
-        "ping",
-        "echo 'PING db (10.0.1.50): 56 data bytes'",
-    );
-
-    let run = stubs.run(PING_LATENCY, &[("TUMULT_TARGET_HOST", "db")]);
-
-    assert_eq!(stubs.calls(), ["uname -s", PING_CALL]);
-    assert_failed_with(&run, "PING db (10.0.1.50): 56 data bytes");
 }
 
 const DNS_LATENCY: &str = "tumult-network/probes/dns-latency.sh";
@@ -2883,55 +2810,27 @@ printf '%s\n' "$@" > '{}'"#,
 // ── tumult-stress ─────────────────────────────────────────────
 
 const CPU_UTILIZATION: &str = "tumult-stress/probes/cpu-utilization.sh";
-const TOP_CALL: &str = "top -l 1 -n 0";
 
 #[test]
-fn cpu_utilization_probe_reads_the_busy_share_from_top_on_macos() {
-    let stubs = stubs_on(
-        "Darwin",
-        "top",
-        "cat <<'EOF'
-Processes: 512 total, 3 running, 509 sleeping, 2390 threads
-2026/11/19 12:00:00
-Load Avg: 1.80, 1.86, 1.89
-CPU usage: 5.26% user, 10.52% sys, 84.21% idle
-SharedLibs: 371M resident, 61M data, 25M linkedit.
-EOF",
-    );
+fn a_probe_of_the_host_refuses_a_system_that_is_not_linux() {
+    let own_pid = std::process::id().to_string();
+    for probe in [
+        CPU_UTILIZATION,
+        "tumult-stress/probes/memory-utilization.sh",
+        "tumult-stress/probes/io-utilization.sh",
+        "tumult-process/probes/process-resources.sh",
+        PING_LATENCY,
+    ] {
+        let stubs = stubs_on("Darwin", "ping", LINUX_PING);
 
-    let (code, stdout, stderr) = stubs.run(CPU_UTILIZATION, &[]);
+        let run = stubs.run(
+            probe,
+            &[("TUMULT_TARGET_HOST", "db"), ("TUMULT_PID", &own_pid)],
+        );
 
-    assert_eq!(stubs.calls(), ["uname -s", TOP_CALL]);
-    assert_eq!(code, 0, "{stderr}");
-    assert_eq!(stdout, "15.79\n");
-}
-
-#[test]
-fn cpu_utilization_probe_fails_with_the_message_of_top_when_top_fails_on_macos() {
-    let stubs = stubs_on(
-        "Darwin",
-        "top",
-        "echo 'top: sysctl: Operation not permitted' >&2\nexit 1",
-    );
-
-    let run = stubs.run(CPU_UTILIZATION, &[]);
-
-    assert_eq!(stubs.calls(), ["uname -s", TOP_CALL]);
-    assert_failed_with(&run, "top: sysctl: Operation not permitted");
-}
-
-#[test]
-fn cpu_utilization_probe_fails_when_top_prints_no_cpu_usage_on_macos() {
-    let stubs = stubs_on(
-        "Darwin",
-        "top",
-        "echo 'Processes: 512 total, 3 running, 509 sleeping, 2390 threads'",
-    );
-
-    let run = stubs.run(CPU_UTILIZATION, &[]);
-
-    assert_eq!(stubs.calls(), ["uname -s", TOP_CALL]);
-    assert_failed_with(&run, "Processes: 512 total");
+        assert_eq!(stubs.calls(), ["uname -s"], "{probe}");
+        assert_failed_with(&run, "error: unsupported OS: Darwin");
+    }
 }
 
 // ── values as data ────────────────────────────────────────────

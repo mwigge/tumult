@@ -3,68 +3,26 @@
 //! review. A suggestion is never evidence: nothing here is stored, and an
 //! edge is declared only once a person imports the file.
 //!
-//! The file keeps every declared service and dependency as it is, because
-//! `tumult topology import` replaces the whole declared topology. Calls to
-//! external peers are left out: an import would make each one a service.
+//! The file is one of a source: it keeps every service and dependency that
+//! the source declares as it is, because `tumult topology import` replaces
+//! what the source declared. What only other sources declare is left out,
+//! and a call that any source declares is not suggested. Calls to external
+//! peers are left out too: an import would make each one a service.
 
 use std::collections::BTreeMap;
 // Writing into a `String` cannot fail, so the results of `writeln!` are
 // dropped.
 use std::fmt::Write as _;
 
-use serde_json::Value;
-
 use super::{
-    is_hidden, over_counts, refused_text, Refused, TopologyDoc, TopologyError, TopologyService,
-    MAX_TEXT_CHARS, MAX_TOPOLOGY_BYTES,
+    is_hidden, over_counts, refused_text, Declarations, Refused, TopologyDoc, TopologyError,
+    TopologyService, TopologySource, MAX_TEXT_CHARS, MAX_TOPOLOGY_BYTES,
 };
 use crate::service::normalize_service;
 use crate::starmap::CallRow;
 
-/// The topology that the `ChaosGraph` tables declare, as an import stored
-/// it. `services` are the `(id, attrs)` of the `service` nodes: those whose
-/// attrs set `declared` came from an import, with their owner and tier.
-/// `depends_on` are the `(src, dst)` of the `depends_on` edges, in the
-/// order the import wrote them. A service that only an edge names is
-/// declared too, as the Star Map draws it.
-#[must_use]
-pub fn declared_topology(
-    services: &[(String, Value)],
-    depends_on: &[(String, String)],
-) -> TopologyDoc {
-    let mut declared: BTreeMap<&str, TopologyService> = BTreeMap::new();
-    for (id, attrs) in services {
-        let Some(name) = id.strip_prefix(SERVICE_PREFIX) else {
-            continue;
-        };
-        if attrs["declared"] != true {
-            continue;
-        }
-        let mut service = named(name);
-        service.owner = text(attrs, "owner");
-        service.tier = text(attrs, "tier");
-        declared.insert(name, service);
-    }
-    for (src, dst) in depends_on {
-        let (Some(from), Some(to)) = (
-            src.strip_prefix(SERVICE_PREFIX),
-            dst.strip_prefix(SERVICE_PREFIX),
-        ) else {
-            continue;
-        };
-        declared.entry(to).or_insert_with(|| named(to));
-        let service = declared.entry(from).or_insert_with(|| named(from));
-        if !service.depends_on.iter().any(|dep| dep == to) {
-            service.depends_on.push(to.to_string());
-        }
-    }
-    TopologyDoc {
-        services: declared.into_values().collect(),
-    }
-}
-
-/// The topology TOML of `declared`, with each call of `calls` that it does
-/// not declare added as a `depends_on` entry. The entry has a comment with
+/// The topology TOML of what `source` declares, with each call of `calls`
+/// that no source of `declarations` declares added as a `depends_on` entry. The entry has a comment with
 /// the calls and errors seen in `window`, such as `7d`. A service the
 /// calls name and the topology does not declare is added with a comment.
 /// Names are read as an import reads them, so `api:8080` is `api`, and a
@@ -75,7 +33,15 @@ pub fn declared_topology(
 /// in the file, since an import deletes a declared service that is left
 /// out.
 #[must_use]
-pub fn suggest_topology(declared: &TopologyDoc, calls: &[CallRow], window: &str) -> String {
+pub fn suggest_topology(
+    declarations: &Declarations,
+    source: &TopologySource,
+    calls: &[CallRow],
+    window: &str,
+) -> String {
+    let declared = &declarations.doc_of(source);
+    let everywhere = declarations.services_by_source();
+    let dependencies = declarations.dependencies_by_source();
     let (observed, left_out) = observed(calls);
     let mut entries: BTreeMap<&str, Entry> = declared
         .services
@@ -83,10 +49,7 @@ pub fn suggest_topology(declared: &TopologyDoc, calls: &[CallRow], window: &str)
         .map(|service| (service.name.as_str(), Entry::declared(service)))
         .collect();
     for ((client, server), traffic) in &observed {
-        if entries
-            .get(client.as_str())
-            .is_some_and(|entry| entry.declares(server))
-        {
+        if dependencies.contains_key(&(client.as_str(), server.as_str())) {
             continue;
         }
         entries.entry(server.as_str()).or_default();
@@ -96,7 +59,7 @@ pub fn suggest_topology(declared: &TopologyDoc, calls: &[CallRow], window: &str)
             .new
             .insert(server.as_str(), *traffic);
     }
-    let mut out = header(window);
+    let mut out = header(window, source);
     if left_out > 0 {
         let _ = writeln!(
             out,
@@ -105,11 +68,20 @@ pub fn suggest_topology(declared: &TopologyDoc, calls: &[CallRow], window: &str)
             counted(left_out, "pair")
         );
     }
+    let elsewhere = everywhere.len() - declared.services.len();
+    if elsewhere > 0 {
+        let _ = writeln!(
+            out,
+            "#\n# Left out: {} that only other sources declare. `tumult topology list`\n\
+             # shows them.",
+            counted(elsewhere as u64, "service")
+        );
+    }
     if entries.is_empty() {
         let _ = writeln!(
             out,
-            "#\n# Nothing to suggest: no service is declared, and no service called another \
-             in the last {window}."
+            "#\n# Nothing to suggest: {source} declares no service, and no call between services \
+             in the last {window} is missing."
         );
         return out;
     }
@@ -127,7 +99,13 @@ pub fn suggest_topology(declared: &TopologyDoc, calls: &[CallRow], window: &str)
     }
     let mut services = String::new();
     for (name, entry) in &entries {
-        write_service(&mut services, name, entry, window);
+        write_service(
+            &mut services,
+            name,
+            entry,
+            everywhere.contains_key(name),
+            window,
+        );
     }
     let bytes = out.len() + services.len();
     if bytes > MAX_TOPOLOGY_BYTES {
@@ -204,27 +182,6 @@ fn shown(text: &str) -> String {
     out
 }
 
-/// The prefix of the id of a service node.
-const SERVICE_PREFIX: &str = "svc:";
-
-/// A service of this name with nothing more declared.
-fn named(name: &str) -> TopologyService {
-    TopologyService {
-        name: name.to_string(),
-        depends_on: Vec::new(),
-        owner: None,
-        tier: None,
-    }
-}
-
-/// A text attribute that is not blank.
-fn text(attrs: &Value, key: &str) -> Option<String> {
-    attrs[key]
-        .as_str()
-        .filter(|value| !value.trim().is_empty())
-        .map(str::to_string)
-}
-
 /// The calls of one client to one server, and how many of them failed.
 #[derive(Clone, Copy, Default)]
 struct Traffic {
@@ -298,25 +255,25 @@ impl<'a> Entry<'a> {
     fn dependencies(&self) -> usize {
         self.declared.map_or(0, |service| service.depends_on.len()) + self.new.len()
     }
-
-    /// Whether the topology declares that the service depends on `server`.
-    fn declares(&self, server: &str) -> bool {
-        self.declared
-            .is_some_and(|service| service.depends_on.iter().any(|dep| dep == server))
-    }
 }
 
 /// The comment at the top of the file.
-fn header(window: &str) -> String {
+fn header(window: &str, source: &TopologySource) -> String {
+    let import = if *source == TopologySource::default() {
+        "tumult topology import".to_string()
+    } else {
+        format!("tumult topology import --source {source}")
+    };
     format!(
         "# Suggested by `tumult topology suggest` from the calls of the last {window}.\n\
          #\n\
          # A suggestion is never evidence. Review this file: an edge is declared\n\
-         # only once a person imports it with `tumult topology import`, which\n\
-         # replaces the whole declared topology with this file.\n\
+         # only once a person imports it with `{import}`, which\n\
+         # replaces what the source {source} declared with this file.\n\
          #\n\
-         # Every declared service and dependency is kept as it is. A dependency\n\
-         # that the topology lacks has a comment with the calls that suggest it.\n\
+         # Every service and dependency of that source is kept as it is. A\n\
+         # dependency that the topology lacks has a comment with the calls that\n\
+         # suggest it.\n\
          # Calls to external peers, such as a database, are left out: an import\n\
          # would make each one a service.\n"
     )
@@ -324,10 +281,12 @@ fn header(window: &str) -> String {
 
 /// The `[[service]]` block of `name`. The declared dependencies keep one
 /// line; with new ones, each entry has a line of its own and each new one
-/// a comment.
-fn write_service(out: &mut String, name: &str, entry: &Entry, window: &str) {
+/// a comment. `known` says that some source declares the service.
+fn write_service(out: &mut String, name: &str, entry: &Entry, known: bool, window: &str) {
     out.push('\n');
-    if entry.declared.is_none() {
+    if entry.declared.is_none() && known {
+        out.push_str("# declared by another source: here because a new dependency names it\n");
+    } else if entry.declared.is_none() {
         let _ = writeln!(
             out,
             "# new: a service in the calls of the last {window}, not declared"
@@ -376,6 +335,14 @@ fn toml_string(value: &str) -> String {
 mod tests {
     use super::*;
     use crate::topology::parse_topology;
+
+    /// The suggestion for the source `file`, the only one, which declares
+    /// `declared`.
+    fn suggest_topology(declared: &TopologyDoc, calls: &[CallRow], window: &str) -> String {
+        let file = TopologySource::default();
+        let declarations = Declarations::of_doc(&file, declared, 1);
+        super::suggest_topology(&declarations, &file, calls, window)
+    }
 
     fn call(client: &str, server: &str, calls: u64, errors: u64) -> CallRow {
         CallRow {
@@ -694,47 +661,78 @@ mod tests {
 
         assert!(
             text.ends_with(
-                "# Nothing to suggest: no service is declared, and no service called another \
-                 in the last 30d.\n"
+                "# Nothing to suggest: file declares no service, and no call between services \
+                 in the last 30d is missing.\n"
             ),
             "{text}"
         );
         assert!(!text.contains("[[service]]"), "{text}");
     }
 
+    /// `file` declares `shop` on `db`, and `catalog` declares `mail` and that
+    /// `shop` depends on it.
+    fn two_sources() -> Declarations {
+        let declare = |source: &str, services| {
+            Declarations::of_doc(&source.parse().unwrap(), &doc(services), 1)
+        };
+        let mut both = declare("file", vec![service("shop", &["db"]), service("db", &[])]);
+        let catalog = declare(
+            "catalog",
+            vec![service("shop", &["mail"]), service("mail", &[])],
+        );
+        both.services.extend(catalog.services);
+        both.dependencies.extend(catalog.dependencies);
+        both
+    }
+
     #[test]
-    fn the_declared_topology_is_read_from_the_graph_rows() {
-        let services = vec![
-            (
-                "svc:gateway".to_string(),
-                serde_json::json!({"declared": true, "tier": "edge", "owner": "team-edge"}),
-            ),
-            ("svc:api".to_string(), serde_json::json!({"declared": true})),
-            ("svc:from-a-run".to_string(), serde_json::json!({})),
-            (
-                "svc:said-no".to_string(),
-                serde_json::json!({"declared": false}),
-            ),
-            (
-                "exp:not-a-service".to_string(),
-                serde_json::json!({"declared": true}),
-            ),
-        ];
-        let edges = vec![
-            ("svc:gateway".to_string(), "svc:auth".to_string()),
-            ("svc:gateway".to_string(), "svc:api".to_string()),
-            ("svc:gateway".to_string(), "svc:auth".to_string()),
-            ("svc:api".to_string(), "db".to_string()),
-        ];
+    fn a_suggestion_holds_one_source_and_no_call_that_another_declares() {
+        let calls = [call("shop", "mail", 5, 0), call("db", "mail", 1, 0)];
 
-        let declared = declared_topology(&services, &edges);
+        let text =
+            super::suggest_topology(&two_sources(), &TopologySource::default(), &calls, "7d");
 
-        let mut gateway = service("gateway", &["auth", "api"]);
-        gateway.tier = Some("edge".into());
-        gateway.owner = Some("team-edge".into());
-        assert_eq!(
-            declared,
-            doc(vec![service("api", &[]), service("auth", &[]), gateway])
+        let suggested = parse_topology(&text).expect("parses");
+        assert_eq!(parsed(&suggested, "shop").depends_on, ["db"], "{text}");
+        assert_eq!(parsed(&suggested, "db").depends_on, ["mail"], "{text}");
+        assert!(
+            text.contains(
+                "# declared by another source: here because a new dependency names it\n\
+                 [[service]]\nname = \"mail\"\n"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("# new:"), "{text}");
+        assert_eq!(text.matches("# declared by another").count(), 1, "{text}");
+        assert!(
+            text.contains("# Left out: 1 service that only other sources declare."),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_file_of_a_named_source_says_how_to_import_it_again() {
+        let catalog = "catalog".parse().unwrap();
+        let text = super::suggest_topology(&two_sources(), &catalog, &[], "7d");
+
+        assert!(
+            text.contains("`tumult topology import --source catalog`"),
+            "{text}"
+        );
+        assert!(text.contains("what the source catalog declared"), "{text}");
+        assert_eq!(parse_topology(&text).expect("parses").services.len(), 2);
+        let one = suggest_topology(&doc(vec![service("a", &[])]), &[], "7d");
+        assert!(!one.contains("only other sources"), "{one}");
+    }
+
+    #[test]
+    fn a_source_with_no_service_and_no_new_call_says_so() {
+        let nobody = "nobody".parse().unwrap();
+        let text = super::suggest_topology(&two_sources(), &nobody, &[], "7d");
+
+        assert!(
+            text.contains("# Nothing to suggest: nobody declares no service,"),
+            "{text}"
         );
     }
 }

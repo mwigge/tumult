@@ -17,10 +17,12 @@ use tumult_lake::RegisteredDefinition;
 use crate::sql_util::with_reader;
 use crate::ApiState;
 
-/// JSON body: which registered definition, plus optional template variables.
+/// JSON body: which registered definition, or which candidate that has no
+/// draft yet, plus optional template variables.
 #[derive(Debug, Deserialize)]
 pub struct DryRunRequest {
-    registry_id: String,
+    registry_id: Option<String>,
+    candidate: Option<String>,
     #[serde(default)]
     vars: HashMap<String, String>,
     /// The environment of the run; `dev` when it is left out, as for a run.
@@ -30,7 +32,8 @@ pub struct DryRunRequest {
 }
 
 /// `POST /api/runs/dry-run` — what a run of a registered definition would
-/// do, with nothing started. The answer holds:
+/// do, with nothing started. A `candidate` in place of the `registry_id` is
+/// the dry run of the draft it would be, and keeps none. The answer holds:
 ///
 /// - `plan`: the resolved plan (title, estimate, baseline, hypothesis
 ///   probes, method steps in order, guards, rollbacks), the JSON counterpart
@@ -72,15 +75,22 @@ pub async fn dry_run(
             "environment is outside the principal's scopes",
         ));
     }
-    let def = super::registry_or_404(
-        &state,
-        &principal,
-        &req.registry_id,
-        Some(&*req.env),
-        req.target.as_deref(),
-    )
-    .await?;
-    super::require_runnable(&state, &def).await?;
+    let (env, target) = (&*req.env, req.target.as_deref());
+    let def = match (&req.registry_id, &req.candidate) {
+        (Some(id), None) => {
+            let def = super::registry_or_404(&state, &principal, id, Some(env), target).await?;
+            super::require_runnable(&state, &def).await?;
+            def
+        }
+        (None, Some(id)) => {
+            crate::drafts::definition_of(&state, &principal, id, env, target).await?
+        }
+        _ => {
+            return Err(crate::error::bad_request(
+                "name one of registry_id and candidate",
+            ))
+        }
+    };
     let answer = answer_of(&state, &principal, &req, &def).await?;
     log_the_dry_run(&principal, &def.id, &answer);
     Ok(Json(answer))
@@ -169,7 +179,7 @@ pub(crate) async fn plan_to_bind(
     }
     let tools = known
         .tools
-        .ok_or_else(|| refused("tool.not_ready", "the tools of the test can not be read"))?;
+        .ok_or_else(|| refused("tool.not_ready", "the tools of the test cannot be read"))?;
     let hash = tumult_ingest::execution_policy::execution_hash(&resolved, &injected)
         .map_err(crate::error::bad_request)?;
     Ok((hash, tools))
@@ -359,8 +369,8 @@ async fn context_of(
     let requester = principal
         .actor()
         .unwrap_or_else(|| crate::release::OPEN_REQUESTER.into());
-    let tier = judged.tier;
-    let starts_alone = judged.starts_alone(principal.is_an_agent());
+    let tier = judged.waits(agent).tier;
+    let starts_alone = judged.starts_alone(agent);
     let needs_another_person = place
         .needs_another_person()
         .filter(|_| starts_alone.is_none());

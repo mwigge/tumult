@@ -38,6 +38,23 @@ column agentic_runs 5 resilience_score DOUBLE NOT NULL
 column agentic_runs 6 trace_id VARCHAR NULL
 column agentic_runs 7 replay_id VARCHAR NULL
 constraint agentic_runs PRIMARY KEY(run_id)
+table alert_events
+column alert_events 1 id VARCHAR NOT NULL
+column alert_events 2 source VARCHAR NOT NULL
+column alert_events 3 environment VARCHAR NOT NULL
+column alert_events 4 fingerprint VARCHAR NOT NULL
+column alert_events 5 name VARCHAR NOT NULL
+column alert_events 6 service VARCHAR NULL
+column alert_events 7 severity VARCHAR NULL
+column alert_events 8 summary VARCHAR NULL
+column alert_events 9 started_at_ns BIGINT NOT NULL
+column alert_events 10 resolved_at_ns BIGINT NULL
+column alert_events 11 first_seen_ns BIGINT NOT NULL
+column alert_events 12 last_seen_ns BIGINT NOT NULL
+column alert_events 13 notices BIGINT NOT NULL
+column alert_events 14 sent_json VARCHAR NOT NULL
+column alert_events 15 connector VARCHAR NULL
+column alert_events 16 confirmed_ns BIGINT NULL
 table approval_decisions
 column approval_decisions 1 run_id VARCHAR NOT NULL
 column approval_decisions 2 approver VARCHAR NOT NULL
@@ -90,6 +107,22 @@ column autopilot_events 1 decision_id VARCHAR NOT NULL
 column autopilot_events 2 at_ns BIGINT NOT NULL
 column autopilot_events 3 kind VARCHAR NOT NULL
 column autopilot_events 4 detail JSON NOT NULL
+table connector_feeds
+column connector_feeds 1 connector VARCHAR NOT NULL
+column connector_feeds 2 environment VARCHAR NOT NULL
+column connector_feeds 3 feed VARCHAR NOT NULL
+column connector_feeds 4 read_to_ns BIGINT NULL
+column connector_feeds 5 last_try_ns BIGINT NOT NULL
+column connector_feeds 6 last_good_ns BIGINT NULL
+column connector_feeds 7 next_try_ns BIGINT NOT NULL
+column connector_feeds 8 failures BIGINT NOT NULL
+column connector_feeds 9 problem VARCHAR NULL
+column connector_feeds 10 note VARCHAR NULL
+column connector_feeds 11 facts BIGINT NOT NULL
+table connector_runs
+column connector_runs 1 connector VARCHAR NOT NULL
+column connector_runs 2 run_id VARCHAR NOT NULL
+column connector_runs 3 sent_at_ns BIGINT NOT NULL
 table entity_versions
 column entity_versions 1 entity_key VARCHAR NOT NULL
 column entity_versions 2 environment VARCHAR NOT NULL DEFAULT ''
@@ -160,6 +193,7 @@ column experiments 25 dora_scenarios VARCHAR NULL
 column experiments 26 requested_by VARCHAR NULL
 column experiments 27 approved_by VARCHAR NULL
 column experiments 28 break_glass_by VARCHAR NULL
+column experiments 29 planned_outages VARCHAR NULL
 table forecasts
 column forecasts 1 series_key VARCHAR NOT NULL
 column forecasts 2 model VARCHAR NOT NULL
@@ -240,6 +274,14 @@ column import_batches 2 source VARCHAR NOT NULL
 column import_batches 3 imported_at_ns BIGINT NOT NULL
 column import_batches 4 rows INTEGER NOT NULL
 column import_batches 5 label VARCHAR NULL
+table incident_causes
+column incident_causes 1 lei VARCHAR NOT NULL
+column incident_causes 2 incident_ref VARCHAR NOT NULL
+column incident_causes 3 symptom VARCHAR NOT NULL
+column incident_causes 4 words_json VARCHAR NOT NULL
+column incident_causes 5 text_sha256 VARCHAR NULL
+column incident_causes 6 confirmed_by VARCHAR NOT NULL
+column incident_causes 7 confirmed_at_ns BIGINT NOT NULL
 table incident_imports
 column incident_imports 1 import_id VARCHAR NOT NULL
 column incident_imports 2 lei VARCHAR NOT NULL
@@ -258,6 +300,11 @@ column incident_links 4 target VARCHAR NOT NULL
 column incident_links 5 added_by VARCHAR NOT NULL
 column incident_links 6 added_at_ns BIGINT NOT NULL
 column incident_links 7 import_id VARCHAR NULL
+table incident_texts
+column incident_texts 1 lei VARCHAR NOT NULL
+column incident_texts 2 incident_ref VARCHAR NOT NULL
+column incident_texts 3 title VARCHAR NOT NULL
+column incident_texts 4 post_mortem VARCHAR NULL
 table incident_versions
 column incident_versions 1 lei VARCHAR NOT NULL
 column incident_versions 2 incident_ref VARCHAR NOT NULL
@@ -271,6 +318,9 @@ column incident_versions 9 source VARCHAR NOT NULL
 column incident_versions 10 import_id VARCHAR NOT NULL
 column incident_versions 11 recorded_at_ns BIGINT NOT NULL
 column incident_versions 12 submitted_at_given BOOLEAN NULL DEFAULT true
+column incident_versions 13 environment VARCHAR NULL
+column incident_versions 14 tool_json VARCHAR NULL
+column incident_versions 15 text_asked_ns BIGINT NULL
 table load_results
 column load_results 1 experiment_id VARCHAR NOT NULL
 column load_results 2 tool VARCHAR NOT NULL
@@ -493,6 +543,40 @@ column nfr_verdicts 10 criticality VARCHAR NOT NULL
 column nfr_verdicts 11 recovered BOOLEAN NULL
 column nfr_verdicts 12 reason VARCHAR NULL
 column nfr_verdicts 13 slo_id VARCHAR NULL
+table outside_calls
+column outside_calls 1 source VARCHAR NOT NULL
+column outside_calls 2 environment VARCHAR NOT NULL
+column outside_calls 3 client VARCHAR NOT NULL
+column outside_calls 4 server VARCHAR NOT NULL
+column outside_calls 5 server_kind VARCHAR NULL
+column outside_calls 6 calls_per_s DOUBLE NULL
+column outside_calls 7 error_share DOUBLE NULL
+column outside_calls 8 p99_ns DOUBLE NULL
+column outside_calls 9 first_seen_ns BIGINT NOT NULL
+column outside_calls 10 last_seen_ns BIGINT NOT NULL
+column outside_calls 11 confirmed_ns BIGINT NOT NULL
+table outside_series_hourly
+column outside_series_hourly 1 source VARCHAR NOT NULL
+column outside_series_hourly 2 environment VARCHAR NOT NULL
+column outside_series_hourly 3 service VARCHAR NOT NULL
+column outside_series_hourly 4 series VARCHAR NOT NULL
+column outside_series_hourly 5 hour_ns BIGINT NOT NULL
+column outside_series_hourly 6 low DOUBLE NOT NULL
+column outside_series_hourly 7 mean DOUBLE NOT NULL
+column outside_series_hourly 8 high DOUBLE NOT NULL
+column outside_series_hourly 9 points BIGINT NOT NULL
+column outside_series_hourly 10 confirmed_ns BIGINT NOT NULL
+table outside_services
+column outside_services 1 source VARCHAR NOT NULL
+column outside_services 2 environment VARCHAR NOT NULL
+column outside_services 3 service VARCHAR NOT NULL
+column outside_services 4 remote_id VARCHAR NULL
+column outside_services 5 calls_per_s DOUBLE NULL
+column outside_services 6 error_share DOUBLE NULL
+column outside_services 7 p99_ns DOUBLE NULL
+column outside_services 8 first_seen_ns BIGINT NOT NULL
+column outside_services 9 last_seen_ns BIGINT NOT NULL
+column outside_services 10 confirmed_ns BIGINT NOT NULL
 table perf_verdicts
 column perf_verdicts 1 target VARCHAR NOT NULL
 column perf_verdicts 2 probe VARCHAR NOT NULL
@@ -774,6 +858,20 @@ column tokens 6 last_used_at_ns BIGINT NULL
 column tokens 7 revoked BOOLEAN NOT NULL
 column tokens 8 expires_at_ns BIGINT NULL
 column tokens 9 kind VARCHAR NULL DEFAULT 'api'
+column tokens 10 environment VARCHAR NULL
+table topology_dependencies
+column topology_dependencies 1 source VARCHAR NOT NULL
+column topology_dependencies 2 service VARCHAR NOT NULL
+column topology_dependencies 3 depends_on VARCHAR NOT NULL
+column topology_dependencies 4 position BIGINT NOT NULL
+column topology_dependencies 5 imported_at_ns BIGINT NULL
+table topology_services
+column topology_services 1 source VARCHAR NOT NULL
+column topology_services 2 service VARCHAR NOT NULL
+column topology_services 3 owner VARCHAR NULL
+column topology_services 4 tier VARCHAR NULL
+column topology_services 5 position BIGINT NOT NULL
+column topology_services 6 imported_at_ns BIGINT NULL
 table user_env_scopes
 column user_env_scopes 1 user_id VARCHAR NOT NULL
 column user_env_scopes 2 environment VARCHAR NOT NULL
@@ -878,7 +976,7 @@ view column experiment_runs 4 ended_at_ns BIGINT
 view column experiment_runs 5 duration_ns BIGINT
 view column experiment_runs 6 outcome_status VARCHAR
 view column experiment_runs 7 hypothesis_met BOOLEAN
-view incident_latest | WITH ranked AS (SELECT lei, incident_ref, stage, submitted_at_ns, fields_json, records_json, row_number() OVER (PARTITION BY lei, incident_ref ORDER BY CASE WHEN ((stage = 'initial')) THEN (1) WHEN ((stage = 'intermediate')) THEN (2) WHEN ((stage = 'final')) THEN (3) WHEN ((stage = 'reclassified')) THEN (4) ELSE 0 END DESC, submitted_at_ns DESC, recorded_at_ns DESC, rowid DESC) AS newness FROM incident_versions), newest_fields AS (SELECT r.lei, r.incident_ref, f."key", f."value" FROM ranked AS r , json_each(r.fields_json) AS f QUALIFY (row_number() OVER (PARTITION BY r.lei, r.incident_ref, f."key" ORDER BY r.newness) = 1)), merged AS (SELECT lei, incident_ref, json_group_object("key", "value") AS fields_json FROM newest_fields GROUP BY lei, incident_ref) SELECT r.lei, r.incident_ref, arg_min(r.stage, r.newness) AS stage, (arg_min(r.stage, r.newness) != 'reclassified') AS major, arg_min(r.submitted_at_ns, r.newness) AS submitted_at_ns, count_star() AS versions, COALESCE(any_value(m.fields_json), '{}') AS fields_json, COALESCE(arg_min(r.records_json, r.newness) FILTER (WHERE (r.records_json != '[]')), '[]') AS records_json FROM (ranked AS r LEFT JOIN merged AS m ON (((r.lei = m.lei) AND (r.incident_ref = m.incident_ref)))) GROUP BY r.lei, r.incident_ref
+view incident_latest | WITH ranked AS (SELECT lei, incident_ref, stage, submitted_at_ns, fields_json, records_json, row_number() OVER (PARTITION BY lei, incident_ref ORDER BY CASE WHEN ((stage = 'initial')) THEN (1) WHEN ((stage = 'intermediate')) THEN (2) WHEN ((stage = 'final')) THEN (3) WHEN ((stage = 'reclassified')) THEN (4) ELSE 0 END DESC, submitted_at_ns DESC, recorded_at_ns DESC, rowid DESC) AS newness FROM incident_versions WHERE ("source" = 'dora-its')), newest_fields AS (SELECT r.lei, r.incident_ref, f."key", f."value" FROM ranked AS r , json_each(r.fields_json) AS f QUALIFY (row_number() OVER (PARTITION BY r.lei, r.incident_ref, f."key" ORDER BY r.newness) = 1)), merged AS (SELECT lei, incident_ref, json_group_object("key", "value") AS fields_json FROM newest_fields GROUP BY lei, incident_ref) SELECT r.lei, r.incident_ref, arg_min(r.stage, r.newness) AS stage, (arg_min(r.stage, r.newness) != 'reclassified') AS major, arg_min(r.submitted_at_ns, r.newness) AS submitted_at_ns, count_star() AS versions, COALESCE(any_value(m.fields_json), '{}') AS fields_json, COALESCE(arg_min(r.records_json, r.newness) FILTER (WHERE (r.records_json != '[]')), '[]') AS records_json FROM (ranked AS r LEFT JOIN merged AS m ON (((r.lei = m.lei) AND (r.incident_ref = m.incident_ref)))) GROUP BY r.lei, r.incident_ref
 view column incident_latest 1 lei VARCHAR
 view column incident_latest 2 incident_ref VARCHAR
 view column incident_latest 3 stage VARCHAR
@@ -920,4 +1018,4 @@ view column run_roots 25 span_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 26 resource_attrs MAP(VARCHAR, VARCHAR)
 view column run_roots 27 events JSON
 view column run_roots 28 journal_only BOOLEAN
-schema_meta version 37
+schema_meta version 43

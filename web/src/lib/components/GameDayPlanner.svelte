@@ -239,7 +239,7 @@
                                     {step.name}
                                     {#if recovers[step.registryId] === false}
                                         <span class="hint" data-testid="step-no-recovery">
-                                            It has no steady state, so it can not show a recovery.
+                                            It has no steady state, so it cannot show a recovery.
                                             The recovery score leaves it out.
                                         </span>
                                     {/if}

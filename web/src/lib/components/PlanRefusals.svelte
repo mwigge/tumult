@@ -26,7 +26,7 @@
         </b>
         <ul>
             {#each refusals as refusal, i (i)}
-                {@const words = refusalWords(refusal)}
+                {const words = $derived(refusalWords(refusal))}
                 <li>
                     {words.what}
                     {words.todo}

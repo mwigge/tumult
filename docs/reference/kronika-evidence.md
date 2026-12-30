@@ -30,7 +30,7 @@ Route `/`. How did the runs of the last day or weeks go?
 | Part | What it shows | Data from |
 |---|---|---|
 | Cards | Five counts of the runs that started in the range, with the change against the range before | `GET /api/overview`; [`run_roots`, `run_completions`](../operate/lake-tables.md#the-views), [`spans`](../operate/lake-tables.md#telemetry) |
-| Runs per day | At `24h`, one bar a day split by outcome. At `7d` and `14d`, a calendar coloured by the number of runs a day | `GET /api/overview` |
+| Runs per day | At `24h`, one bar a day split by outcome. The failed part has stripes. At `7d` and `14d`, a calendar coloured by the number of runs a day | `GET /api/overview` |
 | Fault injections | A pie of fault steps by kind and plugin | `GET /api/overview` |
 | Target systems | The ten targets with the most runs, with the run pass rate of each | `GET /api/overview` |
 
@@ -49,7 +49,9 @@ Route `/`. How did the runs of the last day or weeks go?
   not checked after the method. So the two rates add up to 100 % when no
   run failed or halted.
 - The small number on a card is a count, percentage points (`pp`) for a
-  rate, or seconds.
+  rate, or seconds. The arrow says up or down, and a word says `better`,
+  `worse` or `no change`: more deviations are worse, more covered targets are
+  better. More or fewer experiments are neither.
 - A run is on the target list when its experiment names its target.
 
 - **API:** `GET /api/overview`.
@@ -61,12 +63,15 @@ and how resilient is each target?
 
 ![Resilience: objectives, telemetry contract and resilience score](../images/3.0/screenshots/posture-score.png)
 
+![The suggested test at the top of Resilience: stop demo-postgres without warning, and start it again after 2 seconds](../images/3.1.4/screenshots/suggested-tests.png)
+
 | Part | What it shows | Data from |
 |---|---|---|
-| Top risks | Findings of the passive risk scan, with an inline accept. **make this test** drafts a test that fits the target, or opens the registered experiment to run again (Operator). It shows only where Tumult can make one: else one line says what to do, and **why** gives the whole reason. **pick the fault yourself** opens Author with the target filled in | `GET /api/risks`, `POST /api/risks/{id}/recommend`; runs, [`nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence), [`manual_experiments`, `manual_exercise_plans`](../operate/lake-tables.md#manual-records), `org.yaml` |
+| Suggested tests from alerts and incidents | One for each [kind of alert](../guides/alert-to-test.md) on each service: what the test does, when it passes, and how many alerts and incidents came. **See the test** opens [its page](kronika-runs.md#draft), and **Put away** hides it with a reason until it happens again (Operator) | `GET /api/alerts/suggestions`, `POST /api/alerts/suggestions/{id}/put-away`; [`alert_events`](../operate/lake-tables.md#telemetry), writes [`risk_suppressions`](../operate/lake-tables.md#analysis) |
+| Top risks | Findings of the passive risk scan, with an inline accept. Of more than 20 it shows the first 15, and **Show all** the rest. **make this test** drafts a test that fits the target, or opens the registered experiment to run again (Operator). It shows only where Tumult can make one: else one line says what to do, and **why** gives the whole reason. **pick the fault yourself** opens Author with the target filled in | `GET /api/risks`, `POST /api/risks/{id}/recommend`; runs, [`nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence), [`manual_experiments`, `manual_exercise_plans`](../operate/lake-tables.md#manual-records), `org.yaml` |
 | Accept a risk | Hides a finding for a while, with a reason (Operator) | `POST /api/risks/{id}/suppress`; writes [`risk_suppressions`](../operate/lake-tables.md#analysis) |
-| Coverage heatmap and radar | The four disciplines per target | `GET /api/posture` |
-| Objectives heatmap | Each objective coloured by its margin | `GET /api/posture`; [`nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence) |
+| Coverage gaps | A table: [which kind of test ran on which target, and when](#read-the-coverage-gaps) | `GET /api/risks` |
+| Objectives | A table: the verdict of each objective in the last run of its experiment, its margin, what was observed and the limit. What is breached comes first | `GET /api/posture`; [`nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Compliance trend | The [compliance score](kronika-shared.md#the-scores) over 14 days | `GET /api/scores/tree`; [`run_roots`](../operate/lake-tables.md#the-views), `manual_experiments` |
 | Telemetry contract | Which services follow the OpenTelemetry naming contract | `GET /api/otel/conformance`; [`spans`](../operate/lake-tables.md#telemetry) |
 | Resilience score | The score per target | `GET /api/posture` |
@@ -75,7 +80,29 @@ and how resilient is each target?
 
 - **API:** `GET /api/risks`, `GET /api/posture`, `GET /api/scores/tree`,
   `GET /api/otel/conformance`, `POST /api/risks/{id}/suppress`,
-  `POST /api/risks/{id}/recommend`.
+  `POST /api/risks/{id}/recommend`, `GET /api/alerts/suggestions`,
+  `POST /api/alerts/suggestions/{id}/put-away`.
+
+#### Read the coverage gaps
+
+A row is a target. A column is a kind of test. Each cell says its state in a
+word and a sign:
+
+| Sign | State | What it means |
+|---|---|---|
+| ✓ | covered | A test ran in the last 30 days. It may have passed or failed. |
+| ▲ | stale | The last run is older than 30 days. Run the test again. |
+| × | missing | No test of this kind ever ran on the target. |
+
+- A covered or a stale cell also says when the last run was, and how many
+  runs there are.
+- The row **Targets covered** counts the covered targets of each kind.
+- The target with most gaps comes first. A stale cell is a gap too.
+- With more than 20 targets the table shows the first 15. **Show all** shows the rest.
+- On a phone the table scrolls sideways, and the name of the target stays in
+  view.
+
+To close a gap, look for its target under **Top risks**.
 
 #### Findings about recovery
 
@@ -121,16 +148,19 @@ verdict is made.
 
 ![Performance: the stored verdicts of one target](../images/3.0/screenshots/performance-verdicts.png)
 
+![The panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up](../images/3.1.4/screenshots/odd-behaviour.png)
+
 | Part | What it shows | Data from |
 |---|---|---|
+| Odd behaviour and limits | Which services are not as usual or will reach a limit. Not shown when no [connected tool](../operate/connect-your-tools.md) sends hourly numbers. A demo shows [three made-up services](../guides/odd-behaviour.md#see-it-in-the-demo). See [See odd behaviour early](../guides/odd-behaviour.md) | `GET /api/odd-behaviour`; `outside_series_hourly` |
 | Target picker | The targets with runs | `GET /api/perf`; [`run_roots`](../operate/lake-tables.md#the-views) |
 | Verdict | Two versions, the difference at the compared quantile with its confidence interval | `GET /api/perf/{target}`; [`load_results`, `probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence), [`service_version_sightings`](../operate/lake-tables.md#telemetry) |
 | Distribution and tables | The latency of each `service.version` of the target in one environment | `GET /api/perf/{target}` |
 | Stored verdicts | The verdicts an operator stored | `GET /api/perf/{target}`; [`perf_verdicts`](../operate/lake-tables.md#analysis) |
 | Store a verdict | Keeps the verdict on show (Operator) | `POST /api/perf/{target}/verdicts`; writes `perf_verdicts` |
 
-- **API:** `GET /api/perf`, `GET /api/perf/{target}`,
-  `POST /api/perf/{target}/verdicts`.
+- **API:** `GET /api/odd-behaviour`, `GET /api/perf`,
+  `GET /api/perf/{target}`, `POST /api/perf/{target}/verdicts`.
 
 ### Scores
 
@@ -164,7 +194,7 @@ shows the data model of the score.
 |---|---|---|
 | Heatmap | DORA articles against **Functions** or **Org units**; `/scores?view=dora&by=org` opens it by org unit | `GET /api/dora`; runs, [`manual_experiments`](../operate/lake-tables.md#manual-records), [`ict_functions`, `incident_versions`, `roi_imports`](../operate/lake-tables.md#the-register-the-score-and-dora), [`slo_definitions`](../operate/lake-tables.md#slos) |
 | Evidence drawer | Expected against actual evidence of one row, with each incident, SLO or import a feed row read; an SLO links its [SLO detail](kronika-recovery.md#slo-detail) | `GET /api/dora/{article}` |
-| Maturity level | The level from 1 to 5, the component that caps it, and four quarters of history | `GET /api/maturity`; [`maturity_daily`](../operate/lake-tables.md#the-register-the-score-and-dora) |
+| Maturity level | The level from 1 to 5 on a ring that names the level and the target, the component that caps it, and four quarters of history | `GET /api/maturity`; [`maturity_daily`](../operate/lake-tables.md#the-register-the-score-and-dora) |
 | Plan scenarios | For each critical or important function, which scenarios of RTS 2024/1774 passed, failed, are overdue or were never tested | `GET /api/dora` |
 | Feeds | Each feed of the score, connected or not, with the reason; the incident feed links [Incidents](kronika-recovery.md#incidents), the SLO feed [SLOs](kronika-recovery.md#slos) | `GET /api/dora` |
 | Downloads | **Download B_06.01**, and links to the DORA exports under `/api/dora/export/` | `GET /api/roi/b_06.01.csv`; `org.yaml`. See [Exports](../guides/dora-exports.md) |

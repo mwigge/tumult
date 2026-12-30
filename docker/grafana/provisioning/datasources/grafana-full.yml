@@ -1,7 +1,4 @@
 # Datasources for the Grafana full stack (docker-compose.grafana-full.yml).
-# Loaded by any Grafana mounting this provisioning directory; in the
-# classic profile these point at hosts that don't exist there, which is
-# harmless (they only error when queried).
 apiVersion: 1
 
 datasources:
@@ -10,6 +7,7 @@ datasources:
     type: prometheus
     access: proxy
     url: http://mimir:9009/prometheus
+    isDefault: true
     editable: false
     jsonData:
       timeInterval: 5s
@@ -26,6 +24,7 @@ datasources:
       tracesToLogsV2:
         datasourceUid: tumult-loki
         filterByTraceID: true
+      # The calls that Tempo counted and wrote to Mimir (tempo.yaml).
       serviceMap:
         datasourceUid: tumult-mimir
 

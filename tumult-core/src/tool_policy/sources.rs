@@ -50,7 +50,7 @@ impl std::fmt::Display for SourceRule {
                  secret_sources"
             }
             Self::FileNotReadable => {
-                "the file can not be read from a secret folder of this server; the log of the \
+                "the file cannot be read from a secret folder of this server; the log of the \
                  service says why"
             }
         })
@@ -237,9 +237,25 @@ fn read_once(
     reader: u32,
     roots: &super::roots::Roots,
 ) -> Result<String, Unread> {
+    read_at(
+        || {
+            guard_listed(folder, reader, roots)?;
+            resolve_below(folder, rest, reader)
+        },
+        reader,
+        |_| Ok(()),
+    )
+}
+
+/// The text of the file that `resolve` finds, for the user `reader`, when
+/// `judge` takes the open file: see [`read_once`].
+fn read_at(
+    resolve: impl Fn() -> Result<PathBuf, Unread>,
+    reader: u32,
+    judge: impl Fn(&std::fs::Metadata) -> Result<(), String>,
+) -> Result<String, Unread> {
     use std::io::Read as _;
-    guard_listed(folder, reader, roots)?;
-    let real = resolve_below(folder, rest, reader)?;
+    let real = resolve()?;
     let file = open_no_follow(&real)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() {
@@ -258,8 +274,8 @@ fn read_once(
             "it has more than one name: a hard link can lead to it from elsewhere".into(),
         ));
     }
-    guard_listed(folder, reader, roots)?;
-    let again = resolve_below(folder, rest, reader)?;
+    judge(&metadata)?;
+    let again = resolve()?;
     let now = std::fs::metadata(&again)?;
     if !same_file(&metadata, &now) {
         return Err(Unread::Moved("the file changed while it was read".into()));
@@ -270,6 +286,66 @@ fn read_once(
         return Err(format!("it is larger than {SECRET_FILE_CAP} bytes").into());
     }
     String::from_utf8(bytes).map_err(|_| Unread::Refused("it is not UTF-8 text".into()))
+}
+
+/// The text of the key file at `path`, for the user that runs this code:
+/// the file in which an operator keeps the key to another tool. It is no
+/// secret of a run, so it needs no folder of `secret_sources`, and should
+/// not lie in one: a run may read the files there.
+///
+/// The path is walked from the root, name by name, as the path below a
+/// secret folder is. The file is a regular one of root or this user, of at
+/// most [`SECRET_FILE_CAP`] bytes, that nobody else may write. Everyone
+/// else may not read it; its group may when root owns it, as a secret that
+/// Kubernetes mounts for a service.
+///
+/// # Errors
+///
+/// The reason, with no word of the text of the file.
+pub fn read_key_file(path: &Path) -> Result<String, String> {
+    if !path.is_absolute() {
+        return Err("it is not an absolute path".into());
+    }
+    let start = path.ancestors().last().unwrap_or(path);
+    let rest = path.strip_prefix(start).unwrap_or(path);
+    let root = std::fs::canonicalize(start).map_err(|error| error.to_string())?;
+    read_until_it_stands(|| {
+        read_at(
+            || resolve_below(&root, rest, reader()),
+            reader(),
+            not_open_to_others,
+        )
+    })
+}
+
+/// Refuse a key file that others may read.
+fn not_open_to_others(metadata: &std::fs::Metadata) -> Result<(), String> {
+    if open_to_others(metadata) {
+        return Err("others than its owner may read it".into());
+    }
+    Ok(())
+}
+
+/// Whether the file of `metadata` is open to others.
+fn open_to_others(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        mode_is_open(metadata.mode(), metadata.uid())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        false
+    }
+}
+
+/// Whether a file with the mode `mode` of the user `owner` is open to
+/// others: everyone has a right to it, or its group has and root does not
+/// own it.
+#[cfg_attr(not(unix), allow(dead_code))]
+fn mode_is_open(mode: u32, owner: u32) -> bool {
+    mode & 0o007 != 0 || (mode & 0o070 != 0 && owner != 0)
 }
 
 /// Judge the listed folder at its real path `real`, for the user
@@ -528,6 +604,8 @@ fn read_in(
 
 #[cfg(all(test, unix))]
 mod folder_tests;
+#[cfg(all(test, unix))]
+mod key_file_tests;
 
 #[cfg(test)]
 mod every_platform_tests {

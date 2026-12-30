@@ -1,13 +1,12 @@
 # Tumult Observability Platform
 #
-# SigNoz standalone (all-in-one) + Tumult OTel Collector.
+# SigNoz (three official images) + the OTel Collector of Tumult.
 #
 # Architecture:
 #   Tumult CLI → tumult-collector (:14317)
-#     → SigNoz standalone (:4317) → signoz_index_v3 → SigNoz UI (:3301)
-#     → ClickHouse (otel_traces — standard schema for DuckDB/analytics)
-#     → File export (JSONL for offline analysis)
-#     → Prometheus (host + APM span metrics on :18889)
+#     → signoz-ingester (:4317) → signoz-clickhouse → SigNoz UI (:3301)
+#     → signoz-clickhouse (otel_traces — standard schema for DuckDB/analytics)
+#     → Prometheus endpoint (host + APM span metrics on :18889)
 #
 # Usage:
 #   # Full platform (chaos targets + observability)
@@ -19,43 +18,145 @@
 #
 # UIs:
 #   SigNoz:     http://localhost:3301   (traces, metrics, logs, dashboards)
-#   Prometheus: http://localhost:18889  (tumult-collector host + APM metrics)
+#   Prometheus: http://localhost:18889/metrics  (host + APM metrics, for a scraper)
 #   Health:     http://localhost:13133  (tumult-collector health)
 #
-# First run: SigNoz will ask you to create an account (local, no external auth).
+# The first start takes a few minutes: SigNoz makes its tables. Sign in as
+# admin@tumult.local with the password Tumult-local-1, or set SIGNOZ_EMAIL
+# and SIGNOZ_PASSWORD before the first start.
 #
-# Optional classic profile (Jaeger + Prometheus + Grafana):
-#   docker compose -f docker-compose.yml \
-#     -f docker-compose.observability.yml --profile classic up -d
+# For Grafana, use docker-compose.grafana-full.yml.
 
 services:
-  # ══════════════════════════════════════════════════════════════
-  # SigNoz Standalone — all-in-one (ZooKeeper + ClickHouse +
-  # Schema Migrator + OTel Collector + UI)
-  # ══════════════════════════════════════════════════════════════
-
-  signoz:
-    image: ghcr.io/aetherall/signoz-standalone:latest
-    ports:
-      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:3301:8080"    # SigNoz UI
-      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:4317:4317"    # OTLP gRPC (SigNoz collector)
-      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:4318:4318"    # OTLP HTTP
+  # ── SigNoz — observability UI (traces + metrics + logs + dashboards) ──
+  # The official images, as three services:
+  #   signoz-clickhouse  the database that holds the telemetry
+  #   signoz-ingester    the collector of SigNoz: makes the tables of the
+  #                      database, then takes OTLP and writes to it
+  #   signoz             the UI and its API
+  # docker-compose.demo.yml has the same three; a test keeps them equal.
+  signoz-clickhouse:
+    build:
+      context: ./signoz
+    environment:
+      # One process, so a stop reaches the server.
+      CLICKHOUSE_WATCHDOG_ENABLE: "0"
     volumes:
-      - signoz-clickhouse-data:/var/lib/clickhouse
-      - signoz-data:/var/lib/signoz
+      - signoz-telemetry:/var/lib/clickhouse
+      - ./signoz/clickhouse.yaml:/etc/clickhouse-server/signoz.yaml:ro
+      - ./signoz/functions.yaml:/etc/clickhouse-server/signoz-functions.yaml:ro
+    # The image runs as the user clickhouse. It writes its data and /tmp.
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null 2>&1 || exit 1"]
-      interval: 15s
-      timeout: 10s
-      retries: 20
-      start_period: 90s
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     deploy:
       resources:
         limits:
           cpus: "4"
-          memory: 4G
+          memory: 2560M
     networks:
       - tumult-e2e
+    restart: unless-stopped
+
+  signoz-ingester:
+    image: signoz/signoz-otel-collector:v0.166.1@sha256:37728d9a46b237901b0a407ca57d21d500089e54c0c3e7e8b63ed95c545ec208
+    ports:
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:4317:4317"    # OTLP gRPC (SigNoz collector)
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:4318:4318"    # OTLP HTTP
+    # The first start makes the tables, which takes two minutes or more. A
+    # later start finds them and takes seconds.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        /signoz-otel-collector migrate ready
+        /signoz-otel-collector migrate bootstrap
+        /signoz-otel-collector migrate sync up
+        /signoz-otel-collector migrate async up
+        exec /signoz-otel-collector --config=/etc/signoz/ingester.yaml
+    environment:
+      SIGNOZ_OTEL_COLLECTOR_CLICKHOUSE_DSN: tcp://signoz-clickhouse:9000
+      SIGNOZ_OTEL_COLLECTOR_TIMEOUT: 10m
+      # It cleans up before it reaches the limit of the container, and then
+      # refuses data for a moment (memory_limiter in ingester.yaml).
+      GOMEMLIMIT: 400MiB
+    volumes:
+      - ./signoz/ingester.yaml:/etc/signoz/ingester.yaml:ro
+    # The image runs as user 10001, and writes no file.
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      # The port that takes the telemetry opens when the tables are there.
+      test: ["CMD", "/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/4317"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 600s
+    depends_on:
+      signoz-clickhouse:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 512M
+    networks:
+      - tumult-e2e
+    restart: unless-stopped
+
+  signoz:
+    image: signoz/signoz-community:v0.157.2@sha256:279dd7f4d6d69c988efe5f2f7e42a153eaca770cf57e3bb11ff03f2d4404ec7e
+    ports:
+      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:3301:8080"    # SigNoz UI
+    environment:
+      SIGNOZ_TELEMETRYSTORE_CLICKHOUSE_DSN: tcp://signoz-clickhouse:9000
+      SIGNOZ_SQLSTORE_SQLITE_PATH: /var/lib/signoz/signoz.db
+      # The first account, so SigNoz asks for no sign-up in the browser.
+      # Its password has 12 characters or more, with an upper case letter, a
+      # lower case letter, a digit and a sign. The one given here is for
+      # LOCAL TESTING ONLY.
+      SIGNOZ_USER_ROOT_ENABLED: "true"
+      SIGNOZ_USER_ROOT_EMAIL: ${SIGNOZ_EMAIL:-admin@tumult.local}
+      SIGNOZ_USER_ROOT_PASSWORD: ${SIGNOZ_PASSWORD:-Tumult-local-1}
+      # SigNoz sends no report of its use to its makers from here.
+      SIGNOZ_STATSREPORTER_ENABLED: "false"
+      SIGNOZ_ANALYTICS_ENABLED: "false"
+      # It would write a list of its running queries to its own folder.
+      SIGNOZ_PROMETHEUS_ACTIVE__QUERY__TRACKER_ENABLED: "false"
+    volumes:
+      - signoz-settings:/var/lib/signoz
+    # The image starts as root, and Docker gives root the new volume. It has
+    # no right of root beyond that, and writes that volume and /tmp only.
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+    depends_on:
+      signoz-clickhouse:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 512M
+    networks:
+      - tumult-e2e
+    restart: unless-stopped
 
   # ══════════════════════════════════════════════════════════════
   # Tumult OTel Collector — contrib image with custom config
@@ -69,7 +170,7 @@ services:
   # This collector forwards to SigNoz on :4317.
 
   tumult-collector:
-    image: otel/opentelemetry-collector-contrib:0.114.0
+    image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     volumes:
       - ./tumult-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
@@ -91,61 +192,17 @@ services:
     depends_on:
       signoz:
         condition: service_healthy
+      signoz-ingester:
+        condition: service_healthy
     environment:
-      CLICKHOUSE_ENDPOINT: "tcp://signoz:9000"
-      SIGNOZ_ENDPOINT: "signoz:4317"
-    networks:
-      - tumult-e2e
-
-  # ══════════════════════════════════════════════════════════════
-  # CLASSIC PROFILE: Jaeger + Prometheus + Grafana (optional)
-  # Activate with: --profile classic
-  # ══════════════════════════════════════════════════════════════
-
-  jaeger:
-    image: jaegertracing/all-in-one:1.56
-    profiles: ["classic"]
-    ports:
-      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:16686:16686"
-    environment:
-      - COLLECTOR_OTLP_ENABLED=true
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:16686/ >/dev/null 2>&1"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-    networks:
-      - tumult-e2e
-
-  prometheus:
-    image: prom/prometheus:v2.51.0
-    profiles: ["classic"]
-    ports:
-      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:19090:9090"
-    volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    networks:
-      - tumult-e2e
-
-  grafana:
-    image: grafana/grafana:10.4.0
-    profiles: ["classic"]
-    ports:
-      - "${TUMULT_BIND_ADDRESS:-127.0.0.1}:13000:3000"
-    environment:
-      # LOCAL TESTING ONLY — do not expose. Hardcoded demo credential for the
-      # throwaway classic-profile Grafana; never reuse outside this stack.
-      - GF_SECURITY_ADMIN_PASSWORD=tumult
-      - GF_AUTH_ANONYMOUS_ENABLED=true
-      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
-    volumes:
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      CLICKHOUSE_ENDPOINT: "tcp://signoz-clickhouse:9000"
+      SIGNOZ_ENDPOINT: "signoz-ingester:4317"
     networks:
       - tumult-e2e
 
 volumes:
-  signoz-clickhouse-data:
-  signoz-data:
+  signoz-telemetry:
+  signoz-settings:
 
 networks:
   tumult-e2e:

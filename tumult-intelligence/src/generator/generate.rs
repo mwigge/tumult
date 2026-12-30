@@ -2,18 +2,27 @@
 //! that a rule says is worth a run, with where each value of its draft came
 //! from, why it is suggested, what it would prove and the tier its run gets.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use tumult_core::tool_policy::{Rule, Seat, ToolPolicy, Verdict};
 use tumult_ingest::approvals::{classify, introspect, TierInput};
 use tumult_plugin::discovery::DiscoveryReport;
 
+use super::alerts::{
+    no_test, not_known, seen_in, tested_at_ns, tested_since, AlertSuggestion, AlertSuggestions,
+    FromAlerts, Seen, Symptom,
+};
+use super::causes::{TestOfCause, TestState};
 use super::draft::{draft, Draft, SetArgument, Step};
 use super::fit::{FitEntry, FitTable, MaySet, Property, TargetClass};
 use super::knowledge::{Knowledge, Peak};
 use super::load;
-use super::rules::{fire, peak_without_load_test, Facts, Fired};
+use super::refusal::Refusal;
+use super::rules::{
+    alerted_without_test, busiest_minute, fire, last_load_on, peak_without_load_test, Facts, Fired,
+};
+use super::summary::Summary;
 use super::target::{Known, Target};
 
 /// What a candidate would prove.
@@ -42,6 +51,8 @@ pub struct Candidate {
     /// The same for the same target, environment and fault, so a caller can
     /// ask for the draft of it later.
     pub id: String,
+    /// What it does, in the words that every reader gets.
+    pub summary: Summary,
     /// `fault` or `load`.
     pub kind: &'static str,
     /// The id of the target node.
@@ -87,7 +98,7 @@ pub struct NotOffered {
     pub target: String,
     /// `plugin::function`, or empty when no fault fits the target at all.
     pub function: String,
-    pub reason: String,
+    pub reason: Refusal,
 }
 
 /// How many candidates the generator builds when no limit is asked.
@@ -126,6 +137,14 @@ impl Acts<'_> {
     }
 }
 
+/// What the generator reads: which faults fit, what the lake knows, and what
+/// the alerts and the incidents in it say.
+struct Read<'a> {
+    table: &'a FitTable,
+    knowledge: &'a Knowledge,
+    seen: &'a [Seen<'a>],
+}
+
 /// One fault or load on one target that a rule fired for, before its draft.
 struct Ranked<'a> {
     target: &'a Target,
@@ -158,7 +177,7 @@ pub enum NotDrafted {
     /// for it any more.
     NoSuchCandidate,
     /// The candidate gives no draft with these values. The reason.
-    Refused(String),
+    Refused(Refusal),
 }
 
 /// The candidates for `targets` from the faults of `table`, by what
@@ -180,10 +199,16 @@ pub fn generate(
 ) -> Generated {
     let targets = in_order(targets);
     let knowledge = knowledge.clone().sorted();
+    let seen = seen_in(table, &knowledge);
+    let read = Read {
+        table,
+        knowledge: &knowledge,
+        seen: &seen,
+    };
     let mut generated = Generated::default();
     let mut ranked = Vec::new();
     for target in &targets {
-        ranked_of(target, table, &knowledge, &mut ranked, &mut generated);
+        ranked_of(target, &read, &mut ranked, &mut generated);
     }
     ranked.sort_by(|a, b| {
         a.rank()
@@ -208,7 +233,7 @@ pub fn generate(
             Ok(candidate) => generated.candidates.push(candidate),
             Err(reason) => generated
                 .not_offered
-                .push(not_offered(fault.target, id, &reason)),
+                .push(not_offered(fault.target, id, reason)),
         }
     }
     generated.not_offered.sort();
@@ -232,15 +257,15 @@ pub fn draft_of(
 ) -> Result<Candidate, NotDrafted> {
     let targets = in_order(targets);
     let knowledge = knowledge.clone().sorted();
+    let seen = seen_in(table, &knowledge);
+    let read = Read {
+        table,
+        knowledge: &knowledge,
+        seen: &seen,
+    };
     let mut ranked = Vec::new();
     for target in &targets {
-        ranked_of(
-            target,
-            table,
-            &knowledge,
-            &mut ranked,
-            &mut Generated::default(),
-        );
+        ranked_of(target, &read, &mut ranked, &mut Generated::default());
     }
     let fault = ranked
         .into_iter()
@@ -248,6 +273,238 @@ pub fn draft_of(
         .ok_or(NotDrafted::NoSuchCandidate)?;
     candidate(fault.target, fault.acts, table, plugins, fault.why, values)
         .map_err(NotDrafted::Refused)
+}
+
+/// What the alerts and the incidents of `knowledge` lead to: for each symptom on each service,
+/// the first test of the table that gives a draft, or why there is none. The
+/// drafts pass the checks of those of [`generate`], and have the same ids.
+#[must_use]
+pub fn from_alerts(
+    targets: &[Target],
+    table: &FitTable,
+    knowledge: &Knowledge,
+    plugins: &DiscoveryReport,
+) -> AlertSuggestions {
+    let targets = in_order(targets);
+    let knowledge = knowledge.clone().sorted();
+    let seen = seen_in(table, &knowledge);
+    let came_of = |one: &Seen<'_>| {
+        let is_it = |target: &&Target| {
+            target.label == one.service
+                && target.environment.as_deref() == Some(one.environment.as_str())
+        };
+        let its_targets: Vec<&Target> = targets.iter().filter(is_it).collect();
+        // The reasons are of this symptom alone, so no other one is read.
+        let read = Read {
+            table,
+            knowledge: &knowledge,
+            seen: std::slice::from_ref(one),
+        };
+        came_of_it(one, &its_targets, &read, plugins)
+    };
+    let all = seen
+        .iter()
+        .map(|one| AlertSuggestion::new(one.clone(), came_of(one)))
+        .collect();
+    AlertSuggestions {
+        all,
+        symptoms: table.symptoms.clone(),
+    }
+}
+
+/// What came of the alerts `seen` on `targets`, which are their service.
+fn came_of_it(
+    seen: &Seen<'_>,
+    targets: &[&Target],
+    read: &Read<'_>,
+    plugins: &DiscoveryReport,
+) -> FromAlerts {
+    if seen.is_put_away() {
+        return FromAlerts::PutAway;
+    }
+    if seen.is_tested() {
+        return FromAlerts::NoTest(tested_since(&seen.alerted));
+    }
+    if targets.is_empty() {
+        return FromAlerts::NoTest(not_known());
+    }
+    let mut ranked = Vec::new();
+    let mut left_out = Generated::default();
+    for target in targets {
+        ranked_of(target, read, &mut ranked, &mut left_out);
+    }
+    let not_offered = left_out.not_offered.into_iter();
+    let refused = not_offered.map(|not| not.reason).collect();
+    match first_test(seen.symptom, &ranked, refused, read.table, plugins) {
+        Ok(candidate) => FromAlerts::Suggested(Box::new(candidate)),
+        Err(refused) => FromAlerts::NoTest(no_test(seen.symptom, &refused)),
+    }
+}
+
+/// The first test of `symptom` that is in `ranked` and gives a draft. Else
+/// `refused` with why the others give none.
+fn first_test(
+    symptom: &Symptom,
+    ranked: &[Ranked<'_>],
+    mut refused: BTreeSet<Refusal>,
+    table: &FitTable,
+    plugins: &DiscoveryReport,
+) -> Result<Candidate, BTreeSet<Refusal>> {
+    for test in &symptom.tests {
+        for one in ranked {
+            if one.acts.function() != test.function {
+                continue;
+            }
+            let why = one.why.clone();
+            match candidate(one.target, one.acts, table, plugins, why, &BTreeMap::new()) {
+                Ok(candidate) => return Ok(candidate),
+                Err(reason) => {
+                    refused.insert(reason);
+                }
+            }
+        }
+    }
+    Err(refused)
+}
+
+/// The causes of one incident: the symptoms that a person confirmed, the
+/// services it was about, and when it was over.
+pub(super) struct Confirmed<'a> {
+    pub(super) symptoms: &'a [String],
+    pub(super) services: &'a [String],
+    pub(super) since_ns: i64,
+}
+
+/// The test of each symptom of `confirmed` on each of its services. The
+/// drafts are those of [`generate`], with the same ids, and the reasons why
+/// there is none are those of [`from_alerts`].
+pub(super) fn from_causes(
+    targets: &[Target],
+    table: &FitTable,
+    knowledge: &Knowledge,
+    plugins: &DiscoveryReport,
+    confirmed: &Confirmed<'_>,
+) -> Vec<TestOfCause> {
+    let targets = in_order(targets);
+    let knowledge = knowledge.clone().sorted();
+    let seen = seen_in(table, &knowledge);
+    let read = Read {
+        table,
+        knowledge: &knowledge,
+        seen: &seen,
+    };
+    let of_name = |id: &String| table.symptoms.iter().find(|symptom| symptom.id == *id);
+    let symptoms = confirmed.symptoms.iter().filter_map(of_name);
+    symptoms
+        .flat_map(|symptom| confirmed.services.iter().map(move |on| (symptom, on)))
+        .map(|(symptom, service)| {
+            let label = crate::sanitise::lake_value(service);
+            let its_own: Vec<&Target> = targets.iter().filter(|t| t.label == label).collect();
+            let tested = tested_at_ns(&knowledge, symptom, &label, None);
+            let state = match tested.filter(|at| *at > confirmed.since_ns) {
+                Some(at_ns) => TestState::Tested { at_ns },
+                None => test_of_cause(symptom, &its_own, &read, plugins),
+            };
+            TestOfCause {
+                service: service.clone(),
+                symptom: symptom.id.clone(),
+                says: symptom.says.clone(),
+                state,
+            }
+        })
+        .collect()
+}
+
+/// What to do about `symptom` on `targets`, which are one service, when no
+/// run answered it: one test for each environment that gives a draft.
+fn test_of_cause(
+    symptom: &Symptom,
+    targets: &[&Target],
+    read: &Read<'_>,
+    plugins: &DiscoveryReport,
+) -> TestState {
+    if targets.is_empty() {
+        return TestState::NoTest(not_known());
+    }
+    let mut by_environment: BTreeMap<Option<&str>, Vec<&Target>> = BTreeMap::new();
+    for target in targets {
+        let environment = target.environment.as_deref();
+        by_environment.entry(environment).or_default().push(target);
+    }
+    let mut to_make = Vec::new();
+    let mut refused = BTreeSet::new();
+    for its_own in by_environment.values() {
+        let mut ranked = Vec::new();
+        let mut reasons = BTreeSet::new();
+        for target in its_own {
+            let mut left_out = Generated::default();
+            ranked_of(target, read, &mut ranked, &mut left_out);
+            reasons.extend(reasons_for(symptom, target, read.knowledge, left_out));
+        }
+        match first_test(symptom, &ranked, reasons, read.table, plugins) {
+            Ok(test) => to_make.push(test),
+            Err(why) => refused.extend(why),
+        }
+    }
+    if !to_make.is_empty() {
+        return TestState::Missing(to_make);
+    }
+    if targets
+        .iter()
+        .any(|on| ran_before(symptom, on, read.knowledge))
+    {
+        return TestState::RunAgain;
+    }
+    TestState::NoTest(no_test(symptom, &refused))
+}
+
+/// Of the reasons `left_out` of `target`, those that are about `symptom`. A
+/// load with no traffic to repeat has one only when an alert asks for it, so
+/// this adds it.
+fn reasons_for(
+    symptom: &Symptom,
+    target: &Target,
+    knowledge: &Knowledge,
+    left_out: Generated,
+) -> BTreeSet<Refusal> {
+    let of_no_fault = left_out.not_offered.into_iter();
+    let mut reasons: BTreeSet<Refusal> = of_no_fault
+        .filter(|not| not.function.is_empty())
+        .map(|not| not.reason)
+        .collect();
+    let environment = target.environment.as_deref();
+    let asks_for_a_load = symptom.tests.iter().any(|test| test.function == load::LOAD);
+    if asks_for_a_load
+        && target.classes().contains(&TargetClass::HttpService)
+        && busiest_minute(knowledge, &target.label, environment).is_none()
+    {
+        reasons.insert(no_traffic(target));
+    }
+    reasons
+}
+
+/// Whether a run did a test of `symptom` on `target` and came to a verdict.
+fn ran_before(symptom: &Symptom, target: &Target, knowledge: &Knowledge) -> bool {
+    let environment = target.environment.as_deref();
+    symptom.tests.iter().any(|test| {
+        if test.function == load::LOAD {
+            return last_load_on(knowledge, &target.label, environment).is_some();
+        }
+        let facts = Facts::of(knowledge, &target.label, environment, &test.function);
+        !facts.runs.is_empty()
+    })
+}
+
+/// Why no load is offered on `target`.
+fn no_traffic(target: &Target) -> Refusal {
+    Refusal::yourself(
+        format!(
+            "the telemetry shows no minute of {} with 60 requests or more, so there is no traffic \
+             to repeat",
+            target.label
+        ),
+        "Send the traces of the service to Tumult, or write a load test yourself",
+    )
 }
 
 /// `targets`, cleaned, sorted and each once.
@@ -259,11 +516,11 @@ fn in_order(targets: &[Target]) -> Vec<Target> {
 }
 
 /// A fault of `target` that is not offered, for `reason`.
-fn not_offered(target: &Target, function: String, reason: &str) -> NotOffered {
+fn not_offered(target: &Target, function: String, reason: Refusal) -> NotOffered {
     NotOffered {
         target: target.id.clone(),
         function,
-        reason: reason.to_string(),
+        reason,
     }
 }
 
@@ -271,15 +528,14 @@ fn not_offered(target: &Target, function: String, reason: &str) -> NotOffered {
 /// target of no known class to the faults not offered.
 fn ranked_of<'a>(
     target: &'a Target,
-    table: &'a FitTable,
-    knowledge: &'a Knowledge,
+    read: &Read<'a>,
     ranked: &mut Vec<Ranked<'a>>,
     generated: &mut Generated,
 ) {
     if let Some(reason) = target.uncarried() {
         generated
             .not_offered
-            .push(not_offered(target, String::new(), &reason));
+            .push(not_offered(target, String::new(), reason));
         return;
     }
     let mut classes = target.classes();
@@ -289,23 +545,33 @@ fn ranked_of<'a>(
         classes.insert(TargetClass::Container);
     }
     if classes.is_empty() {
-        let reason = format!(
-            "Tumult does not know what kind of system {} is. Add technology under target in its \
-             experiment, such as postgresql",
-            target.label
+        let reason = Refusal::new(
+            format!(
+                "Tumult does not know what kind of system {} is",
+                target.label
+            ),
+            "Add technology under target in its experiment, such as postgresql",
         );
         generated
             .not_offered
-            .push(not_offered(target, String::new(), &reason));
+            .push(not_offered(target, String::new(), reason));
         return;
     }
-    for entry in table.faults_for(&classes) {
-        let why = fire(&Facts::of(
-            knowledge,
-            &target.label,
-            target.environment.as_deref(),
-            &entry.id(),
-        ));
+    let environment = target.environment.as_deref();
+    let by_alerts = |function: &str| -> Vec<Fired> {
+        let of_it = read.seen.iter().filter(|seen| {
+            seen.service == target.label
+                && Some(seen.environment.as_str()) == environment
+                && seen.asks_for(function, &classes)
+        });
+        of_it.filter_map(alerted_without_test).collect()
+    };
+    for entry in read.table.faults_for(&classes) {
+        let function = entry.id();
+        let facts = Facts::of(read.knowledge, &target.label, environment, &function);
+        let mut why = by_alerts(&function);
+        why.extend(fire(&facts));
+        why.sort_by_key(Fired::rank);
         if why.is_empty() {
             continue;
         }
@@ -315,13 +581,20 @@ fn ranked_of<'a>(
     if !classes.contains(&TargetClass::HttpService) {
         return;
     }
-    let environment = target.environment.as_deref();
-    if let Some((peak, fired)) = peak_without_load_test(knowledge, &target.label, environment) {
-        ranked.push(Ranked {
-            target,
-            acts: Acts::Load(peak),
-            why: vec![fired],
-        });
+    let mut why = by_alerts(load::LOAD);
+    let Some(peak) = busiest_minute(read.knowledge, &target.label, environment) else {
+        if !why.is_empty() {
+            let load = load::LOAD.to_string();
+            generated
+                .not_offered
+                .push(not_offered(target, load, no_traffic(target)));
+        }
+        return;
+    };
+    why.extend(peak_without_load_test(read.knowledge, peak, environment));
+    if !why.is_empty() {
+        let acts = Acts::Load(peak);
+        ranked.push(Ranked { target, acts, why });
     }
 }
 
@@ -334,12 +607,13 @@ fn candidate(
     plugins: &DiscoveryReport,
     why: Vec<Fired>,
     values: &BTreeMap<String, String>,
-) -> Result<Candidate, String> {
+) -> Result<Candidate, Refusal> {
     let Draft {
         experiment,
         fault,
         probe,
         rollback,
+        summary,
     } = match acts {
         Acts::Fault(entry) => draft(entry, target, table, plugins, values)?,
         Acts::Load(peak) => load::draft(target, peak, table, plugins, values)?,
@@ -350,6 +624,7 @@ fn candidate(
     let environment = target.environment.clone().unwrap_or_default();
     Ok(Candidate {
         id: candidate_id(target, acts),
+        summary,
         kind: match acts {
             Acts::Fault(_) => "fault",
             Acts::Load(_) => "load",

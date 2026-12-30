@@ -65,7 +65,7 @@ const TECHNOLOGIES: [Option<&str>; 8] = [
 const KINDS: [&str; 4] = ["ext", "service", "workload", "host"];
 
 /// A value of each property, of the form its arguments take.
-const VALUES: [(Property, &str); 10] = [
+const VALUES: [(Property, &str); 12] = [
     (Property::Host, "db.lab.test"),
     (Property::Port, "5432"),
     (Property::HostPort, "db.lab.test:9092"),
@@ -76,11 +76,13 @@ const VALUES: [(Property, &str); 10] = [
     (Property::Namespace, "shop"),
     (Property::Database, "orders"),
     (Property::Name, "web"),
+    (Property::Selector, "app=web"),
+    (Property::Table, "lines"),
 ];
 
 /// The sets of properties a generated node holds, by their place in
 /// [`VALUES`].
-const BUNDLES: [&[usize]; 9] = [
+const BUNDLES: [&[usize]; 10] = [
     &[],
     &[5],
     &[0, 1],
@@ -89,7 +91,8 @@ const BUNDLES: [&[usize]; 9] = [
     &[2],
     &[6],
     &[7, 9],
-    &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    &[7, 10],
+    &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
 ];
 
 /// Every node of the generated graph.
@@ -243,6 +246,38 @@ fn faults_of(toon: &str, entry: &FitEntry) -> Vec<String> {
     faults
 }
 
+/// A reader sees the title in every list of runs, and reads the rest before a
+/// click. The steps keep their names: a reviewer needs them.
+#[test]
+fn every_draft_says_in_plain_words_what_it_does_and_names_no_function() {
+    let table = FitTable::bundled().unwrap();
+    let plugins = tumult_plugin::discovery::bundled();
+    let knowledge = Knowledge::default();
+    let made = generate(&graph(), &table, &knowledge, &plugins, usize::MAX);
+    assert!(made.candidates.len() > 200);
+    for candidate in &made.candidates {
+        let experiment = parse_experiment(&candidate.draft).unwrap();
+        assert_eq!(experiment.title, candidate.summary.does);
+        let hypothesis = experiment.steady_state_hypothesis.as_ref().unwrap();
+        let words = [
+            &experiment.title,
+            &hypothesis.title,
+            experiment.description.as_ref().unwrap(),
+            experiment.blast_radius.as_ref().unwrap(),
+            &candidate.proves.hypothesis,
+        ];
+        let functions = [Some(&candidate.fault), candidate.rollback.as_ref()];
+        for function in functions.into_iter().flatten().map(|step| &step.function) {
+            let (plugin, name) = function.split_once("::").unwrap();
+            for text in words {
+                assert!(!text.contains("::"), "{function}: {text}");
+                assert!(!text.contains(plugin), "{function}: {text}");
+                assert!(!text.contains(name), "{function}: {text}");
+            }
+        }
+    }
+}
+
 #[test]
 fn every_draft_of_a_generated_graph_passes_every_check_and_holds_what_a_run_needs() {
     let table = FitTable::bundled().unwrap();
@@ -323,7 +358,7 @@ fn a_node_with_no_environment_gets_no_draft_and_the_reason_says_so() {
     assert!(!generated.not_offered.is_empty());
     for not_offered in &generated.not_offered {
         assert_eq!(
-            not_offered.reason,
+            not_offered.reason.to_string(),
             "cache names no environment. Add environment under target in its experiment"
         );
     }
@@ -353,7 +388,11 @@ fn a_value_its_tool_refuses_is_not_offered_and_the_reason_says_so() {
         .iter()
         .find(|n| n.function == "tumult-containers::pause-container")
         .expect("pause-container is named");
-    assert!(pause.reason.contains("container_id"), "{}", pause.reason);
+    assert!(
+        pause.reason.why.contains("container_id"),
+        "{}",
+        pause.reason
+    );
 }
 
 /// The kept draft of the worked example of the docs page.

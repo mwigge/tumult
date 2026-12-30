@@ -1,0 +1,15 @@
+# The function that SigNoz calls for a quantile of a histogram. The server
+# starts the program of the image (docker/signoz/Dockerfile) for it.
+functions:
+  type: executable
+  name: histogramQuantile
+  return_type: Float64
+  argument:
+    - name: buckets
+      type: Array(Float64)
+    - name: counts
+      type: Array(Float64)
+    - name: quantile
+      type: Float64
+  format: CSV
+  command: ./histogramQuantile

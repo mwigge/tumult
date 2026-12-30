@@ -83,6 +83,7 @@
         { href: '/scores?view=dora', label: 'DORA', icon: '⚖' },
         { href: '/dr', label: 'Disaster recovery', icon: '⟲' },
         { href: '/incidents', label: 'Incidents', icon: '⚑' },
+        { href: '/alerts', label: 'Alerts', icon: '⚠' },
         { href: '/slos', label: 'SLOs', icon: '◴' },
         { href: '/experiments', label: 'Experiments', icon: '⚗' },
         { href: '/runs', label: 'Runs', icon: '▶' },
@@ -174,8 +175,7 @@
             </button>
         </header>
         <aside
-            class="side"
-            class:open={menuOpen}
+            class={['side', { open: menuOpen }]}
             id="side"
             bind:this={sideBar}
             {@attach closesOnLink}
@@ -187,10 +187,10 @@
             <nav class="nav" aria-label="Main">
                 {#each NAV as item (item.href)}
                     {#if (!item.admin || isAdmin) && (!item.operator || isOperator)}
-                        {@const current = active(page.url, item.href)}
+                        {const current = $derived(active(page.url, item.href))}
                         <a
+                            class={{ active: current }}
                             href={item.href}
-                            class:active={current}
                             aria-current={current ? 'page' : undefined}
                         >
                             <span>{item.icon}</span>{item.label}

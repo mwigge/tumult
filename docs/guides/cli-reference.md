@@ -19,6 +19,7 @@ flowchart TD
   R --> A["Read the results<br/>analyze, report, trend, compliance, slo, tui"]
   S --> G["Ask the daemon<br/>gate, perf, manual, change, incident, slo"]
   S --> P["Plan the next run<br/>recommend, agents, chaosgraph, topology, autopilot, mcp"]
+  A --> C["Connect your tools<br/>connector"]
 ```
 
 | Command | What it does |
@@ -44,6 +45,7 @@ flowchart TD
 | [`mcp`](#tumult-mcp-serve) | Start the MCP server |
 | [`chaosgraph`](#tumult-chaosgraph) | Query the graph of runs, faults and services |
 | [`topology`](#tumult-topology) | Service map and compliance lineage |
+| [`connector`](#tumult-connector) | List and check the tools Tumult connects to, such as SigNoz and Grafana |
 | [`org`](#tumult-org) | Check an org file before the daemon reads it |
 | [`roi`](#tumult-roi) | Write the functions as template B_06.01 of the DORA register of information, import the register you file, or reconcile it with the peers the functions reach |
 | [`slo`](#tumult-slo) | Check an SLO against the samples of a run, propose SLIs from the telemetry of the daemon, or export and import OpenSLO |
@@ -80,7 +82,7 @@ and stores the run.
 | `--force` | off | Overwrite a journal that exists |
 | `--dry-run` | off | Check the file and print the plan; run nothing |
 | `--rollback-strategy <ROLLBACK_STRATEGY>` | `on-deviation` | `always`, `on-deviation` (alias `deviated`) or `never` |
-| `--baseline-mode <BASELINE_MODE>` | `full` | `full` and `skip` use the declared tolerances; `only` reads the steady-state probes once, runs no fault, load, control or rollback, and is not stored |
+| `--baseline-mode <BASELINE_MODE>` | `full` | `full` measures what is normal before the fault when the file has a `baseline:` block; `skip` leaves that out; `only` reads the steady-state probes once, runs no fault, load, control or rollback, and is not stored |
 | `--no-ingest` | off | Do not store the run |
 | `--output-format <OUTPUT_FORMAT>` | none | `json`: print the journal as JSON on stdout when the run ends; the summary goes to stderr. Not with `--dry-run` |
 | `--var <KEY=VALUE>` | none | Fill `${KEY}` in every string of the file. Repeat for more |
@@ -138,6 +140,10 @@ on stderr says so, with the longest it waits:
 `Watching for recovery for at most 30 s`. When the steady state did not
 come back, the summary says so after the hypothesis line:
 `Recovery: the steady state did not come back in the 30.0 s the run watched`.
+
+A guard with [`back_within_s`](experiment-format.md#guards-and-controls) that
+saw its outage has a line too, counted from the start of the method:
+`Guard orders-db-guard: back after 5.1 s, of 10 s allowed`.
 
 A run that did not complete ends with why, and with one thing to do next.
 It names at most three steps, with the reasons that the journal keeps:
@@ -357,7 +363,8 @@ in [What the summary counts](../regulatory-mapping.md#what-the-summary-counts).
 ![The HTML report of one run](../images/3.0/screenshots/report-html.png)
 
 The HTML report is one file with every table and up to five charts, and
-needs no network. Its header names the target system and the environment
+needs no network. In a chart, `✓`, `×` or `–` stands before the name of what
+succeeded, failed or was skipped, and a legend says so. Its header names the target system and the environment
 of the run, when the definition declares them. `pdf` writes the HTML and
 prints how to turn it into a PDF. `junit` has one test case per step, per
 steady-state check and per objective, so a deviated run fails in CI. A
@@ -406,7 +413,7 @@ counted once.
 directory from the starter template: a steady state, a fault, a probe
 during the fault, the repair and a rollback. The fault takes away a file
 in the folder of the run, with [tumult-rehearsal](../plugins/tumult-rehearsal.md).
-So the file runs on Linux and macOS with no Docker, no network, no root
+So the file runs on Linux with no Docker, no network, no root
 and no tool policy file. The command does not overwrite a file. `--plugin`
 starts the method with the first probe of that script plugin; a native
 plugin gets the plain starter, and a plugin that is not installed is
@@ -491,7 +498,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v38, newer than this build supports (v37); restore it with the build that made it, or a later one
+the backup holds a lake at schema v44, newer than this build supports (v43); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and
@@ -526,7 +533,7 @@ error that names both, so no one thinks the rules of the home file apply.
 | `allow-step-env` | `--policy <POLICY>` | Pass one variable of the environment of Tumult to every step and to the load drivers. PATH, a variable of the loader, a variable Tumult sets itself and a variable `allow-env` never reads are never passed |
 | `allow-target` | `--policy <POLICY>` | Let a step of the daemon or MCP name one target: write a `targets` entry. The target is a name or an address with `:port` or without (every port), an IPv6 address in brackets, a range of `/8` or longer (IPv6: `/32`) such as `10.0.0.0/8`, the start of container names and `*`, or `namespace:<name>` for Kubernetes. A fault that reaches every address without its target needs no target entry: `allow-function --for every-address` lists the function. An entry of this machine (`localhost`, a loopback or unspecified address) names one port. A range never holds a loopback, link-local, metadata or unspecified address, and `allow-target` warns of one that holds only those. See [targets a service may reach](../plugins/index.md#targets-a-service-may-reach) |
 | `allow-cloud` | `--policy <POLICY>` | Let a step of the daemon or MCP call one function of `tumult-cloud` with the cloud account of the service: write a `cloud` entry `<provider>/<function>`. A function that destroys needs a `!` at the end, such as `aws/ec2_terminate_instance!`. A function that starts a stored template names the one it may start, such as `aws/fis_start_experiment:<template id>` or `azure/chaos_start:<subscription>/<resource group>/<experiment>`. See [cloud functions](../plugins/index.md#cloud-functions) |
-| `install` | `--yes`, `--dry-run` | Install the packages that hold the programs one tool needs and this machine lacks. The tool is a bundled plugin, `<plugin>/<function>`, `k6` or `oha`. It shows the packages and the command, asks, and starts the package manager of the system. `--yes` does not ask, `--dry-run` only shows. It needs root (Homebrew: the user who owns it), never starts `sudo`, and ends with an error when a program is still missing. See [Install the programs of a tool](../security/install-programs.md) |
+| `install` | `--yes`, `--dry-run` | Install the packages that hold the programs one tool needs and this machine lacks. The tool is a bundled plugin, `<plugin>/<function>`, `k6` or `oha`. It shows the packages and the command, asks, and starts the package manager of the system. `--yes` does not ask, `--dry-run` only shows. It needs root, never starts `sudo`, and ends with an error when a program is still missing. See [Install the programs of a tool](../security/install-programs.md) |
 
 ```bash
 tumult tools install tumult-stress/cpu-stress --dry-run
@@ -857,13 +864,13 @@ the service files are in [Production deployment](production-deployment.md).
 | Flag | Default | What it does |
 |---|---|---|
 | `--transport <TRANSPORT>` | `stdio` | `stdio` for a local agent, `http` (Streamable HTTP at `/mcp`) for the network |
-| `--host <HOST>` | `127.0.0.1` | Bind address. An address that other machines reach needs a token, `--auth-config` or `TUMULT_DAEMON_URL` |
+| `--host <HOST>` | `127.0.0.1` | Bind address. An address that other machines reach needs `TUMULT_DAEMON_URL` |
 | `--port <PORT>` | `3100` | Port of the HTTP transport |
 | `--health-port <HEALTH_PORT>` | port + 1 | Port of `GET /health` |
-| `--token <TOKEN>` | none | Require this bearer token. Over HTTP it only reads, over stdio it has the `operator` role |
-| `--auth-config <AUTH_CONFIG>` | none | TOML file that gives each token a role (`viewer`, `operator`, `approver` or `admin`); wins over `--token` |
+| `--token <TOKEN>` | none | Over stdio only: require this bearer token, with the `operator` role. Over HTTP the server does not start with it |
+| `--auth-config <AUTH_CONFIG>` | none | Over stdio only: TOML file that gives each token a role (`viewer`, `operator`, `approver` or `admin`); wins over `--token`. Over HTTP the server does not start with it |
 | `--workspace <WORKSPACE>` | `TUMULT_MCP_WORKSPACE`, else the start folder | Folder the tools read and write files in, links included. A path that is not a folder stops the start |
-| `--tool-policy <TOOL_POLICY>` | `TUMULT_TOOL_POLICY` | Tool policy file of the operator, read when `/etc/tumult/tools.toon` is not there. When both are there, the server does not start. A run, a game day and an autopilot playbook use only the tools Tumult provides and the entries of these files. A tool call can not name a file |
+| `--tool-policy <TOOL_POLICY>` | `TUMULT_TOOL_POLICY` | Tool policy file of the operator, read when `/etc/tumult/tools.toon` is not there. When both are there, the server does not start. A run, a game day and an autopilot playbook use only the tools Tumult provides and the entries of these files. A tool call cannot name a file |
 
 ## tumult-mcp
 
@@ -910,17 +917,19 @@ compliance lineage and the next faults to inject. Each subcommand except
 
 | Subcommand | Flags (default) | What it does |
 |---|---|---|
-| `import <PATH>` | | Read a topology TOML (services and `depends_on`) into the store. It replaces the declared services and edges: a service the file leaves out is no longer declared. A key it does not know is an error that names the key, its line and the keys allowed |
+| `import <PATH>` | `--source` (`file`) | Read a topology TOML (services and `depends_on`) into the store. It replaces what this source declared: a service the file leaves out is no longer declared by it. What other sources declared stays. A key it does not know is an error that names the key, its line and the keys allowed |
+| `list` | `--format` (`text`, or `json`) | Show each source of the declared topology, and which source declares which service, with its owner and tier |
+| `remove <SOURCE>` | | Take away what one source declared. A service that another source declares stays |
 | `discover-k8s` | `--namespace` (repeat; all but `kube-system`), `--output <OUTPUT>` | Propose a topology TOML from the Services of a live cluster. Never writes the store |
-| `suggest` | `--range` (`7d`, or `15m`, `1h`, `6h`, `24h`, `14d`, `30d`), `--output <OUTPUT>`, `--daemon-url <DAEMON_URL>` | Propose a topology TOML from the calls between services: the declared topology, plus each call it does not declare with its counts. Asks the daemon when one is set, else reads a stopped lake. Never writes the store |
+| `suggest` | `--range` (`7d`, or `15m`, `1h`, `6h`, `24h`, `14d`, `30d`), `--output <OUTPUT>`, `--source` (`file`), `--daemon-url <DAEMON_URL>` | Propose a topology TOML from the calls between services: what the source declares, plus each call that no source declares with its counts. Asks the daemon when one is set, else reads a stopped lake. Never writes the store |
 | `map` | `--framework`, `--control`, `--format` (`text`, or `mermaid`, `json`), `--no-recommend`, `--limit` (`3`) | Draw the service map with its compliance state |
 | `lineage` | `--framework`, `--control`, `--service`, `--format` (`text`, or `json`) | Show which service gives evidence for which article |
 | `recommend` | `--framework`, `--limit` (`3`), `--format` (`text`, or `json`) | Rank the next fault injections, with reasons. Each names a fault that fits its service and says why; a service that no fault fits is listed apart |
 
 A suggestion is never evidence. An edge is declared only after a person
-reads the file and imports it with `topology import`, which replaces the
-whole declared topology. So the file keeps every declared service and
-edge. Calls to external peers, such as a database, are left out: an
+reads the file and imports it with `topology import`, which replaces what
+its source declared. So the file keeps every service and edge of that
+source. Calls to external peers, such as a database, are left out: an
 import would make each one a service.
 
 ```bash
@@ -928,6 +937,17 @@ export TUMULT_DAEMON_URL=http://localhost:4318
 export TUMULT_DAEMON_TOKEN=kro_...   # an operator token
 tumult topology suggest --range 7d --output suggested.toml
 ```
+
+## tumult connector
+
+`tumult connector` lists and checks the tools of the connectors file, such as
+a SigNoz or a Grafana. [Connect Tumult to your tools](../operate/connect-your-tools.md)
+describes the file and how to keep the key.
+
+| Subcommand | Flags (default) | What it does |
+|---|---|---|
+| `list` | `--file <FILE>` (the file `TUMULT_CONNECTORS_FILE` names, else `~/.tumult/connectors.toml`) | Show each connector: its address, its environment, what it reads and whether it may write back. Sends nothing |
+| `check <NAME>` | `--file <FILE>` (as `list`) | Reach the tool, sign in, and say what the key may do and which role is enough. Changes nothing in the tool. Exits `1` when the tool cannot be used as the file says |
 
 ## tumult org
 
@@ -1405,7 +1425,8 @@ have written their journal file by then:
 | Command | Through the daemon |
 |---|---|
 | `run` and `gameday run`, without `--no-ingest` and `TUMULT_DAEMON_URL`. They stop before the first step | Set `TUMULT_DAEMON_URL`: each journal goes to `POST /api/import/journal` |
-| `import`, `topology import`, `chaosgraph coverage-gaps --refresh` | None: stop the daemon first |
+| `import`, `chaosgraph coverage-gaps --refresh` | None: stop the daemon first |
+| `topology import`, `topology remove` | An admin sends the file to `POST /api/topology`, or takes a source away with `DELETE /api/topology/sources/{source}` |
 | `store backup`, `store purge`, `store import-legacy`, `store migrate`, and `store restore` for the lake it writes | None: stop the daemon first |
 | `autopilot once`, `approve`, `deny` and `notify-change` | None: stop the daemon first |
 | `agentic smoke`, `run` and `replay` | None: stop the daemon first |
@@ -1453,7 +1474,7 @@ command asks the daemon (`GET /api/topology/suggest`) instead.
 | `TUMULT_OTEL_ENABLED` | `false` or `0` turns telemetry off. Default `true` |
 | `TUMULT_OTEL_CONSOLE` | `true` also prints spans to the console. Default `false` |
 | `RUST_LOG`, `TUMULT_LOG_FORMAT` | Log level and format; see [Logging](logging.md) |
-| `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Shared tokens of the MCP server; `--token` and `--auth-config` set them. Over HTTP they only read in this release; see [Tokens for agents](mcp-guide.md#tokens-for-agents) |
+| `TUMULT_MCP_TOKEN`, `TUMULT_MCP_AUTH_CONFIG` | Shared tokens of the MCP server; `--token` and `--auth-config` set them. For stdio only: a server over HTTP does not start with one; see [Tokens for agents](mcp-guide.md#tokens-for-agents) |
 | `TUMULT_DAEMON_URL` for `mcp serve` | Over HTTP the server asks this daemon who each token for MCP names, and every request needs a token. A daemon not over HTTPS must be on loopback, unless `TUMULT_DAEMON_INSECURE=1` |
 | `TUMULT_MCP_RATE_LIMIT_RPS`, `TUMULT_MCP_RATE_LIMIT_BURST`, `TUMULT_MCP_CALLS_AT_ONCE`, `TUMULT_MCP_SESSIONS_PER_USER`, `TUMULT_MCP_SESSIONS`, `TUMULT_MCP_LOOKUPS_AT_ONCE`, `TUMULT_MCP_LOOKUPS_PER_SOURCE`, `TUMULT_MCP_BAD_TOKENS_PER_SOURCE` | Limits of each caller of the MCP server, and of the questions to the daemon; see [Refusals and limits](mcp-guide.md#refusals-and-limits) |
 | `TUMULT_MCP_WORKSPACE` | Folder the tools of the MCP server read and write files in. Default the folder the server starts in; see [The workspace](mcp-guide.md#the-workspace) |

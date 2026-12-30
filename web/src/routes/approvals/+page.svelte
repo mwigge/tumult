@@ -120,6 +120,8 @@
     // The steps of each opened request under an entry of the operator, from
     // the dry run of its plan. `null` when the daemon did not say.
     let operatorSteps: Record<string, string[] | null> = $state({});
+    // What the test of each opened request does, in the words of its file.
+    let itsWords: Record<string, string | null> = $state({});
 
     async function readSteps(row: ApprovalQueueRow) {
         try {
@@ -127,6 +129,9 @@
             const vars = planVars(run.params_json);
             const seen = await api.dryRun(run.registry_id, vars, row.env, row.target ?? undefined);
             operatorSteps[row.run_id] = seen.valid ? (seen.operator_steps ?? []) : null;
+            itsWords[row.run_id] = seen.valid
+                ? (seen.plan.scope.blast_radius ?? seen.plan.description)
+                : null;
         } catch {
             operatorSteps[row.run_id] = null;
         }
@@ -188,15 +193,16 @@
             </thead>
             <tbody>
                 {#each rows as row (row.run_id)}
-                    {@const ttl = remaining(row.expires_at_ns)}
-                    {@const ownBlocked = canDecide ? ownRunBlocked(row) : null}
-                    {@const mayApprove =
+                    {const ttl = $derived(remaining(row.expires_at_ns))}
+                    {const ownBlocked = $derived(canDecide ? ownRunBlocked(row) : null)}
+                    {const mayApprove = $derived(
                         !ownBlocked &&
-                        offersApprove(
-                            { canDecide, isAdmin },
-                            row.approver_role,
-                            row.cannot_approve,
-                        )}
+                            offersApprove(
+                                { canDecide, isAdmin },
+                                row.approver_role,
+                                row.cannot_approve,
+                            ),
+                    )}
                     <tr class="clickable" onclick={onRow(() => toggle(row))}>
                         <td style="color: var(--text-faint)">
                             {openId === row.run_id ? '▾' : '▸'}
@@ -234,8 +240,7 @@
                             {row.requested_by} · {fmtAgo(row.requested_at_ns)}
                         </td>
                         <td
-                            class="mono"
-                            class:warn-text={ttl.soon}
+                            class={['mono', { 'warn-text': ttl.soon }]}
                             title={fmtTs(row.expires_at_ns)}
                         >
                             {ttl.text}
@@ -277,8 +282,9 @@
                             </td>
                         {/if}
                     </tr>
-                    {@const adminOnly =
-                        canDecide && needsAdmin({ canDecide, isAdmin }, row.approver_role)}
+                    {const adminOnly = $derived(
+                        canDecide && needsAdmin({ canDecide, isAdmin }, row.approver_role),
+                    )}
                     {#if rowErrors[row.run_id] || row.cannot_approve || ownBlocked || adminOnly || row.binding > 1}
                         <tr class="msg-row">
                             <td colspan={canDecide ? 10 : 8}>
@@ -316,6 +322,9 @@
                         <tr class="detail-row">
                             <td colspan={canDecide ? 10 : 8}>
                                 <div class="in-view">
+                                    {#if itsWords[row.run_id]}
+                                        <p data-testid="what-it-does">{itsWords[row.run_id]}</p>
+                                    {/if}
                                     {#if row.asked_by_you && mayApprove}
                                         <p class="dim">{OWN_RUN}</p>
                                     {/if}

@@ -12,8 +12,8 @@ use crate::tools;
 use super::{parse_args, Dispatched, ToolOutput};
 
 /// Dispatch `tumult_topology_import`: parse a declared topology TOML (inline
-/// or from a file — exactly one) and replace the store's declared-topology
-/// sub-graph. The one topology tool that opens the store read-write. A
+/// or from a file, exactly one) and put it in place of what its source
+/// declared. The one topology tool that opens the store read-write. A
 /// topology file must be in the workspace.
 pub(super) fn topology_import(
     handler: &TumultHandler,
@@ -27,7 +27,12 @@ pub(super) fn topology_import(
         .map(|p| handler.resolve_path(p))
         .transpose()?;
     Ok(tokio::task::block_in_place(|| {
-        tools::topology_import(&store_path, args.toml_content.as_deref(), path.as_deref())
+        tools::topology_import(
+            &store_path,
+            args.toml_content.as_deref(),
+            path.as_deref(),
+            args.source.as_deref(),
+        )
     })
     .map(ToolOutput::from))
 }

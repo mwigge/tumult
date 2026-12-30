@@ -73,8 +73,8 @@ selects the tests; the register shows the targets as they are now.
 
 ### Incidents
 
-Route `/incidents`. Which major ICT-related incidents did a legal entity
-report to its authority? `?lei=` picks the legal entity; with none, the
+Route `/incidents`. Which incidents did your tools and a legal entity have,
+and which test is missing? `?lei=` picks the legal entity; with none, the
 page shows the first one of the register. Read
 [Read the incidents](../guides/dora-incidents.md#read-the-incidents) and
 the [incident file format](../schemas/incidents.md).
@@ -83,6 +83,7 @@ the [incident file format](../schemas/incidents.md).
 
 | Part | What it shows | Data from |
 |---|---|---|
+| From your tools | One row per incident that a [connector](../operate/incidents-of-your-tools.md#from-an-incident-to-a-test) read: its state (`unknown` when [no connector reads it any more](../operate/what-connectors-read.md#when-an-alert-ends)), service, start, how long it lasted and the test it leads to | `GET /api/incidents`, `from_tools` |
 | Feed | Whether the DORA score reads the incidents, and the last import | `GET /api/incidents`; [`incident_imports`](../operate/lake-tables.md#the-register-the-score-and-dora) |
 | Incident list | One row per incident: reference, stage, when it occurred, when its last report was sent, its loop (`closed`, `open` or `not scored`), late reports and links | `GET /api/incidents`; the view [`incident_latest`](../operate/lake-tables.md#the-views), [`incident_versions`, `incident_links`](../operate/lake-tables.md#the-register-the-score-and-dora) |
 | Empty list | Whether no file was imported yet, or the last import said there was no incident in its period | `GET /api/incidents` |
@@ -101,6 +102,7 @@ loop closed?
 | Loop | `closed`, `open` or `not scored`, and why | `GET /api/incidents/{lei}/{ref}`; [`incident_links`](../operate/lake-tables.md#the-register-the-score-and-dora) and the runs of the linked tests |
 | Links | A function opens the DORA page, a service and a test the Experiments page. A workload is not a link | `GET /api/incidents/{lei}/{ref}` |
 | Add or remove a link | The form under the links, and the `×` of a link (Operator) | `POST /api/incidents/{lei}/{ref}/links`, `DELETE /api/incidents/{lei}/{ref}/links`; writes `incident_links` |
+| What went wrong, and the missing test | The causes a person confirmed, the test of each, and a field for the post-mortem (Operator). For an incident of a tool a button reads the post-mortem that Tumult keeps, and the title leads to a test until a cause is confirmed. A missing test is two lines, and **See the test** opens its page | `GET /api/incidents/{lei}/{ref}/causes`, `POST /api/incidents/{lei}/{ref}/causes/read`, `POST /api/incidents/{lei}/{ref}/causes`, `DELETE /api/incidents/{lei}/{ref}/causes`; [`incident_causes`](../operate/lake-tables.md#the-register-the-score-and-dora). See [Read the cause from a post-mortem](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem) |
 | Reports | Each report as it was sent, with a sentence for each late one | `GET /api/incidents/{lei}/{ref}`; [`incident_versions`](../operate/lake-tables.md#the-register-the-score-and-dora) |
 | Dates | The dates of the incident by name | `GET /api/incidents/{lei}/{ref}` |
 
@@ -109,9 +111,42 @@ loop closed?
 | Viewer | The ids, stages, dates and links. The page says the rest is hidden |
 | Operator and up | Also the text of the reports and the records of activities, and adds or removes links |
 
+![The page of an open incident of PagerDuty: what the tool says, and the missing test in two lines with the button See the test](../images/3.1.4/screenshots/incident-open.png)
+
+An incident of a tool has the route `/incidents/tool:<connector>/{ref}`. It shows
+the test it leads to, or why there is none, its links and its post-mortem. The
+post-mortem is text of the tool, for an Operator and up.
+
 - **API:** `GET /api/incidents/{lei}/{ref}`,
   `POST /api/incidents/{lei}/{ref}/links`,
-  `DELETE /api/incidents/{lei}/{ref}/links`.
+  `DELETE /api/incidents/{lei}/{ref}/links`,
+  `GET /api/incidents/{lei}/{ref}/causes`,
+  `POST /api/incidents/{lei}/{ref}/causes/read`,
+  `POST /api/incidents/{lei}/{ref}/causes`,
+  `DELETE /api/incidents/{lei}/{ref}/causes`.
+
+### Alerts
+
+Route `/alerts`. Which alerts did my monitoring send, which came during a
+test, and which test do they lead to?
+
+![The page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to](../images/3.1.4/screenshots/alerts.png)
+
+| Part | What it shows | Data from |
+|---|---|---|
+| Receiver | Whether alerts come in, and when the last one came | `GET /api/alerts`; [`tokens`](../operate/lake-tables.md#access-and-the-schema), [`alert_events`](../operate/lake-tables.md#telemetry) |
+| Connector | One line for each tool that Tumult reads: how it is, what it does, when it last worked, and why something fails (Operator) | `GET /api/connectors`; [`connector_feeds`](../operate/lake-tables.md#telemetry) |
+| Alerts | One row per alert: open, past, or unknown when [no connector reads it any more](../operate/what-connectors-read.md#when-an-alert-ends), severity, service, environment, start, how long, and its source. Open a row for its notices and, as an Operator, its labels, description and links | `GET /api/alerts`; `alert_events` |
+| During the run | The run on the same service whose fault came before it, with the time from the fault to the alert | `GET /api/alerts`; `alert_events`, [`run_roots`](../operate/lake-tables.md#the-views) |
+| Suggested test | **See the test** opens the [test that repeats the alert](../guides/alert-to-test.md) on [its page](kronika-runs.md#draft). Open the row to read what the test does, or why there is none and what to do | `GET /api/alerts`; [`run_registry`](../operate/lake-tables.md#runs-the-daemon-starts), `alert_events` |
+| Filters | Open or past (every alert that is not open), source, time, service and environment, kept in the URL. An open alert shows whenever it started | `GET /api/alerts` |
+| Connect Alertmanager | While no alert ever came: the lines to copy into `alertmanager.yml` | This page |
+
+An alert is no [incident](#incidents): an incident is a report a legal entity
+files. How to connect a sender, and when an alert counts as noticed in a run,
+is in [Receive alerts](../guides/receive-alerts.md).
+
+- **API:** `GET /api/alerts`, `GET /api/connectors`.
 
 ### SLOs
 

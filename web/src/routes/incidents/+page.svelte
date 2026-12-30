@@ -3,8 +3,10 @@
     // each with its stage, when it occurred, whether a linked test closed
     // it, how many of its reports were late, and its links. The feed line
     // says what the DORA score reads. `?lei=` picks the legal entity; with
-    // none, the API answers for the first one of the register.
+    // none, the API answers for the first one of the register. The incidents
+    // of the connected incident tools stand before them.
     import { page } from '$app/state';
+    import { CONNECT_GUIDE_URL } from '#lib/alerts.js';
     import { api } from '#lib/api.js';
     import {
         INCIDENTS_GUIDE_URL,
@@ -23,6 +25,7 @@
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
+    import ToolIncidents from '#lib/components/ToolIncidents.svelte';
 
     const lei = $derived(page.url.searchParams.get('lei') ?? '');
 
@@ -45,7 +48,7 @@
 
 <PageHeader
     title="Incidents"
-    sub="The major ICT-related incidents of a legal entity, and the tests that close them"
+    sub="The incidents of your tools and of a legal entity, and the tests that they lead to"
 />
 
 {#if error}
@@ -53,6 +56,14 @@
 {:else if !list}
     <State kind="loading" height={240} />
 {:else}
+    {#if list.from_tools.incidents.length > 0}
+        <ToolIncidents {...list.from_tools} view={list.view} />
+    {:else}
+        <p class="note" data-testid="connect-note">
+            Tumult can read the incidents of PagerDuty or incident.io.
+            <a href={CONNECT_GUIDE_URL}>Connect your tool</a>
+        </p>
+    {/if}
     <dl class="facts">
         <dt>Legal entity</dt>
         <dd class="mono">{list.lei ?? 'none in the register'}</dd>
@@ -74,8 +85,8 @@
             {emptyText(list.feed)}
         </State>
     {:else}
-        {@const entity = list.lei ?? ''}
-        <Panel title="Incidents" tag="section" scroll>
+        {const entity = $derived(list.lei ?? '')}
+        <Panel title="Reported by the legal entity" tag="section" scroll>
             <table class="data">
                 <thead>
                     <tr>
@@ -90,7 +101,7 @@
                 </thead>
                 <tbody>
                     {#each list.incidents as incident (incident.reference)}
-                        {@const at = occurred(incident)}
+                        {const at = $derived(occurred(incident))}
                         <tr>
                             <td>
                                 <a class="mono" href={incidentHref(entity, incident.reference)}>

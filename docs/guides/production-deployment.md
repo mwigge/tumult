@@ -35,7 +35,7 @@ flowchart TD
   them unset, bind to `127.0.0.1` and end TLS at a proxy (gRPC needs HTTP/2).
 - **Give the MCP server a daemon.** With `TUMULT_DAEMON_URL` it asks the daemon
   who each token names. It binds `127.0.0.1` by default and will not serve
-  HTTP on another address without a daemon or a shared token. Never expose
+  HTTP on another address without a daemon. Never expose
   `:3100` to the internet; put a TLS proxy in front, and name the hosts your
   clients use in [`TUMULT_MCP_ALLOWED_HOSTS`](mcp-guide.md#host-names).
 - **Verify SSH host keys** with the default `verify` policy; `accept-any` is
@@ -86,8 +86,11 @@ Over HTTP, set `TUMULT_DAEMON_URL` and let each user give their agent a
 [token for MCP](mcp-guide.md#tokens-for-agents). The daemon keeps the tokens;
 the server keeps none.
 
-The older way is a shared token. Over HTTP it only reads in this release,
-whatever its role, and it goes in the next. The server reads a TOML file from
+Over HTTP the server does not start with a shared token, because such a token
+does not say who calls. Take `TUMULT_MCP_TOKEN` and `TUMULT_MCP_AUTH_CONFIG`
+out of its settings, and `~/.tumult/mcp-auth.toml` out of its home.
+
+Over stdio a token is optional. The server reads a TOML file from
 `--auth-config`, `TUMULT_MCP_AUTH_CONFIG` or `~/.tumult/mcp-auth.toml` (mode
 `600`). Without a file, `TUMULT_MCP_TOKEN` is one token with the operator
 role.
@@ -273,6 +276,17 @@ first run.
 
 Create the first admin with `tumultd create-admin` while the service is stopped.
 
+### Stop the daemon
+
+Stop `tumultd` with SIGTERM or Ctrl+C. A run may have a fault to undo, so the
+daemon waits until its runs end, and logs `daemon.stop.waits_for_runs` with
+their ids. To end them now, send the signal once more: each run stops and rolls
+back its fault, then the daemon ends.
+
+systemd and Kubernetes kill a service that takes too long to stop. The next
+start of the daemon then rolls back what was left. To give the runs more time,
+raise `TimeoutStopSec` or `terminationGracePeriodSeconds`.
+
 ### MCP server
 
 Deploy the daemon first. Both files point the server at it, and hold no
@@ -315,8 +329,8 @@ Kubernetes. When you upgrade:
    Over HTTP, give the agent a [token for MCP](mcp-guide.md#tokens-for-agents)
    of an admin user.
 4. Set `TUMULT_DAEMON_URL`, and give each caller that asks for runs a token
-   for MCP. A shared token only reads. On Kubernetes, `tumult-mcp-token` is no
-   longer read.
+   for MCP. The server does not start with a shared token. On Kubernetes,
+   `tumult-mcp-token` is no longer read.
 5. Give the daemon what the runs need: the programs, the network and the
    entries of its [tool policy](../security/tool-policy-file.md). No run starts
    on the host of a server over HTTP any more.
@@ -327,7 +341,7 @@ Kubernetes. When you upgrade:
 
 Each image runs as a fixed user that is not root. The compose files of the
 repository give each service a read-only root and name the paths it may
-write. The files of the image belong to root, so a step can not change
+write. The files of the image belong to root, so a step cannot change
 them, and no step can install a program.
 
 | Image | User | Writable in compose | Docker socket |
@@ -339,7 +353,7 @@ them, and no step can install a program.
 | Part | What to know |
 |---|---|
 | `/tmp` | A tmpfs: each run keeps the private copy of its plugins there. It may be mounted with `noexec`. A step then starts its programs through links to where they are installed. A program that is a script and looks for its files beside itself, such as the Kafka tools, needs a `/tmp` without `noexec`, or a `TMPDIR` on such a mount |
-| The policy files in an image | Such as `/etc/tumult/policies/demo.toon`. They belong to root with mode 0644. The service reads them and can not change them, as the tool policy asks |
+| The policy files in an image | Such as `/etc/tumult/policies/demo.toon`. They belong to root with mode 0644. The service reads them and cannot change them, as the tool policy asks |
 | The Docker socket | A service that holds it joins the group of the socket (`DOCKER_SOCKET_GID`; `make demo` sets it). Access to the socket is root on the host. Where a tool needs Docker, put a proxy before the socket, as the demo does, and never give either to the MCP server that agents talk to. List only the containers of your tests under [`targets`](../security/tool-policy-file.md): a step on any other container of that host is refused |
 | A read-only root | Set `TUMULT_FILES_DIR` to a folder the daemon may write, such as `/data/files`. A backup or a ledger of a step goes there |
 | `tumult-mcp-volumes` | A one-shot job that gives the volumes of `tumult-mcp` to its user at each start. A stack from before 3.1.2 wrote them as root |
@@ -373,7 +387,7 @@ What it does not stop:
 - It holds the socket itself, so a flaw in the proxy or in Docker is still a
   way to the host.
 
-The tool policy still judges each step first. An experiment can not set
+The tool policy still judges each step first. An experiment cannot set
 `DOCKER_HOST`: the policy file passes it to the steps under `step_env`. Pumba
 makes containers of its own, so the daemon refuses a plan with a Pumba fault
 before anyone approves it. Run those with the CLI on your machine.

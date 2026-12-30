@@ -55,7 +55,8 @@ pub(crate) async fn people(srv: TestServer) -> People {
 pub(crate) async fn register(base: &str, token: &str, toon: &str) -> String {
     let (status, body) = post_auth(base, "/api/runs/validate", token, json!({"toon": toon})).await;
     assert_eq!(status, 200, "{body}");
-    body["registry_id"].as_str().unwrap().to_string()
+    let id = body["registry_id"].as_str();
+    id.unwrap_or_else(|| panic!("{body}")).to_string()
 }
 
 /// Ask for a run of `registry_id` in `env` as `token`; it waits as tier T3.

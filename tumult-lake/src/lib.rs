@@ -50,6 +50,8 @@
 //!   this is what `tumult-clickhouse` does.
 
 #[cfg(feature = "duckdb")]
+mod alerts;
+#[cfg(feature = "duckdb")]
 pub mod approvals;
 #[cfg(feature = "duckdb")]
 pub mod arrow_convert;
@@ -61,6 +63,8 @@ pub mod bind;
 pub mod caller_sql;
 #[cfg(feature = "duckdb")]
 pub mod calls;
+#[cfg(feature = "duckdb")]
+mod causes;
 #[cfg(feature = "duckdb")]
 mod changes;
 #[cfg(feature = "duckdb")]
@@ -94,6 +98,8 @@ mod lake_lock;
 mod manual;
 #[cfg(feature = "duckdb")]
 mod migrate;
+#[cfg(feature = "duckdb")]
+mod outside;
 #[cfg(feature = "duckdb")]
 mod perf;
 #[cfg(feature = "duckdb")]
@@ -130,6 +136,8 @@ mod store;
 mod suggest;
 pub mod telemetry;
 #[cfg(feature = "duckdb")]
+mod tool_incidents;
+#[cfg(feature = "duckdb")]
 mod version_order;
 #[cfg(feature = "duckdb")]
 mod webhooks;
@@ -139,12 +147,19 @@ mod write_open;
 mod writer;
 
 #[cfg(feature = "duckdb")]
+pub use alerts::{
+    AlertFilter, AlertNotice, AlertReader, AlertRun, AlertSource, AlertState, AlertsKept,
+    AlertsOfAName, StoredAlert, ALERTS_BY_NAME_WINDOW, ALERT_AFTER_RUN, ALERT_NAMES_OF_A_SERVICE,
+};
+#[cfg(feature = "duckdb")]
 pub use approvals::{
     approval_pin, ApprovalDecision, ApprovalRequest, BoundTo, CanonicalPin, NewBinding, Release,
 };
 #[cfg(feature = "duckdb")]
-pub use auth::{SessionRow, TokenRow, UserRow, TOKEN_FOR_API, TOKEN_FOR_MCP};
+pub use auth::{SessionRow, TokenRow, UserRow, TOKEN_FOR_ALERTS, TOKEN_FOR_API, TOKEN_FOR_MCP};
 pub use backend::{AnalyticsBackend, StoreStats};
+#[cfg(feature = "duckdb")]
+pub use causes::{CauseChange, IncidentCause};
 #[cfg(feature = "duckdb")]
 pub use changes::{ChangeFilter, ChangeSource, ServiceChange};
 #[cfg(feature = "duckdb")]
@@ -197,6 +212,11 @@ pub use manual::{
 #[cfg(feature = "duckdb")]
 pub use migrate::MigrationError;
 #[cfg(feature = "duckdb")]
+pub use outside::{
+    ConnectorFeed, OutsideCall, OutsideFacts, OutsideHour, OutsideRead, OutsideService, RunTime,
+    RunToSend, SeriesHour, ServerKind, OUTSIDE_CALLS, OUTSIDE_HOURS_A_DAY, OUTSIDE_SERVICES,
+};
+#[cfg(feature = "duckdb")]
 pub use perf::PerfVerdictRow;
 pub use query_row::QueryRow;
 #[cfg(feature = "duckdb")]
@@ -234,6 +254,12 @@ pub use slo_daily::{last_complete_day, AdviceAtStart, SloDay, SloDayKey, SloNow,
 pub(crate) use store::{query_json_rows_bound, with_tx};
 #[cfg(feature = "duckdb")]
 pub use store::{EngineVersions, SqlParam, Store};
+#[cfg(feature = "duckdb")]
+pub use tool_incidents::{
+    connector_of, tool_owner, EveryIncident, IncidentOnService, IncidentSource, IncidentStatus,
+    PostMortem, StoredToolIncident, ToolIncident, INCIDENTS_BY_SERVICE_WINDOW,
+    INCIDENTS_OF_A_SERVICE,
+};
 #[cfg(feature = "duckdb")]
 pub use version_order::version_cmp;
 #[cfg(feature = "duckdb")]

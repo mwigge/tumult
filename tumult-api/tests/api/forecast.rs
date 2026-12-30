@@ -507,20 +507,17 @@ async fn impact_backcasts_from_the_post_phase_and_measures_recovery() {
     assert_eq!(impact["samples_during"], 20);
     assert_eq!(impact["samples_post"], 40);
     // The post phase is flat, so the band it is judged against is the
-    // floor, and the response says so instead of reporting no peak (a
-    // zero-width band) or one in the quadrillions (a float-noise band).
+    // floor. The response says so, and gives no multiple of it.
     assert_eq!(p["degenerate_band"], true, "{p}");
     assert_eq!(body["degenerate_band"], true);
-    let peak = impact["during_peak"].as_f64().unwrap();
-    assert!((1.0..1e6).contains(&peak), "{impact}");
-    assert_eq!(body["impact_peak"].as_f64(), Some(peak));
+    assert_eq!(p["comparison"], "flat");
+    assert!(impact["during_peak"].is_null(), "{impact}");
+    assert!(impact["during_outside_ratio"].is_null(), "{impact}");
+    assert!(body["impact_peak"].is_null());
+    assert_eq!(p["values"]["highest"], 310.0, "the value itself is given");
     let band = &p["series"]["bands"][0];
     let width = band["upper"][5].as_f64().unwrap() - band["lower"][5].as_f64().unwrap();
     assert!(width > 0.05 && width <= 10.0, "floored, not zero: {width}");
-    assert!(
-        impact["during_outside_ratio"].as_f64().unwrap() > 0.9,
-        "{impact}"
-    );
     assert_eq!(impact["per_sample"].as_array().unwrap().len(), 60);
     let recovery = &p["recovery"];
     let seconds = recovery["recovery_time_s"].as_f64().unwrap();
@@ -610,7 +607,7 @@ async fn a_probe_that_never_recovered_makes_the_run_not_recovered() {
     );
     assert_eq!(body["unrecovered_probes"], 1);
     assert_eq!(body["evaluated_probes"], 2);
-    assert!(body["impact_peak"].is_number());
+    assert!(body["impact_peak"].is_null(), "neither has a range: {body}");
 }
 
 /// A probe sampled `post` times after the fault at its baseline level:
@@ -828,7 +825,8 @@ async fn a_run_with_only_undetermined_probes_has_no_recovery_time() {
     assert_eq!(body["undetermined_probes"], 1);
     assert_eq!(body["evaluated_probes"], 1);
     assert_eq!(body["recovery_status"], "undetermined");
-    assert!(body["impact_peak"].as_f64().unwrap() > 1.0, "{body}");
+    assert!(body["impact_peak"].is_null(), "no range: {body}");
+    assert_eq!(body["probes"][0]["values"]["highest"], 302.0);
 }
 
 /// A probe that stayed outside its band is unrecovered however the others
@@ -869,10 +867,15 @@ async fn impact_forecasts_from_the_baseline_when_there_is_one() {
     );
     // Nothing is compared before the fault.
     assert!(p["impact"]["per_sample"][39].is_null());
-    assert!(p["impact"]["per_sample"][40].is_number());
     assert_eq!(p["impact"]["samples_during"], 20);
-    assert!(p["impact"]["during_peak"].as_f64().unwrap() > 1.0, "{p}");
-    assert_eq!(p["degenerate_band"], true, "a flat baseline: {p}");
+    assert!(p["impact"]["during_peak"].is_null(), "a flat baseline: {p}");
+    assert_eq!(
+        p["comparison_reason"],
+        "its readings before the first step give a range of next to nothing"
+    );
+    // The value before is the usual one of the samples from before the fault.
+    assert_eq!(p["values"]["before"], 100.0);
+    assert_eq!(p["values"]["highest"], 310.0);
     let seconds = p["recovery"]["recovery_time_s"].as_f64().unwrap();
     assert!((1.0..=6.0).contains(&seconds), "{p}");
 }
@@ -1123,7 +1126,10 @@ async fn mismatched_sidecar_levels_fall_back_and_never_fail_the_request() {
     assert_eq!(impact["provenance"]["model"], "holt-winters");
     assert_eq!(impact["provenance"]["fallback_reason"], "bad_response");
     assert!(impact["probes"][0]["error"].is_null(), "{impact}");
-    assert!(impact["impact_peak"].is_number(), "{impact}");
+    assert!(
+        impact["probes"][0]["series"]["median"][0].is_number(),
+        "{impact}"
+    );
 
     let (status, forecast) = get(
         &srv.base,

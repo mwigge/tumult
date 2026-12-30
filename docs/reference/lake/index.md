@@ -21,11 +21,11 @@ What one row of each table is, and a run traced through them:
 
 | Page | Tables and views |
 |---|---|
-| [A run and its evidence](runs.md) | `experiments`, `activity_results`, `probe_samples`, `nfr_verdicts`, `load_results`, `graph_nodes`, `graph_edges`, the four `agentic_*` tables |
+| [A run and its evidence](runs.md) | `experiments`, `activity_results`, `probe_samples`, `nfr_verdicts`, `load_results`, `graph_nodes`, `graph_edges`, `topology_services`, `topology_dependencies`, the four `agentic_*` tables |
 | [Runs the daemon starts](daemon.md) | `run_registry`, `experiment_drafts`, `runs`, `run_audit`, `approval_requests`, `approval_decisions`, `run_schedules`, `run_recovery_plans`, `run_execution_pins`, the three `webhook*` tables |
-| [Telemetry](telemetry.md) | `spans`, `logs`, the three `metric_*` tables, `service_version_sightings`, `sightings_backfill`, `service_changes`, `entity_versions` |
+| [Telemetry](telemetry.md) | `spans`, `logs`, the three `metric_*` tables, `service_version_sightings`, `sightings_backfill`, `service_changes`, `entity_versions`, `alert_events`, the three `outside_*` tables, `connector_feeds`, `connector_runs` |
 | [SLOs](slos.md) | `slo_definitions`, `slo_daily`, `run_slo_impacts` |
-| [The register, incidents and DORA](dora.md) | the four `ict_*` tables, `house_params_history`, `requirement_status_daily`, `maturity_daily`, the three `incident_*` tables, the five `roi_*` tables |
+| [The register, incidents and DORA](dora.md) | the four `ict_*` tables, `house_params_history`, `requirement_status_daily`, `maturity_daily`, the four `incident_*` tables, the five `roi_*` tables |
 | [Manual records](manual.md) | the eight `manual_*` tables, `evidence_attachments`, `import_batches` |
 | [Analysis, access and the schema](other.md) | `perf_verdicts`, `forecasts`, the three `autopilot_*` tables, `risk_suppressions`, `users`, `user_env_scopes`, `tokens`, `sessions`, `schema_meta`, `schema_ledger` |
 | [The views](views.md) | `run_roots`, `run_completions`, `experiment_runs`, `dr_tests`, `entities_current`, `incident_latest` |

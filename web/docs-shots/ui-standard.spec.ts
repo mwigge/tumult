@@ -62,6 +62,13 @@ test('badge', async ({ page }) => {
     await crop(page, 'badge.png', [badges.nth(0), badges.nth(2)]);
 });
 
+test('state table', async ({ page }) => {
+    await open(page, named('resilience'));
+    const table = page.getByRole('table', { name: 'Test coverage by target and kind of test' });
+    const legend = page.getByRole('list', { name: 'What the signs mean' }).first();
+    await crop(page, 'state-table.png', [table, legend]);
+});
+
 test('page header', async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 800 });
     await open(page, named('run'));

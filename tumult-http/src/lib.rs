@@ -24,6 +24,7 @@ use tumult_plugin::native::{NativeArgs, NativeArgument, NativeError, NativeExecu
 
 mod arguments;
 mod expect;
+mod guard;
 mod request;
 mod sample;
 
@@ -31,7 +32,7 @@ pub use arguments::{
     BODY_READ_CAP, BODY_SHOWN_CAP, MAX_DEADLINE, MAX_INTERVAL, MAX_REDIRECTS, MAX_TIMEOUT,
     MIN_INTERVAL, SAMPLE_COUNT, SAMPLE_GAP_MS,
 };
-pub use request::{Resolve, SystemResolver};
+pub use guard::{client_at_judged, read_at_most, NoClient, Resolve, SystemResolver};
 
 use arguments::Call;
 

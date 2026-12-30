@@ -1,5 +1,6 @@
 use crate::common::*;
 use serde_json::Value;
+use tumult_graph::topology::TopologySource;
 use tumult_lake::SpanRow;
 
 // ---------------------------------------------------------------------------
@@ -46,16 +47,13 @@ async fn insert_spans(srv: &TestServer, rows: Vec<SpanRow>) {
 /// a topology.
 async fn declare_a_on_b_and_c(srv: &TestServer) {
     exec_write(srv, |w| {
-        let seed = "INSERT INTO graph_nodes (id, kind, label, attrs) VALUES \
-             ('svc:a', 'service', 'a', '{\"declared\": true}'), \
-             ('svc:b', 'service', 'b', '{\"declared\": true}'), \
-             ('svc:c', 'service', 'c', '{\"declared\": true}'); \
-             INSERT INTO graph_edges (src, rel, dst, run_id, ts) VALUES \
-             ('svc:a', 'depends_on', 'svc:b', '__topology__', 0), \
-             ('svc:a', 'depends_on', 'svc:c', '__topology__', 0);";
-        for statement in seed.split(';').filter(|s| !s.trim().is_empty()) {
-            w.execute(statement, ()).map_err(|e| e.to_string())?;
-        }
+        let doc = tumult_graph::parse_topology(
+            "[[service]]\nname = \"a\"\ndepends_on = [\"b\", \"c\"]\n\
+             [[service]]\nname = \"b\"\n[[service]]\nname = \"c\"\n",
+        )
+        .map_err(|e| e.to_string())?;
+        w.import_topology(&TopologySource::default(), &doc)
+            .map_err(|e| e.to_string())?;
         Ok(())
     })
     .await;
@@ -220,7 +218,13 @@ async fn suggestion_text_of(srv: &TestServer) -> String {
         tumult_lake::Store::at(&db)
             .read_only()
             .unwrap()
-            .suggest_topology("7d", to_ns - 7 * 86_400 * NS, to_ns, &[])
+            .suggest_topology(
+                &TopologySource::default(),
+                "7d",
+                to_ns - 7 * 86_400 * NS,
+                to_ns,
+                &[],
+            )
             .unwrap()
     })
     .await

@@ -6,6 +6,120 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+## [3.1.4] - 2026-12-29
+
+Tumult reads the alerts and incidents of the tools you have, and suggests the test for each one. From this release on it is for Linux only.
+
+### Breaking changes
+
+- Tumult is for Linux only. 3.1.3 is the last release for macOS: this one has no programs for it, and `install.sh` ends on a Mac before it changes anything and says what to do. A Mac user stays on 3.1.3, uses the container images, or uses a Linux machine. See [Tumult on macOS](docs/security/upgrade-to-3-1-4.md#tumult-on-macos).
+- `tumult tools install` does not use Homebrew any more. It uses apt, apk, dnf or pacman.
+- An import of a topology replaces what its own source declared, no longer the whole declared topology. An import that names no source is the source `file`, so a setup with one file works as before. `tumult topology import` now ends its line with the source.
+- `tumult topology suggest` writes what one source declares, `file` by default, and no longer what other sources declare.
+- The MCP server does not start over HTTP with a shared token: `TUMULT_MCP_TOKEN`, `--token`, `TUMULT_MCP_AUTH_CONFIG`, `--auth-config` or the file `~/.tumult/mcp-auth.toml`. The message says which one is set and what to do: set `TUMULT_DAEMON_URL`, and give each user a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents). Over stdio nothing changes. See [Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md).
+- `./start.sh tumult` needs `TUMULT_MCP_DAEMON_URL`, and `./start.sh all` leaves the MCP server out without it. The fixed token `tumult-dev` is gone.
+- The SigNoz of the demo and of the observe bundle starts new. It moves from version 0.87, in an image of a third party, to the official images of version 0.157.2, and the new version cannot read the old data. Krönika keeps all its data. `make demo` says so and names the old volumes, which stay until you delete them. See [Upgrade from Tumult 3.1.3](docker/signoz/README.md#upgrade-from-tumult-313).
+- The profile `classic` of `docker/docker-compose.observability.yml` and `make up-classic` are gone: Jaeger 1, Prometheus 2.51 and Grafana 10 get no fixes any more. Use `docker/docker-compose.grafana-full.yml`.
+- The dashboards in `docker/signoz/dashboards` need SigNoz 0.157 or newer.
+
+### Added
+
+- [Tumult on Windows with WSL](docs/get-started/tumult-on-windows-with-wsl.md): the steps for WSL 2, and a table of what works, what does not and what nobody tested. Each change to it runs a first experiment, the daemon and a network delay in WSL 2 on Windows. Docker and the demo are not tested there yet. `install.sh` sees WSL: it warns about WSL 1 and about a folder on a drive of Windows.
+- `tumult topology import --source <name>` keeps the declared topology of each team or tool apart. `tumult topology list` shows who declared what, and `tumult topology remove <source>` takes one source away.
+- `POST /api/topology?source=`, `GET /api/topology/sources` and `DELETE /api/topology/sources/{source}` do the same through the daemon.
+- The Star Map says who declared a service and a dependency, and when. When two sources name another owner or tier for a service, it shows both and flags it. `tumult_topology_import` and `tumult_topology_map` name the sources too.
+- Connect Tumult to a tool your team already uses. You name the tool in one file, `connectors.toml`, and `tumult connector check <name>` reaches it, signs in and says what the key may read. `tumult connector list` shows them all. The first kind is SigNoz. See [Connect Tumult to your tools](docs/operate/connect-your-tools.md).
+- `tumultd` reads the connected SigNoz: its services, the calls between them, its open alerts, and two hourly series of the services Tumult knows. Each only when `read` in the file names it. The Star Map says for a service and a call which tool saw it, when, and what it measured. What a person declared never changes. See [What Tumult reads](docs/operate/what-connectors-read.md#what-tumult-reads).
+- With `write_back = true` each finished run goes to SigNoz as one span `tumult.run`, with its name, service, start, end and the address of the run in Krönika. Tumult never writes a silence.
+- Connect Grafana the same way, with `kind = "grafana"`: your own or Grafana Cloud. Tumult reads its open alerts, and the services, calls and hourly series that Tempo counts. A Grafana without Tempo works too, with a note on what is missing. With `write_back = true` each finished run becomes one mark there, from its start to its end, and a restart makes no second one. See [Connect Grafana](docs/operate/connect-grafana.md).
+- Connect Dynatrace with `kind = "dynatrace"`. Tumult reads its services with their stable id, the calls between them, its open problems as alerts, and two hourly series. Each finished run can go back as one event that opens no problem. It was tested against a stand-in that we wrote, and not against a real Dynatrace. A question for the problems can cost money there, so Tumult asks every 15 minutes, with a limit of 1 GB each. See [Connect Dynatrace](docs/operate/connect-dynatrace.md).
+- `write_key_file` names a key of its own for the runs that go back, for every kind of tool.
+- `COMPOSE_PROFILES=dynatrace-stand-in make demo` starts a small server of our own in the place of Dynatrace, with made-up values. It is off by default. Tumult calls a server that answers as Dynatrace and is not at an address of Dynatrace "Dynatrace stand-in".
+- Connect PagerDuty and incident.io the same way, with `kind = "pagerduty"` or `kind = "incident_io"`. Tumult reads their incidents and the post-mortems of those that are over, and changes nothing there. Both were tested against a stand-in and not against the service. See [Connect PagerDuty](docs/operate/connect-pagerduty.md).
+- The page Incidents shows the incidents of your tools apart from those of a legal entity, each with the test it leads to or why there is none. An alert and an incident of the same trouble are one suggested test. `GET /api/incidents` has them in `from_tools`, and `tumult incident list` and `show` print them. The DORA score does not read them.
+- The title and the post-mortem of an incident of a tool are for an Operator and up, and no SQL of a user reads them. They leave the lake at the next read after the incident became private or was taken back in its tool. See [who reads the text](docs/operate/incidents-of-your-tools.md#who-reads-the-text).
+- An open incident whose connector was taken out of the file is `unknown`: the page says when it was last read, and it leads to no test.
+- Of an incident Tumult keeps no person that the tool names and no e-mail address. A name that only stands in the text of a post-mortem stays: see [what is kept](docs/operate/incidents-of-your-tools.md#what-is-kept-of-an-incident).
+- `COMPOSE_PROFILES=incident-stand-ins make demo` adds made-up incidents from a small server of our own. It is off by default, and every page says that it is a stand-in.
+- `tumult connector check` names the least role that a key needs.
+- An alert that SigNoz or Grafana lists and that also came as a message is one alert. The page Alerts and `GET /api/alerts` have the sources `signoz` and `dynatrace`, and the page shows under **From** which connector found an alert, as the page of a run does.
+- An alert that a connector found ends when the tool no longer lists it. Dynatrace is asked for the problems of 7 days, so an alert that began before that ends only when Dynatrace says that its problem is closed.
+- The page Alerts has a line for each connector, and `GET /api/connectors` gives the same. The metrics `tumultd_connector_tries_total` and `tumultd_connector_last_good_ns` count its work. A tool that is away does not make the daemon unready.
+- The page Performance says which services are not as usual and which will reach the threshold of their SLO, each with its numbers. It compares each hour of a connected tool with the same hour of the weeks before, and forecasts seven days with a range. A run of Tumult in the same time is shown beside it, never as the cause. With less than three weeks of hours it says how much is missing. `GET /api/odd-behaviour` gives the same. See [See odd behaviour early](docs/guides/odd-behaviour.md).
+- An incident has the panel "What went wrong, and the missing test". You paste the post-mortem, the words of a fixed table propose what happened, you confirm what is true, and Tumult says which test is missing. No language model reads the text, and it is not kept.
+- That panel is on the page of an incident of PagerDuty and incident.io too. One click reads the post-mortem that Tumult already has, and nobody pastes it. Until a person confirms what went wrong, the panel shows the test that the title leads to. A confirmed cause stays when the tool takes the incident back. See [From an incident to a test](docs/operate/incidents-of-your-tools.md#from-an-incident-to-a-test).
+- A missing test on that panel is two lines, and **See the test** opens its page, as on the page Alerts. When there is no test, the page says why in the same words. A test that ran before the incident was over is there to run again.
+- The demo shows three made-up services on the page Performance at once: one that was slow yesterday, one that will reach its limit, and one that is as usual. The page says that they are made up. No other server has them. See [See it in the demo](docs/guides/odd-behaviour.md#see-it-in-the-demo).
+- `tumult run` measures what is normal before the fault when the experiment has a `baseline:` block, as the post on baselines said. The journal has the numbers in `baseline_result`, and `anomaly_detected` with the reason when the target did not look normal. The run says so too.
+- The demo connects Krönika to its own SigNoz, with a key that can only read. `make demo-check` checks it.
+- A connector sends its key only to the address in the file: no redirect, no proxy and never a metadata address. The key stays in a file of its own that only its owner may read, and it is in no log, error or output.
+- Tumult receives alerts from Prometheus Alertmanager and from Grafana, at `POST /api/alerts/alertmanager`. One alert is one row from its start to its end, whatever the number of repeats. See [Receive alerts](docs/guides/receive-alerts.md).
+- A token can be made for alerts. It sends the alerts of one environment and opens no other route. An admin makes it on the page Users, or with `POST /api/tokens` and `"kind": "alerts"`.
+- An alert on the service of a run, after its fault, is marked as noticed in that run. The page of the run shows the time to detect. Such an alert is no finding.
+- The page Alerts in Krönika lists open and past alerts with the run each belongs to. While there are none, it shows the lines to copy into `alertmanager.yml`. `GET /api/alerts` gives the same list.
+- `KRONIKA_ALERT_SERVICE_LABELS` and `KRONIKA_ALERT_ENVIRONMENT_LABELS` say which labels name the service and the environment of an alert.
+- An alert leads to a suggested test that repeats what it saw. The page Resilience says it in two lines, such as "Freeze demo-app for 4 seconds. It must be back within 10 seconds.", and **See the test** opens all of it: its steps, why, what may feel it, and the button that starts it. The page Alerts has the same link. A look keeps nothing, and a Viewer may look too. An alert with no test says why, and what to do. A fixed table decides, a suggestion never starts by itself, and it never says what caused the alert. See [From an alert to a test](docs/guides/alert-to-test.md).
+- Every suggested test has a `summary` in words that need no manual: what it does, when it passes, and its steps. The API, the pages, `tumult recommend` and the tools for agents show the same one.
+- The page of a draft starts with what the test does and the button that starts it. The reasons name no function. Who drafted it stands further down.
+- A test that Tumult writes is named by what it does, such as "Freeze demo-app for 4 seconds", from the suggestion to the finished run. Its description and its blast radius are in plain words too. The steps keep the names of their functions. A draft of an older version keeps its title until you ask for the test again: see [Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md#the-daemon).
+- The page of a suggested test is short. What a reviewer needs, and the whole file, is closed at first and opens with a click or with Enter.
+- An open row of the page Approvals starts with what the test does.
+- When Tumult cannot write a test, it says one thing that is missing and what to do about that, such as "Name the selector in a step of its experiment". `why_not` of a finding in `GET /api/risks` holds only what is missing, and the error of `recommend` has both.
+- `GET /api/candidates/{id}` shows a suggested test as its draft would be and keeps nothing. `POST /api/runs/dry-run` takes a `candidate` in place of a `registry_id`.
+- A person can put such a suggestion away with a reason. It comes back when the alert fires again.
+- `GET /api/alerts/suggestions` and `POST /api/alerts/suggestions/{id}/put-away` do the same. Each alert in `GET /api/alerts` has `test`. `tumult recommend`, `GET /api/candidates` and `tumult_suggest_experiments` have the rule `alerted-without-test`.
+- Tumult suggests four more faults: a locked table in PostgreSQL and MySQL, and a slow network and a busy CPU in a pod of Kubernetes.
+- The page of a draft has a button that starts the test, once its dry run says that it may start. An approval is asked for as before.
+- The metrics `tumultd_alert_messages_total` and `tumultd_alerts_not_kept_total` say how the receiver does.
+- The list of allowed tests says with which values each one is allowed, on the page Approvals and as `vars` in `GET /api/bindings`.
+- `GET /api/runs` says who asked for each run (`requested_by`).
+- The journal keeps what a guard with `back_within_s` measured, as `planned_outages`: when the target went down, when it was back, and how long it had. `tumult run`, the HTML report, the page of the run, `GET /api/experiments/{id}` and the MCP tools show it. (lake schema v43)
+
+### Changed
+
+- The page Resilience shows the first 15 risks of a long list, and a button shows all of them.
+- The lake moves from schema v37 to v43: a new table `alert_events`, the column `environment` on `tokens`, two tables that keep the declared topology by source, five tables of what the connectors read, `incident_causes`, three columns on `incident_versions` and the table `incident_texts` for the incidents of your tools, and the column `planned_outages` on `experiments`. The first open copies the lake, then upgrades it. A stored token keeps working as it did, and the topology you have goes to the source `file`, with no change on the map. Back up the lake first: a 3.1.3 build refuses a v43 lake. See [Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md).
+- Outside production a test that an admin allowed also starts by itself when its method undoes its own fault and its rollbacks do the same, or when its steps only wait (`tumult-hold`). A test that was allowed before and waited until now starts at once. Production, a run that an agent asks for, and a test that nobody allowed stay as they were. See [When the undo is a step of the method](docs/guides/execution-bindings.md#when-the-undo-is-a-step-of-the-method).
+- An experiment with a `baseline:` block takes longer: its `warmup_s` and `duration_s` come before the fault. Up to now a run did not use the block. `--baseline-mode skip` leaves it out. No verdict changes: the probes are judged by the tolerances of the file, as before.
+- `tumultd` told to stop names the runs it waits for. A second Ctrl+C or SIGTERM ends them, and each rolls back its fault.
+- The `linux-musl` programs ship without their symbols: `tumult` for x86_64 goes from 209 MB to about 174 MB.
+- The site is published with a release, and no more with each change of the docs.
+- SigNoz makes its first account by itself: `admin@tumult.local` with the password `Tumult-local-1`, in the demo and in the observe bundle. `make demo` shows it and imports the dashboards of Tumult. A second import adds no copies. `SIGNOZ_EMAIL` and `SIGNOZ_PASSWORD` in `.env` set another account, and one that is there stays.
+- SigNoz is three services now, with read-only roots and no capabilities, and needs 3.5 GB at most in place of 4 GB. Its first start takes a few minutes longer.
+- The Grafana stack runs Grafana 13.4, Tempo 3.1, Mimir 3.2 and Loki 3.7, and every collector is 0.167.0. Each image is pinned by digest.
+- `scripts/check-distributions.py` checks ClickHouse and Grafana for security fixes, and stops a release when a tool of the observability stacks is more than 30 days behind.
+- The panel Impact of a run says first after how many seconds the target was back, of how many its guard gave it. Then it shows what each check read before the fault, the highest since and the last, with the unit.
+- `GET /api/runs/{id}/impact`: `recovery_time_s` and `recovery_status` are what the checks of the run saw, the same time that `tumult analyze` and every other page show. The new status `no_outage` says that no check failed. `recovery_from` says where the answer comes from: a run stored before 3.0.4 is still read from its usual range. New fields: `planned_outages`, and for each probe `values`, `checks`, `comparison` and `comparison_reason`.
+- The change on a key number of the Overview says `better` or `worse`, with an arrow. A higher deviation rate is worse, and no longer green.
+- The ring of the DORA gauge names the level and the target, and has a legend.
+- Metrics marks the start of a run with a solid, dashed or dotted line by how it ended, with a legend under the chart.
+- The charts of the HTML report have a sign before each name and a legend, and its tables have borders.
+- The green and red of these charts are now a green and an orange that people with colour blindness can tell apart.
+- The chart of a check on the panel Impact shades the time its target was away, as the guard measured it. It shaded all the steps of the run and called them "fault". Without such a guard it still shades the steps, and says so. The legend names the shade.
+- A target that the Star Map knows as two nodes of one name, such as a service and an external system, has one list of what may feel it. Each system stands there once, by its shortest way.
+- Messages say "cannot" and no longer "cannot": in Krönika, the API, the command line, the plugins and the tools for agents.
+
+### Fixed
+
+- The text of the reports to an authority is for an Operator and up everywhere, as on the pages. A Viewer still reads the stages, dates and links of the incidents. See [What Tumult keeps](docs/guides/dora-incidents.md#what-tumult-keeps).
+- On a service, the message for a missing program says when Tumult skipped a folder because others may write it.
+- `tumult trend` says why there is no `resilience_score`: only a run whose experiment has an estimate has one.
+- `tumult analyze --query` lines its columns up on a terminal. Into a pipe or a file it still writes tabs.
+- A suggestion says "1 service depends on", and the fields of the author form keep their distance.
+- The images hold no test certificate of Debian (`ssl-cert-snakeoil`).
+- A release starts the chaos lab of its bundle before it is published.
+- The service map of the Grafana stack shows the services and their calls. Tempo now counts them, and a dashboard shows them.
+- The collectors for Grafana and SigNoz in `collector/` no longer rename every service to `tumult`. Only data without a service name gets that name.
+- The panels with p50, p90, p95 and p99 of the SigNoz dashboards show data: they asked for a metric name that SigNoz does not have.
+- The request history that the demo makes up for its SLOs says so, with `tumult.synthetic=true`, and never reaches SigNoz: the collector drops such spans, and `scripts/signoz-bulk-import.sh` leaves them out.
+- `scripts/signoz-bulk-import.sh` works with a new ClickHouse, which refused the events of the spans.
+- A run that passed could read "peak impact 6268x band half-width" and "recovery undetermined". The usual range was made from a single reading, so it had next to no width. A range now takes 8 readings that differ. Without one, no number is compared with it, and the panel says why.
+- The panel Impact said "No check failed" right after a target that was away for four seconds. It now adds how long the slowest check took to answer.
+- The names in that chart had a light outline that was hard to read in the dark theme. They have the colour of the other words now.
+- On a phone the times under that chart ran into each other, and so did the names of the runs in Metrics. A name with no room is left out, and its line stays. The legend of Metrics is one line that you can page through.
+- The page of an incident was a few pixels wider than a phone.
+- The page Resilience said that Tumult never starts a suggested test by itself. A schedule can start an allowed test, so it now says who starts it: a person, or the schedule that a person makes.
+
 ## [3.1.3] - 2026-12-28
 
 A small release: the demo has one simple sign-in, and it starts faster and in more cases. It is the last one with programs for the Mac.

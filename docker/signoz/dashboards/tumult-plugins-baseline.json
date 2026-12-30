@@ -1,500 +1,408 @@
 {
-  "description": "Script and plugin execution telemetry: execution rates, success/failure breakdown and timeout events.",
-  "layout": [
-    {
-      "h": 1,
-      "i": "row-script-stats",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 0
+  "name": "tumult-plugins-baseline",
+  "schemaVersion": "v6",
+  "spec": {
+    "display": {
+      "name": "Tumult — Plugins",
+      "description": "Script and plugin execution telemetry: execution rates, success/failure breakdown and timeout events."
     },
-    {
-      "h": 4,
-      "i": "stat-script-total",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 0,
-      "y": 1
-    },
-    {
-      "h": 4,
-      "i": "stat-script-success",
-      "moved": false,
-      "static": false,
-      "w": 3,
-      "x": 3,
-      "y": 1
-    },
-    {
-      "h": 1,
-      "i": "row-script-trends",
-      "maxH": 1,
-      "minH": 1,
-      "minW": 12,
-      "moved": false,
-      "static": false,
-      "w": 12,
-      "x": 0,
-      "y": 5
-    },
-    {
-      "h": 6,
-      "i": "graph-script-rate",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 0,
-      "y": 6
-    },
-    {
-      "h": 6,
-      "i": "graph-script-duration",
-      "moved": false,
-      "static": false,
-      "w": 6,
-      "x": 6,
-      "y": 6
-    }
-  ],
-  "panelMap": {
-    "row-script-stats": {
-      "collapsed": false,
-      "widgets": [
-        {
-          "h": 4,
-          "i": "stat-script-total",
-          "moved": false,
-          "static": false,
-          "w": 3,
-          "x": 0,
-          "y": 1
-        },
-        {
-          "h": 4,
-          "i": "stat-script-success",
-          "moved": false,
-          "static": false,
-          "w": 3,
-          "x": 3,
-          "y": 1
-        }
-      ]
-    },
-    "row-script-trends": {
-      "collapsed": false,
-      "widgets": [
-        {
-          "h": 6,
-          "i": "graph-script-rate",
-          "moved": false,
-          "static": false,
-          "w": 6,
-          "x": 0,
-          "y": 6
-        },
-        {
-          "h": 6,
-          "i": "graph-script-duration",
-          "moved": false,
-          "static": false,
-          "w": 6,
-          "x": 6,
-          "y": 6
-        }
-      ]
-    }
-  },
-  "tags": [
-    "tumult",
-    "chaos",
-    "plugin",
-    "script"
-  ],
-  "title": "Tumult — Plugins",
-  "uploadedGrafana": false,
-  "uuid": "tumult-plugins-baseline-v1",
-  "variables": {},
-  "version": "v4",
-  "widgets": [
-    {
-      "description": "",
-      "id": "row-script-stats",
-      "panelTypes": "row",
-      "title": "Script Execution Stats"
-    },
-    {
-      "description": "Total script executions in the selected time window",
-      "id": "stat-script-total",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "tumult.plugin.script.executions.total--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "tumult.plugin.script.executions.total",
-                "type": "Sum"
+    "variables": [],
+    "panels": {
+      "graph-script-duration": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Script Execution Duration (ns)",
+            "description": "Script execution duration percentiles from trace spans"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
               },
-              "aggregateOperator": "sum",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [],
-                "op": "AND"
+              "formatting": {
+                "unit": "ns",
+                "decimalPrecision": "2"
               },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Total Executions",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "sum",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "increase"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [
-          {
-            "disabled": false,
-            "legend": "",
-            "name": "A",
-            "query": ""
-          }
-        ],
-        "id": "q-stat-script-total",
-        "promql": [
-          {
-            "disabled": false,
-            "legend": "",
-            "name": "A",
-            "query": ""
-          }
-        ],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Script Executions",
-      "yAxisUnit": "short"
-    },
-    {
-      "description": "Script executions where script.success = true",
-      "id": "stat-script-success",
-      "panelTypes": "value",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "tumult.plugin.script.executions.total--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "tumult.plugin.script.executions.total",
-                "type": "Sum"
-              },
-              "aggregateOperator": "sum",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-script-success",
-                    "key": {
-                      "dataType": "string",
-                      "id": "script.success--string--tag--false",
-                      "isColumn": false,
-                      "isJSON": false,
-                      "key": "script.success",
-                      "type": "tag"
-                    },
-                    "op": "=",
-                    "value": "true"
-                  }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "Successful",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "sum",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "increase"
-            }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [
-          {
-            "disabled": false,
-            "legend": "",
-            "name": "A",
-            "query": ""
-          }
-        ],
-        "id": "q-stat-script-success",
-        "promql": [
-          {
-            "disabled": false,
-            "legend": "",
-            "name": "A",
-            "query": ""
-          }
-        ],
-        "queryType": "builder"
-      },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Successful Script Executions",
-      "yAxisUnit": "short"
-    },
-    {
-      "description": "",
-      "id": "row-script-trends",
-      "panelTypes": "row",
-      "title": "Script Execution Trends"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Script execution rate grouped by success/failure",
-      "fillSpans": false,
-      "id": "graph-script-rate",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
-            {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "tumult.plugin.script.executions.total--float64--Sum--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "tumult.plugin.script.executions.total",
-                "type": "Sum"
-              },
-              "aggregateOperator": "rate",
-              "dataSource": "metrics",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [
-                {
-                  "dataType": "string",
-                  "id": "script.success--string--tag--false",
-                  "isColumn": false,
-                  "isJSON": false,
-                  "key": "script.success",
-                  "type": "tag"
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
                 }
-              ],
-              "having": [],
-              "legend": "success={{script.success}}",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "sum",
-              "stepInterval": 60,
-              "timeAggregation": "rate"
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "time_series",
+              "spec": {
+                "plugin": {
+                  "kind": "signoz/CompositeQuery",
+                  "spec": {
+                    "queries": [
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "A",
+                          "stepInterval": 60,
+                          "signal": "traces",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "expression": "p99(durationNano)"
+                            }
+                          ],
+                          "disabled": false,
+                          "filter": {
+                            "expression": "name = 'script.execute'"
+                          },
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "p99"
+                        }
+                      },
+                      {
+                        "type": "builder_query",
+                        "spec": {
+                          "name": "B",
+                          "stepInterval": 60,
+                          "signal": "traces",
+                          "source": "",
+                          "aggregations": [
+                            {
+                              "expression": "p50(durationNano)"
+                            }
+                          ],
+                          "disabled": false,
+                          "filter": {
+                            "expression": "name = 'script.execute'"
+                          },
+                          "groupBy": [],
+                          "order": [],
+                          "having": {
+                            "expression": ""
+                          },
+                          "functions": [],
+                          "legend": "p50"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
             }
           ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [
-          {
-            "disabled": false,
-            "legend": "",
-            "name": "A",
-            "query": ""
-          }
-        ],
-        "id": "q-graph-script-rate",
-        "promql": [
-          {
-            "disabled": false,
-            "legend": "",
-            "name": "A",
-            "query": ""
-          }
-        ],
-        "queryType": "builder"
+          "links": []
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Script Execution Rate (success/failure)",
-      "yAxisUnit": "reqps"
-    },
-    {
-      "bucketCount": 30,
-      "bucketWidth": 0,
-      "columnUnits": {},
-      "description": "Script execution duration percentiles from trace spans",
-      "fillSpans": false,
-      "id": "graph-script-duration",
-      "isStacked": false,
-      "mergeAllActiveQueries": false,
-      "nullZeroValues": "zero",
-      "opacity": "1",
-      "panelTypes": "graph",
-      "query": {
-        "builder": {
-          "queryData": [
+      "graph-script-rate": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Script Execution Rate (success/failure)",
+            "description": "Script execution rate grouped by success/failure"
+          },
+          "plugin": {
+            "kind": "signoz/TimeSeriesPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time",
+                "fillSpans": false
+              },
+              "formatting": {
+                "unit": "reqps",
+                "decimalPrecision": "2"
+              },
+              "chartAppearance": {
+                "lineInterpolation": "spline",
+                "showPoints": false,
+                "lineStyle": "solid",
+                "fillMode": "none",
+                "spanGaps": {
+                  "fillOnlyBelow": false,
+                  "fillLessThan": ""
+                }
+              },
+              "axes": {
+                "softMin": 0,
+                "softMax": 0,
+                "isLogScale": false
+              },
+              "legend": {
+                "position": "bottom",
+                "mode": "list",
+                "customColors": null
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
-              },
-              "aggregateOperator": "p99",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "A",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-script-exec",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
+              "kind": "time_series",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "tumult.plugin.script.executions.total",
+                        "temporality": "",
+                        "timeAggregation": "rate",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "avg"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [
+                      {
+                        "name": "script.success",
+                        "signal": "",
+                        "fieldContext": "attribute",
+                        "fieldDataType": "string"
+                      }
+                    ],
+                    "order": [],
+                    "having": {
+                      "expression": ""
                     },
-                    "op": "=",
-                    "value": "script.execute"
+                    "functions": [],
+                    "legend": "success={{script.success}}"
                   }
-                ],
-                "op": "AND"
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-script-success": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Successful Script Executions",
+            "description": "Script executions where script.success = true"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
               },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "p99",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "A",
-              "reduceTo": "avg",
-              "spaceAggregation": "p99",
-              "stepInterval": 60,
-              "timeAggregation": ""
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "tumult.plugin.script.executions.total",
+                        "temporality": "",
+                        "timeAggregation": "increase",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "sum"
+                      }
+                    ],
+                    "disabled": false,
+                    "filter": {
+                      "expression": "script.success = 'true'"
+                    },
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "Successful"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      },
+      "stat-script-total": {
+        "kind": "Panel",
+        "spec": {
+          "display": {
+            "name": "Script Executions",
+            "description": "Total script executions in the selected time window"
+          },
+          "plugin": {
+            "kind": "signoz/NumberPanel",
+            "spec": {
+              "visualization": {
+                "timePreference": "global_time"
+              },
+              "formatting": {
+                "unit": "short",
+                "decimalPrecision": "2"
+              },
+              "thresholds": null
+            }
+          },
+          "queries": [
+            {
+              "kind": "scalar",
+              "spec": {
+                "name": "A",
+                "plugin": {
+                  "kind": "signoz/BuilderQuery",
+                  "spec": {
+                    "name": "A",
+                    "stepInterval": 60,
+                    "signal": "metrics",
+                    "source": "",
+                    "aggregations": [
+                      {
+                        "metricName": "tumult.plugin.script.executions.total",
+                        "temporality": "",
+                        "timeAggregation": "increase",
+                        "spaceAggregation": "sum",
+                        "reduceTo": "sum"
+                      }
+                    ],
+                    "disabled": false,
+                    "groupBy": [],
+                    "order": [],
+                    "having": {
+                      "expression": ""
+                    },
+                    "functions": [],
+                    "legend": "Total Executions"
+                  }
+                }
+              }
+            }
+          ],
+          "links": []
+        }
+      }
+    },
+    "layouts": [
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Script Execution Stats",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-script-total"
+              }
             },
             {
-              "aggregateAttribute": {
-                "dataType": "float64",
-                "id": "durationNano--float64--tag--true",
-                "isColumn": true,
-                "isJSON": false,
-                "key": "durationNano",
-                "type": "tag"
-              },
-              "aggregateOperator": "p50",
-              "dataSource": "traces",
-              "disabled": false,
-              "expression": "B",
-              "filters": {
-                "items": [
-                  {
-                    "id": "f-script-exec-p50",
-                    "key": {
-                      "dataType": "string",
-                      "id": "name--string--tag--true",
-                      "isColumn": true,
-                      "isJSON": false,
-                      "key": "name",
-                      "type": "tag"
-                    },
-                    "op": "=",
-                    "value": "script.execute"
-                  }
-                ],
-                "op": "AND"
-              },
-              "functions": [],
-              "groupBy": [],
-              "having": [],
-              "legend": "p50",
-              "limit": null,
-              "orderBy": [],
-              "queryName": "B",
-              "reduceTo": "avg",
-              "spaceAggregation": "p50",
-              "stepInterval": 60,
-              "timeAggregation": ""
+              "x": 3,
+              "y": 0,
+              "width": 3,
+              "height": 4,
+              "content": {
+                "$ref": "#/spec/panels/stat-script-success"
+              }
             }
-          ],
-          "queryFormulas": []
-        },
-        "clickhouse_sql": [
-          {
-            "disabled": false,
-            "legend": "",
-            "name": "A",
-            "query": ""
-          }
-        ],
-        "id": "q-graph-script-duration",
-        "promql": [
-          {
-            "disabled": false,
-            "legend": "",
-            "name": "A",
-            "query": ""
-          }
-        ],
-        "queryType": "builder"
+          ]
+        }
       },
-      "selectedLogFields": [],
-      "selectedTracesFields": [],
-      "softMax": 0,
-      "softMin": 0,
-      "stackedBarChart": false,
-      "thresholds": [],
-      "timePreferance": "GLOBAL_TIME",
-      "title": "Script Execution Duration (ns)",
-      "yAxisUnit": "ns"
+      {
+        "kind": "Grid",
+        "spec": {
+          "display": {
+            "title": "Script Execution Trends",
+            "collapse": {
+              "open": true
+            }
+          },
+          "items": [
+            {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-script-rate"
+              }
+            },
+            {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 6,
+              "content": {
+                "$ref": "#/spec/panels/graph-script-duration"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "duration": "",
+    "refreshInterval": "",
+    "links": []
+  },
+  "tags": [
+    {
+      "key": "tag",
+      "value": "tumult"
+    },
+    {
+      "key": "tag",
+      "value": "chaos"
+    },
+    {
+      "key": "tag",
+      "value": "plugin"
+    },
+    {
+      "key": "tag",
+      "value": "script"
     }
   ]
 }

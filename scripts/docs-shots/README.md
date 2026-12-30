@@ -70,11 +70,15 @@ such picture.
 - `docs`: `stack.py` starts `tumultd` with a lake, a tool policy and tokens
   of its own, runs the seed of `make demo`, then `group_docs` and
   `group_late` of `data.py`. It never reads or writes your own lake. The
-  tokens go with the work dir.
+  tokens go with the work dir. For the group `signals` it starts `tumultd`
+  again with the stand-ins for PagerDuty and incident.io connected, and sends
+  three alerts.
 - `demo`: `demo.py` walks the labs and approves each run of the Tour as
   `admin`. Three walks are the proofs of the labs, run by `lab.py` with the
   look of the docs pictures. Everybody signs in with `DEMO_PASSWORD` of
   `.env`, which is `admin` in a new demo.
+  The group `story` needs the incident stand-ins, so start with them:
+  `COMPOSE_PROFILES=incident-stand-ins scripts/docs-shots/shoot.sh demo --reset`.
 
 ## Take one picture again
 
@@ -83,5 +87,7 @@ scripts/docs-shots/shoot.sh docs approvals
 scripts/docs-shots/shoot.sh demo tour
 ```
 
-`docs` takes names, and `demo` takes groups. An entry with `after` brings the
+`docs` takes names, and `demo` takes groups. The last pictures of the
+groups `tour` and `evidence` show a run that an earlier entry of `tour` makes:
+take them with `DOCS_SHOTS_ALL=1`. An entry with `after` brings the
 ones before it. `DOCS_SHOTS_KEEP=1` keeps the daemon of `docs` up.

@@ -21,7 +21,7 @@ use crate::sql_util::{internal, now_ns};
 use crate::ApiState;
 
 use super::route_table::required_role;
-use super::{Principal, SESSION_COOKIE};
+use super::{AlertSender, Principal, SESSION_COOKIE};
 
 // ---------------------------------------------------------------------------
 // Middleware
@@ -95,6 +95,8 @@ enum Resolve {
     /// the principal, and the token hash to touch, when a bearer token
     /// authenticated.
     Authenticated(Option<String>, Principal, Option<String>),
+    /// A valid token for alerts.
+    Alerts(AlertSender),
     /// No/invalid credential, disabled user, or unparseable stored role.
     Rejected,
 }
@@ -116,10 +118,17 @@ const ALSO_FOR_MCP: &[(&str, &str)] = &[
     ("POST", "/api/runs/validate"),
 ];
 
+/// The route that takes alerts. Only a token for alerts opens it, and such a
+/// token opens no other route.
+const ALERTS_PATH: &str = "/api/alerts/alertmanager";
+
 /// The kinds of token a request to `method` and `path` may carry.
 fn token_kinds_for(method: &str, path: &str) -> &'static [&'static str] {
     if (method, path) == ("GET", MCP_PRINCIPAL_PATH) {
         return &[tumult_lake::TOKEN_FOR_MCP];
+    }
+    if (method, path) == ("POST", ALERTS_PATH) {
+        return &[tumult_lake::TOKEN_FOR_ALERTS];
     }
     if ALSO_FOR_MCP.contains(&(method, path)) || crate::mcp_reads::opens(method, path) {
         return &[tumult_lake::TOKEN_FOR_API, tumult_lake::TOKEN_FOR_MCP];
@@ -155,6 +164,7 @@ fn resolve(
     }
     let cookie = cookie.filter(|_| kinds.contains(&tumult_lake::TOKEN_FOR_API));
     let mut for_mcp = None;
+    let mut alerts_of = None;
     let resolved: Option<(UserRow, Option<String>)> =
         if let Some(token) = bearer.filter(|t| t.starts_with("kro_")) {
             let hash = tumult_auth::sha256_hex(token);
@@ -164,6 +174,7 @@ fn resolve(
                 .filter(|(token, _)| kinds.contains(&token.kind.as_str()))
                 .map(|(token, user)| {
                     for_mcp = (token.kind == tumult_lake::TOKEN_FOR_MCP).then_some(token.id);
+                    alerts_of = token.environment;
                     (user, Some(hash))
                 })
         } else if let Some(session_id) = cookie {
@@ -188,6 +199,9 @@ fn resolve(
     let env_scopes = reader
         .user_env_scopes(&user.id)
         .map_err(|e| e.to_string())?;
+    if kinds.contains(&tumult_lake::TOKEN_FOR_ALERTS) {
+        return Ok(alert_sender(alerts_of, token_hash, &env_scopes));
+    }
     Ok(Resolve::Authenticated(
         for_mcp,
         Principal {
@@ -203,6 +217,25 @@ fn resolve(
         },
         token_hash,
     ))
+}
+
+/// The sender behind a token for the alerts of `environment`, whose user may
+/// act in `env_scopes` (every environment when empty). A token whose
+/// environment its user lost is no longer valid.
+fn alert_sender(
+    environment: Option<String>,
+    token_hash: Option<String>,
+    env_scopes: &[String],
+) -> Resolve {
+    let sender = environment
+        .filter(|env| env_scopes.is_empty() || env_scopes.contains(env))
+        .zip(token_hash);
+    sender.map_or(Resolve::Rejected, |(environment, token_hash)| {
+        Resolve::Alerts(AlertSender {
+            environment,
+            token_hash,
+        })
+    })
 }
 
 /// Routes a `must_change` principal may still reach (besides login/me,
@@ -268,6 +301,9 @@ pub async fn auth_middleware(
             }
             // login / me pass through without a principal.
         }
+        Resolve::Alerts(sender) => {
+            req.extensions_mut().insert(sender);
+        }
         Resolve::Authenticated(for_mcp, mut principal, token_hash) => {
             principal.for_a_client = req.headers().contains_key(AGENT_CLIENT_HEADER);
             if let Some(token_id) = for_mcp {
@@ -325,6 +361,7 @@ pub async fn auth_middleware(
                 "/api/roi",
                 "/api/dora/export/roi",
                 "/api/topology/suggest",
+                "/api/topology/sources",
                 "/api/incidents",
             ]
             .iter()

@@ -53,6 +53,9 @@ try first. Sign in as `admin` with the password `admin`; `DEMO_PASSWORD` in
 `.env` [sets another one](see-lab-runs-in-kronika.md#the-people-of-the-demo-and-their-password).
 `make ui` is another name for it.
 
+New in 3.1.4: `COMPOSE_PROFILES=incident-stand-ins make demo` adds made-up incidents.
+Follow [From an alert to a passed test](../guides/alert-to-passed-test.md).
+
 `404 page not found` at <http://localhost:14318/>? That is the collector of
 `make up`, which holds the same port. `make demo` then takes port 24318 and
 prints that address.
@@ -87,9 +90,10 @@ every page.
 
 An order service under load, SigNoz at <http://localhost:3301>, the web UI
 at <http://localhost:14318/> and the learn labs at <http://localhost:8088>,
-which start with the tour: see [Take the tour](take-the-tour.md). One fault
+which start with the tour: see [Take the tour](take-the-tour.md). Sign in to
+SigNoz as `admin@tumult.local` with the password `Tumult-local-1`. One fault
 per domain has already run when it opens. Its memory limits add up to
-11.5 GB; `SIGNOZ=0 make demo` leaves SigNoz out and needs 4 GB less. More in the
+11 GB; `SIGNOZ=0 make demo` leaves SigNoz out and needs 3.5 GB less. More in the
 [demo README](https://github.com/mwigge/tumult/blob/main/demo/README.md).
 
 ```bash

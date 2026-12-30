@@ -11,7 +11,7 @@ use tumult_core::types::{
 };
 use tumult_intelligence::generator::{
     generate, target_of_definition, Candidate, FitTable, Generated, Knowledge, Lake, Loaded, Peak,
-    PEAK_WITHOUT_LOAD_TEST,
+    TestState, PEAK_WITHOUT_LOAD_TEST,
 };
 use tumult_lake::{AnalyticsStore, RegisteredDefinition, SpanRow, Store};
 
@@ -198,7 +198,10 @@ fn the_busiest_minute_becomes_a_load_with_the_users_that_repeat_it() {
     let drafted = lake.draft(&candidate.id, &longer).unwrap();
     let read = tumult_core::engine::parse_experiment(&drafted.draft).unwrap();
     assert_eq!(read.kind, TestKind::Performance);
-    assert_eq!(read.title, "the busiest minute of cart");
+    assert_eq!(
+        read.title,
+        "Send cart the traffic of its busiest minute for 5 minutes"
+    );
     assert_eq!(read.tags, ["load", "generated"]);
     assert_eq!(
         read.description.as_ref(),
@@ -237,7 +240,9 @@ fn the_busiest_minute_becomes_a_load_with_the_users_that_repeat_it() {
     };
     assert_eq!(arguments["seconds"], 300);
     assert_eq!(read.guards.len(), 1);
-    assert!(drafted.blast_radius.contains("at most 6 users for 300 s"));
+    assert!(drafted
+        .blast_radius
+        .contains("at most 6 users for 5 minutes"));
 }
 
 #[test]
@@ -314,6 +319,7 @@ fn traffic_and_a_load_of_no_named_environment_count_for_the_service() {
     let loaded = |environment: Option<&str>| {
         vec![Loaded {
             target: "cart".into(),
+            last_at_ns: 1,
             environment: environment.map(str::to_string),
         }]
     };
@@ -346,7 +352,7 @@ fn a_service_with_little_traffic_no_address_or_this_machine_gets_no_load() {
             panic!("{generated:#?}");
         };
         assert_eq!(refused.function, "load::oha");
-        assert!(refused.reason.contains(said), "{refused:?}");
+        assert!(refused.reason.why.contains(said), "{refused:?}");
     }
 }
 
@@ -385,4 +391,40 @@ fn a_load_asks_for_the_rate_of_the_minute_and_says_that_one_address_gets_it() {
     let radius = &candidate.blast_radius;
     assert!(radius.contains("at most 20 requests a second"), "{radius}");
     assert!(radius.contains(&format!("all to {URL}")), "{radius}");
+}
+
+/// For a load it is not known whether it passed, here as for an alert.
+#[test]
+fn a_load_answers_a_cause_from_when_it_ran_and_one_before_is_there_to_run_again() {
+    let made = Made::new(&[cart("staging", Some(URL))]).served("staging", 0, 600, 100);
+    let test_since = |made: &Made, since_ns: i64| {
+        let lake = made.seen_by(&[]);
+        let mut tests = lake.tests_for(&["traffic".into()], &["cart".into()], since_ns);
+        tests.remove(0).state
+    };
+    let TestState::Missing(tests) = test_since(&made, NOON_NS) else {
+        panic!("a busy minute gives a load");
+    };
+    assert_eq!(tests[0].function, "load::oha");
+
+    let made = made.loaded("staging", 5);
+
+    let at_ns = NOON_NS + 5 * MINUTE_NS;
+    assert_eq!(test_since(&made, at_ns - 1), TestState::Tested { at_ns });
+    assert_eq!(test_since(&made, at_ns), TestState::RunAgain);
+}
+
+#[test]
+fn a_cause_that_asks_for_a_load_says_so_when_there_is_no_traffic_to_repeat() {
+    let made = Made::new(&[cart("staging", Some(URL))]);
+    let lake = made.seen_by(&[]);
+    let tests = lake.tests_for(&["traffic".into()], &["cart".into()], NOON_NS);
+    let TestState::NoTest(why) = &tests[0].state else {
+        panic!("{tests:#?}");
+    };
+    assert!(
+        why.why_not
+            .contains("shows no minute of cart with 60 requests or more"),
+        "{why:?}"
+    );
 }

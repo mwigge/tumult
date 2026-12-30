@@ -1,7 +1,9 @@
 //! The fit table and the table of how each fault ends, on the docs page
 //! "How Tumult suggests an experiment", are made from the plugin manifests
-//! and the fit table of the generator. This test fails when the page and
-//! the manifests differ, and prints the table the page should hold.
+//! and the fit table of the generator, and the table of symptoms on the
+//! page "From an alert to a test" from the one of the generator. This test
+//! fails when a page and its source differ, and prints the table the page
+//! should hold.
 
 use std::path::Path;
 
@@ -11,6 +13,10 @@ use tumult_intelligence::generator::{Ending, FitTable, FunctionKind, TargetClass
 const PAGE: &str = "docs/concepts/suggested-experiments.md";
 const START: &str = "<!-- fit-table:start -->";
 const END: &str = "<!-- fit-table:end -->";
+/// The page of the symptoms, from the workspace.
+const ALERTS_PAGE: &str = "docs/guides/alert-to-test.md";
+const SYMPTOMS_START: &str = "<!-- symptoms:start -->";
+const SYMPTOMS_END: &str = "<!-- symptoms:end -->";
 const ENDS_START: &str = "<!-- ends-table:start -->";
 const ENDS_END: &str = "<!-- ends-table:end -->";
 
@@ -80,6 +86,37 @@ fn endings(table: &FitTable) -> String {
     lines.join("\n")
 }
 
+/// The table of symptoms, as the page shows it: the first words of each row,
+/// and the fault for each kind of service, else why there is none.
+fn symptoms(table: &FitTable) -> String {
+    let mut lines = vec![
+        SYMPTOMS_START.to_string(),
+        "| `tumult_symptom` | The alert says | Words in its name, such as | Test |".to_string(),
+        "|---|---|---|---|".to_string(),
+    ];
+    for symptom in &table.symptoms {
+        let tests: Vec<String> = symptom
+            .tests
+            .iter()
+            .map(|test| format!("{}: `{}`", test.class.as_str(), test.function))
+            .collect();
+        let tests = if tests.is_empty() {
+            format!("None. {}", symptom.no_test)
+        } else {
+            tests.join("<br/>")
+        };
+        let words = &symptom.words[..symptom.words.len().min(4)];
+        lines.push(format!(
+            "| `{}` | {} | {} | {tests} |",
+            symptom.id,
+            symptom.says,
+            words.join(", ")
+        ));
+    }
+    lines.push(SYMPTOMS_END.to_string());
+    lines.join("\n")
+}
+
 /// The part of `page` from `start` to `end`, the marks included.
 fn section<'a>(page: &'a str, start: &str, end: &str) -> &'a str {
     let from = page
@@ -87,6 +124,17 @@ fn section<'a>(page: &'a str, start: &str, end: &str) -> &'a str {
         .expect("the page marks the start of the table");
     let to = page.find(end).expect("the page marks the end of the table") + end.len();
     &page[from..to]
+}
+
+#[test]
+fn the_table_of_symptoms_on_the_page_is_the_one_of_the_generator() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let page = std::fs::read_to_string(root.join(ALERTS_PAGE)).expect("the page reads");
+    let expected = symptoms(&FitTable::bundled().unwrap());
+    assert!(
+        section(&page, SYMPTOMS_START, SYMPTOMS_END) == expected,
+        "the table of {ALERTS_PAGE} differs from the generator; put this in its place:\n{expected}"
+    );
 }
 
 #[test]

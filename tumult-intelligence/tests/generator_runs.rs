@@ -110,6 +110,7 @@ fn healthy(function: &str) -> &'static str {
         "ready" => "accepting connections",
         "redis-ping" => "PONG",
         "check" => "{\"status\":200}",
+        "all_pods_ready" => "{\"total\":2,\"ready\":2}",
         _ => "1",
     }
 }
@@ -190,7 +191,12 @@ impl ActivityExecutor for StandIn {
                 self.hangs_for(duration().unwrap_or(5_000.0) / 1_000.0);
                 answered(true, "done")
             }
-            "kill-connections" | "inject-latency" | "exhaust-connections" => answered(true, "done"),
+            "kill-connections"
+            | "inject-latency"
+            | "exhaust-connections"
+            | "lock-table"
+            | "pod_network_latency"
+            | "pod_stress" => answered(true, "done"),
             _ => self.probe(&function, timeout_s),
         }
     }
@@ -256,17 +262,21 @@ fn candidates(targets: &[Target]) -> Vec<Candidate> {
     generate(targets, &table, &knowledge, &plugins, usize::MAX).candidates
 }
 
-/// A database of each kind, reached by its host and by its container.
+/// A workload of Kubernetes, and a database of each kind, reached by its host
+/// and by its container.
 fn databases() -> Vec<Target> {
-    let mut targets = Vec::new();
+    let mut shop = Target::new("ext:shop", "shop", "ext")
+        .with(Property::Namespace, "web", "a test")
+        .with(Property::Selector, "app=shop", "a test");
+    shop.technology = Some("kubernetes".into());
+    shop.environment = Some("staging".into());
+    let mut targets = vec![shop];
     for technology in ["postgresql", "mysql", "redis"] {
         for by_host in [true, false] {
             let label = format!("{technology}-{by_host}");
-            let mut target = Target::new(format!("ext:{label}"), &label, "ext").with(
-                Property::Database,
-                "orders",
-                "a test",
-            );
+            let mut target = Target::new(format!("ext:{label}"), &label, "ext")
+                .with(Property::Database, "orders", "a test")
+                .with(Property::Table, "lines", "a test");
             target = if by_host {
                 target.with(Property::Host, "db.shop", "a test")
             } else {
@@ -402,9 +412,11 @@ fn a_draft_says_that_the_target_comes_back_or_that_it_stays_healthy() {
         let described = experiment.description.clone().unwrap_or_default();
         assert_eq!(described, candidate.proves.hypothesis);
         let down = TAKES_DOWN.contains(&function.as_str());
-        for text in [&described, &experiment.title] {
-            assert_eq!(text.contains("back within "), down, "{function}: {text}");
-        }
+        assert_eq!(
+            described.contains("again within "),
+            down,
+            "{function}: {described}"
+        );
         assert_eq!(described.contains("stays healthy"), !down, "{described}");
         let guard = &experiment.guards[0];
         assert_eq!(guard.back_within_s.is_some(), down, "{function}");
@@ -618,12 +630,13 @@ fn an_outage_that_no_look_saw_does_not_pass() {
     }
 }
 
-/// The time in the title is the limit, however long one look takes.
+/// The time in the text is the limit, however long one look takes.
 #[test]
 fn a_target_that_is_back_later_than_the_draft_says_halts_the_run() {
     let each = one_of_each();
     let kill = &each["tumult-containers::kill-container"];
-    assert!(kill.draft.contains("10 s\""), "{}", kill.draft);
+    let limit = "again within 10 seconds";
+    assert!(kill.proves.hypothesis.contains(limit), "{}", kill.draft);
     std::thread::scope(|threads| {
         for look_s in [0.05, 0.3, 0.7, 1.0, 2.5] {
             for (back_s, status) in [

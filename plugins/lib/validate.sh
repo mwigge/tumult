@@ -196,7 +196,7 @@ validate_process_name() {
     case "${VALUE}" in
         *[a-zA-Z0-9][a-zA-Z0-9][a-zA-Z0-9]*) ;;
         *)
-            echo "error: ${VAR_NAME} must hold three letters or digits in a row, so that it can not match every process, got: '${VALUE}'" >&2
+            echo "error: ${VAR_NAME} must hold three letters or digits in a row, so that it cannot match every process, got: '${VALUE}'" >&2
             exit 1
             ;;
     esac

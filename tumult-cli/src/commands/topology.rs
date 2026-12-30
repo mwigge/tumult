@@ -3,21 +3,27 @@
 //! `tumult_compliance_lineage` / `tumult_recommend_injection` tools.
 //!
 //! `import` loads a reviewed topology TOML (services + `depends_on` edges)
-//! into the store; `map`, `lineage`, and `recommend` are read-only views
+//! into the store, in place of what the same source declared; `list` says
+//! who declared what, and `remove` takes one source away; `map`, `lineage`, and `recommend` are read-only views
 //! over the same store the MCP server exposes, so operator and agent always
 //! see the same picture. `discover-k8s` drafts a *proposed* topology TOML
 //! from a live cluster's Services — it never writes the store or graph;
 //! its output is input to human review and then `import`. `suggest` drafts
-//! a topology TOML from the calls between services: the declared topology
-//! with each call it lacks. It reads through the daemon, or a stopped lake,
+//! a topology TOML from the calls between services: what one source declares
+//! with each call that no source declares. It reads through the daemon, or a stopped lake,
 //! and never writes either.
 
 use std::path::Path;
 
 use anyhow::{anyhow, bail, Result};
+use chrono::{DateTime, SecondsFormat};
+use tumult_graph::topology::{
+    DeclaredBy, DeclaredService, DeclaredTopology, SourceSummary, TopologySource,
+};
 
 use super::chaosgraph::{emit, resolve_store};
 use super::manual::Daemon;
+use super::trend::table_lines;
 
 /// Env var naming the daemon base URL.
 const DAEMON_URL_ENV: &str = "TUMULT_DAEMON_URL";
@@ -77,21 +83,132 @@ impl SuggestRange {
 }
 
 /// `topology import`: parse and persist a declared topology TOML file,
-/// replacing the previous declared topology (idempotent).
+/// replacing what `source` declared before (idempotent).
 ///
 /// # Errors
 ///
 /// Returns an error if the file cannot be read, the TOML is invalid, or the
 /// store is missing or cannot be written.
-pub fn cmd_topology_import(store: Option<&Path>, path: &Path, json: bool) -> Result<()> {
+pub fn cmd_topology_import(
+    store: Option<&Path>,
+    path: &Path,
+    source: &TopologySource,
+    json: bool,
+) -> Result<()> {
     let store = resolve_store(store)?;
     let report = tumult_mcp::tools::topology_import(
         &store.to_string_lossy(),
         None,
         Some(&path.to_string_lossy()),
+        Some(source.as_str()),
     )
     .map_err(|e| anyhow!(e.to_string()))?;
     emit(&report, json)
+}
+
+/// `topology remove`: take away what `source` declared.
+///
+/// # Errors
+///
+/// Returns an error if the source declares nothing, or the store is missing
+/// or cannot be written.
+pub fn cmd_topology_remove(store: Option<&Path>, source: &TopologySource) -> Result<()> {
+    let store = resolve_store(store)?;
+    let report = tumult_mcp::tools::topology_remove(&store.to_string_lossy(), source.as_str())
+        .map_err(|e| anyhow!(e.to_string()))?;
+    emit(&report, false)
+}
+
+/// `topology list`: who declared what, as text or JSON.
+///
+/// # Errors
+///
+/// Returns an error if the store is missing or cannot be read, or an
+/// unsupported format is given.
+pub fn cmd_topology_list(store: Option<&Path>, format: &str) -> Result<()> {
+    let json = text_or_json(format)?;
+    let store = resolve_store(store)?;
+    let declared = tumult_mcp::tools::topology_sources(&store.to_string_lossy())
+        .map_err(|e| anyhow!(e.to_string()))?;
+    if json {
+        crate::outln!("{}", serde_json::to_string_pretty(&declared)?);
+        return Ok(());
+    }
+    crate::out!("{}", list_text(&declared));
+    Ok(())
+}
+
+/// The sources, then a line for each source of each service, then the
+/// services on which the sources differ.
+fn list_text(declared: &DeclaredTopology) -> String {
+    if declared.sources.is_empty() {
+        return "no source declares a service yet: see `tumult topology import`\n".to_string();
+    }
+    let sources: Vec<Vec<String>> = declared.sources.iter().map(source_row).collect();
+    let services: Vec<Vec<String>> = declared
+        .services
+        .iter()
+        .flat_map(|service| {
+            service
+                .declared_by
+                .iter()
+                .map(|by| service_row(service, by))
+        })
+        .collect();
+    let mut lines = table_lines(
+        &["source", "services", "dependencies", "imported"],
+        &sources,
+    );
+    lines.push(String::new());
+    lines.extend(table_lines(
+        &["service", "declared by", "owner", "tier"],
+        &services,
+    ));
+    let differ: Vec<String> = declared
+        .services
+        .iter()
+        .filter(|service| service.sources_differ)
+        .map(|service| shown(&service.service))
+        .collect();
+    if !differ.is_empty() {
+        lines.push(String::new());
+        lines.push(format!(
+            "The sources differ on {}. The first one listed counts: file, then the others by name.",
+            differ.join(", ")
+        ));
+    }
+    lines.join("\n") + "\n"
+}
+
+/// The row of one source.
+fn source_row(source: &SourceSummary) -> Vec<String> {
+    let imported = source.imported_at_ns.map_or_else(
+        || "before 3.1.4".to_string(),
+        |ns| DateTime::from_timestamp_nanos(ns).to_rfc3339_opts(SecondsFormat::Secs, true),
+    );
+    vec![
+        source.source.clone(),
+        source.services.to_string(),
+        source.dependencies.to_string(),
+        imported,
+    ]
+}
+
+/// The row of one source of `service`.
+fn service_row(service: &DeclaredService, by: &DeclaredBy) -> Vec<String> {
+    let said = |text: &Option<String>| text.as_deref().map_or_else(|| "-".to_string(), shown);
+    vec![
+        shown(&service.service),
+        by.source.clone(),
+        said(&by.owner),
+        said(&by.tier),
+    ]
+}
+
+/// `text` for a terminal: a release up to 3.1.1 took a name with a hidden
+/// character, which would act on the terminal here.
+fn shown(text: &str) -> String {
+    text.replace(tumult_graph::hidden::is_hidden, "\u{fffd}")
 }
 
 /// `topology discover-k8s`: list Services from the live cluster and render a
@@ -144,8 +261,8 @@ fn emit_proposed(toml: &str, service_count: usize, output: Option<&Path>) -> Res
     Ok(())
 }
 
-/// `topology suggest`: the declared topology with each call between
-/// services of `range` that it does not declare, as a topology TOML for a
+/// `topology suggest`: what `source` declares with each call between
+/// services of `range` that no source declares, as a topology TOML for a
 /// person to review before `topology import`, to stdout or `output`.
 ///
 /// It asks the daemon at `daemon_url`, else at `TUMULT_DAEMON_URL`, with
@@ -161,20 +278,24 @@ fn emit_proposed(toml: &str, service_count: usize, output: Option<&Path>) -> Res
 /// written.
 pub async fn cmd_topology_suggest(
     range: SuggestRange,
+    source: &TopologySource,
     output: Option<&Path>,
     daemon_url: Option<&str>,
     store: Option<&Path>,
 ) -> Result<()> {
     let toml = match daemon_base(daemon_url, std::env::var(DAEMON_URL_ENV).ok()) {
         Some(base) => {
-            let query = [("range", range.as_str().to_string())];
+            let query = [
+                ("range", range.as_str().to_string()),
+                ("source", source.to_string()),
+            ];
             Daemon::connect(Some(&base))?
                 .get_text(SUGGEST_ROUTE, &query)
                 .await?
         }
-        None => suggest_from_lake(store, range)?,
+        None => suggest_from_lake(store, range, source)?,
     };
-    emit_suggestion(&toml, output)
+    emit_suggestion(&toml, source, output)
 }
 
 /// The daemon to ask: `flag`, else `env`, when either names one.
@@ -186,7 +307,11 @@ fn daemon_base(flag: Option<&str>, env: Option<String>) -> Option<String> {
 
 /// The suggestion of the stopped lake at `store`, read as the daemon
 /// reads it, over every environment.
-fn suggest_from_lake(store: Option<&Path>, range: SuggestRange) -> Result<String> {
+fn suggest_from_lake(
+    store: Option<&Path>,
+    range: SuggestRange,
+    source: &TopologySource,
+) -> Result<String> {
     let lake = resolve_store(store)?;
     if !lake.exists() {
         bail!("store not found: {}", lake.display());
@@ -203,7 +328,7 @@ fn suggest_from_lake(store: Option<&Path>, range: SuggestRange) -> Result<String
     let to_ns = tumult_lake::lake::now_ns();
     let from_ns = to_ns - range.seconds() * 1_000_000_000;
     reader
-        .suggest_topology(range.as_str(), from_ns, to_ns, &[])
+        .suggest_topology(source, range.as_str(), from_ns, to_ns, &[])
         .map_err(|e| {
             anyhow!(
                 "cannot read the suggestion from the lake at {}: {e}",
@@ -226,7 +351,7 @@ fn refuse_a_lake_in_use(lake: &Path) -> Result<()> {
 }
 
 /// Write the suggestion to `output` and say where, or print it as it is.
-fn emit_suggestion(toml: &str, output: Option<&Path>) -> Result<()> {
+fn emit_suggestion(toml: &str, source: &TopologySource, output: Option<&Path>) -> Result<()> {
     let Some(path) = output else {
         crate::out!("{toml}");
         return Ok(());
@@ -237,10 +362,13 @@ fn emit_suggestion(toml: &str, output: Option<&Path>) -> Result<()> {
             path.display()
         )
     })?;
+    let mut import = format!("tumult topology import {}", path.display());
+    if *source != TopologySource::default() {
+        import = format!("{import} --source {source}");
+    }
     crate::outln!(
-        "suggested topology written to {}: review it, then run `tumult topology import {}`",
+        "suggested topology written to {}: review it, then run `{import}`",
         path.display(),
-        path.display()
     );
     Ok(())
 }
@@ -350,7 +478,9 @@ mod tests {
         let db = seeded_store(dir);
         let toml_path = dir.join("topology.toml");
         std::fs::write(&toml_path, TOPOLOGY_TOML).unwrap();
-        let (result, printed) = capture(|| cmd_topology_import(Some(&db), &toml_path, false));
+        let (result, printed) = capture(|| {
+            cmd_topology_import(Some(&db), &toml_path, &TopologySource::default(), false)
+        });
         result.unwrap();
         (db, printed.stdout)
     }
@@ -361,7 +491,10 @@ mod tests {
 
         let (db, printed) = imported_store(dir.path());
 
-        assert_eq!(printed, "imported 2 services, 1 dependencies\n");
+        assert_eq!(
+            printed,
+            "imported 2 services, 1 dependencies from source file\n"
+        );
         let graph =
             tumult_mcp::tools::chaosgraph_query(&db.to_string_lossy(), "service", None).unwrap();
         assert_eq!(graph.structured["count"], 2, "{:?}", graph.structured);
@@ -483,8 +616,13 @@ mod tests {
     fn import_missing_file_is_a_clean_error() {
         let dir = tempfile::TempDir::new().unwrap();
         let db = seeded_store(dir.path());
-        let err = cmd_topology_import(Some(&db), Path::new("/nonexistent/topology.toml"), false)
-            .unwrap_err();
+        let err = cmd_topology_import(
+            Some(&db),
+            Path::new("/nonexistent/topology.toml"),
+            &TopologySource::default(),
+            false,
+        )
+        .unwrap_err();
         assert!(
             err.to_string().contains("cannot read topology file"),
             "{err}"

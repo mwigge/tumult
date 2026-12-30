@@ -139,7 +139,7 @@ pub enum PolicyError {
     #[error("the tool policy {} that the operator names does not exist", .0.display())]
     Missing(PathBuf),
     /// The file is there but can not be read.
-    #[error("the tool policy {} can not be read: {reason}", .path.display())]
+    #[error("the tool policy {} cannot be read: {reason}", .path.display())]
     Unreadable { path: PathBuf, reason: String },
     /// Others than its owner may write the file.
     #[error(
@@ -227,7 +227,7 @@ impl PolicyError {
         let owner = "another user than root or the user of the server";
         match self {
             Self::Missing(_) => format!("{file} is not there"),
-            Self::Unreadable { .. } => format!("{file} can not be read"),
+            Self::Unreadable { .. } => format!("{file} cannot be read"),
             Self::WritableByOthers { .. } => format!("others than its owner may write {file}"),
             Self::NotOwned { .. } => format!("{file} is owned by {owner}"),
             Self::FolderWritableByOthers { .. } => {

@@ -92,7 +92,12 @@
         {/if}
 
         {#if said}
-            <p class="copy" class:warn={!said.over} role="status" tabindex="-1" bind:this={answer}>
+            <p
+                class={['copy', { warn: !said.over }]}
+                role="status"
+                tabindex="-1"
+                bind:this={answer}
+            >
                 {said.text}
             </p>
         {/if}
@@ -101,8 +106,7 @@
             <div class="actions">
                 {#each CHOICES as act (act)}
                     <button
-                        class="btn"
-                        class:danger={act === 'close'}
+                        class={['btn', { danger: act === 'close' }]}
                         aria-expanded={asks === act}
                         disabled={busy}
                         onclick={() => ask(act)}
@@ -113,14 +117,13 @@
                 {/each}
             </div>
             {#if asks}
-                {@const act = asks}
+                {const act = $derived(asks)}
                 <div class="ask">
                     <p class="copy warn" id="rollback-copy">{ACTS[act].copy}</p>
                     <div class="actions">
                         <!-- Not disabled while busy: it would lose the focus. -->
                         <button
-                            class="btn"
-                            class:danger={act === 'close'}
+                            class={['btn', { danger: act === 'close' }]}
                             aria-describedby="rollback-copy"
                             aria-disabled={busy}
                             onclick={() => settle(act)}

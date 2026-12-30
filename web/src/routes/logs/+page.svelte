@@ -7,6 +7,7 @@
     import Badge from '#lib/components/Badge.svelte';
     import RangeSwitch from '#lib/components/RangeSwitch.svelte';
     import EChart from '#lib/components/EChart.svelte';
+    import { STRIPES } from '#lib/chart-theme.js';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { EChartsCoreOption } from '#lib/echarts.js';
     import { bucketAxis, DRILL_RANGES, keepRange } from '#lib/ranges.js';
@@ -30,6 +31,12 @@
         DEBUG: tokens.text,
         TRACE: tokens.text,
     });
+
+    /** The colour of the bars of a severity. An error has stripes too, so it is found without its colour. */
+    function barStyle(severity: string) {
+        const color = sevColors[severity.toUpperCase()] ?? tokens.accent;
+        return color === tokens.fail ? { color, decal: STRIPES } : { color };
+    }
 
     const filters = $derived({
         range: page.url.searchParams.get('range') ?? '24h',
@@ -133,7 +140,7 @@
                 type: 'bar',
                 stack: 'volume',
                 barMaxWidth: 40,
-                itemStyle: { color: sevColors[sev.toUpperCase()] ?? tokens.accent },
+                itemStyle: barStyle(sev),
                 data: buckets.map((b) => [b * 1000, byKey.get(`${b}|${sev}`) ?? 0]),
             })),
         };
@@ -219,8 +226,7 @@
             <tbody>
                 {#each rows as row, i (keys[i])}
                     <tr
-                        class="clickable"
-                        class:expanded={expanded === i}
+                        class={['clickable', { expanded: expanded === i }]}
                         onclick={onRow(() => toggle(i))}
                     >
                         <td class="mono" title={fmtTs(row.ts_ns)}>

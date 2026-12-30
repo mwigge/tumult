@@ -1,0 +1,92 @@
+# The collector of SigNoz: it takes OTLP on 4317 and 4318 and writes to the
+# ClickHouse beside it. The pipelines are the ones that SigNoz ships for its
+# own install (github.com/SigNoz/foundry), without the parts that count data
+# for a bill or put a price on the calls of an AI model.
+#
+# It is not the collector of Tumult (docker/tumult-collector), which sends
+# to this one.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 320
+    spike_limit_mib: 100
+  batch:
+    send_batch_size: 5000
+    send_batch_max_size: 6000
+    timeout: 5s
+  signozlogsnormalizer: {}
+  # Calls, errors and durations of each service, counted from the spans: the
+  # page Services reads them.
+  signozspanmetrics/delta:
+    metrics_exporter: signozclickhousemetrics
+    metrics_flush_interval: 60s
+    latency_histogram_buckets:
+      [100us, 1ms, 2ms, 6ms, 10ms, 50ms, 100ms, 250ms, 500ms, 1000ms, 1400ms, 2000ms, 5s, 10s, 20s, 40s, 60s]
+    dimensions_cache_size: 10000
+    aggregation_temporality: AGGREGATION_TEMPORALITY_DELTA
+    enable_exp_histogram: true
+    dimensions:
+      - name: service.namespace
+        default: default
+      - name: deployment.environment
+        default: default
+      - name: signoz.collector.id
+      - name: service.version
+
+exporters:
+  clickhousetraces:
+    datasource: tcp://signoz-clickhouse:9000/signoz_traces
+    use_new_schema: true
+    timeout: 45s
+    sending_queue:
+      enabled: false
+  signozclickhousemetrics:
+    dsn: tcp://signoz-clickhouse:9000/signoz_metrics
+    timeout: 45s
+    sending_queue:
+      enabled: false
+  clickhouselogsexporter:
+    dsn: tcp://signoz-clickhouse:9000/signoz_logs
+    use_new_schema: true
+    timeout: 45s
+    sending_queue:
+      enabled: false
+  # The names of the attributes, which the search boxes of the UI offer.
+  metadataexporter:
+    dsn: tcp://signoz-clickhouse:9000/signoz_metadata
+    enabled: true
+    timeout: 45s
+    cache:
+      provider: in_memory
+
+extensions:
+  signoz_health_check:
+    endpoint: 127.0.0.1:13133
+
+service:
+  extensions: [signoz_health_check]
+  telemetry:
+    logs:
+      encoding: json
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, signozspanmetrics/delta, batch]
+      exporters: [clickhousetraces, metadataexporter]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [signozclickhousemetrics, metadataexporter]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, signozlogsnormalizer, batch]
+      exporters: [clickhouselogsexporter, metadataexporter]

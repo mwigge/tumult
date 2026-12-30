@@ -2,6 +2,8 @@
 // and the end of a run also for the chart bands.
 
 import type {
+    AlertReceiver,
+    Alert,
     ApprovalTier,
     DrState,
     DrVerdict,
@@ -16,6 +18,7 @@ import type {
     Standing,
     TestBand,
     TestTypeSource,
+    ToolIncidentStatus,
 } from './types';
 
 /** How a status reads: good, in between, bad, or no judgement. */
@@ -187,6 +190,27 @@ export const TONES = {
     level: { spine: 'ok', target: 'warn', none: 'fail' },
     /** The band of a posture score. */
     band: { good: 'ok', fair: 'warn', poor: 'fail' },
+    /** Whether an alert of another tool is open. */
+    alert: { open: 'warn', past: 'neutral', unknown: 'neutral' } satisfies Record<
+        Alert['state'],
+        Tone
+    >,
+    /** The severity a team gave an alert, by the words teams use. */
+    alertlevel: {
+        critical: 'fail',
+        page: 'fail',
+        high: 'fail',
+        error: 'fail',
+        warning: 'warn',
+        medium: 'warn',
+    },
+    /** How the receiver of alerts is. */
+    receiver: {
+        up: 'ok',
+        degraded: 'warn',
+        unknown: 'neutral',
+        off: 'neutral',
+    } satisfies Record<AlertReceiver['state'], Tone>,
     /** The state of an API token. */
     token: { active: 'ok', expired: 'warn', revoked: 'fail' },
     /** What a step of the catalogue does: an action changes the target, a probe reads it. */
@@ -200,6 +224,13 @@ export const TONES = {
      * 2024/1772: a limb that is met is the news to act on.
      */
     limb: { yes: 'fail', no: 'ok' },
+    /** How an incident is in its incident tool. */
+    toolincident: {
+        open: 'warn',
+        over: 'neutral',
+        withdrawn: 'neutral',
+        unknown: 'neutral',
+    } satisfies Record<ToolIncidentStatus, Tone>,
     /** Whether a test closed the loop of an incident. */
     loop: { closed: 'ok', open: 'warn', 'not scored': 'neutral' },
     /** Where an SLO stands: an active one counts, a draft waits for an approver. */

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-import type { Risk, RiskReport } from '../src/lib/types';
+import type { IncidentDetail, Risk, RiskReport } from '../src/lib/types';
 import { holds, NOW_MS, PAGES, serve, STATES } from './style-snapshot-pages';
 import type { SnapshotPage } from './style-snapshot-pages';
 
@@ -333,6 +333,25 @@ test('the accept form of a long finding fits a phone, and Accept sends it', asyn
     await form.getByRole('textbox', { name: 'Your name' }).fill('dave');
     await submit.click();
     await expect.poll(() => posted).toEqual(['POST /api/risks/r_1/suppress']);
+});
+
+test('an incident with long names in its reports fits a phone', async ({ page }) => {
+    const incident = pageOf('incident');
+    const [path] = Object.keys(incident.api);
+    const detail = incident.api[path] as IncidentDetail;
+    const fields = {
+        ...detail.incident?.fields,
+        '2.5': ['critical_services_affected', 'duration_and_service_downtime'],
+        '3.33': true,
+    };
+    const long = { ...detail, incident: { ...detail.incident, fields } };
+    await open(page, { ...incident, api: { ...incident.api, [path]: long } });
+
+    await expect(page.getByTestId('incident-text')).toContainText('Temporary actions taken');
+    expect(
+        await overflow(page),
+        `past the edge: ${(await outside(page)).join(', ')}`,
+    ).toBeLessThanOrEqual(0);
 });
 
 test('the accepted findings of /resilience fit a phone', async ({ page }) => {

@@ -373,8 +373,8 @@ sequenceDiagram
 | Another run is refused | The `execution_hash` is good for the plan, the environment and the target of its dry run. When one of them, a value or a secret changed, or the daemon restarted, make the dry run again |
 | One key asks once | A second call with the same `request_key` gives the first run back, with `already_asked: true`, before the daemon compares the `execution_hash`. A client that got no answer calls again with the same key |
 | A key names one run for good | With another file, value, environment or target it is refused, and the refusal names the first run and its state. After a run expired, was rejected or ended, choose a new key to ask again |
-| Your agent can not approve it | You may, in Krönika, when you have the role and the run is [not for production](../architecture/runs-and-approvals.md#who-may-approve-a-run). `approval.who` says so. The daemon refuses the decision of every client that says it is an agent, as this server does for its clients |
-| Give an agent a token for MCP, not one for the API | With a token for the API, or the one a server over stdio holds, an agent has the rights of its user. The daemon refuses an agent that says what it is. It can not tell one that does not, for example a script that calls the API itself |
+| Your agent cannot approve it | You may, in Krönika, when you have the role and the run is [not for production](../architecture/runs-and-approvals.md#who-may-approve-a-run). `approval.who` says so. The daemon refuses the decision of every client that says it is an agent, as this server does for its clients |
+| Give an agent a token for MCP, not one for the API | With a token for the API, or the one a server over stdio holds, an agent has the rights of its user. The daemon refuses an agent that says what it is. It cannot tell one that does not, for example a script that calls the API itself |
 | Approved is not for good | A run can go from `queued` back to `pending_approval`, when the plan, a tool or a file changed after the approval. `trail` says what changed |
 | `approval.pin` and `approval.binding` | They say which state of the request waits: the page in Krönika shows the same |
 | `page` | The page of the run. Set `TUMULT_MCP_KRONIKA_URL` to the address of Krönika in a browser, and it is a whole link. Every caller sees it, so the server does not start when the address holds a user, a password or a query |
@@ -482,7 +482,6 @@ flowchart LR
 | The server runs | The facts come from | Asked as |
 |---|---|---|
 | Over HTTP with `TUMULT_DAEMON_URL` | The daemon | The user of the token for MCP |
-| Over HTTP, with an old shared token beside a daemon | None: the tool says to use a token for MCP | |
 | Over stdio with `TUMULT_DAEMON_URL` | The daemon | You: set `TUMULT_DAEMON_TOKEN` to your own token |
 | Without `TUMULT_DAEMON_URL` | The lake of the server | Every environment |
 
@@ -607,7 +606,7 @@ draft belongs to one, and shows only there.
 ## Prompts
 
 Pick a prompt in your client to start a job. The text is fixed and has a
-version in `_meta`. Each says that a model can not run or approve. Only
+version in `_meta`. Each says that a model cannot run or approve. Only
 `run-and-follow` asks for a run, once you said yes.
 
 | Prompt | Arguments | The job |
@@ -630,7 +629,6 @@ environments of that user, and no more.
 | How the server runs | Who calls |
 |---|---|
 | HTTP with `TUMULT_DAEMON_URL` | The user that a token for MCP names. The daemon checks the token. |
-| HTTP with a shared token | Anyone who holds it. It only reads in this release. |
 | HTTP with no token and no daemon | Anyone on this machine. Loopback only. |
 | stdio | You, at your terminal. |
 
@@ -645,8 +643,8 @@ Each user makes their own, signed in with a session or a token for the API.
 It expires in 30 days, or at `expires_at_ns`, at most 90 days ahead. Its
 name has 1 to 128 characters, with no control or format character. A user
 holds at most 20 live tokens for MCP; the 21st gets a 409. An admin may make
-one for any user, within the same 20. The form on the Users page makes
-tokens for the API only, for now.
+one for any user, within the same 20, also with the form on the Users
+page: choose **agents (MCP)** under **For**.
 
 ```bash
 curl -X POST "$TUMULT_DAEMON_URL/api/tokens" \
@@ -671,7 +669,7 @@ A disabled user, an expired or revoked token, or a token for the API gets a
 401.
 
 A run goes to the daemon with the token of the caller, within the role and
-environments of its user. That user is the requester, and in production can not
+environments of its user. That user is the requester, and in production cannot
 approve the run. No token for MCP approves one. The trail of the run has the event `through_agent` with the client name
 the caller stated, marked `(as stated)`, and the daemon writes the log line
 `api.run.through_agent`. Over HTTP the server has no token of its own.
@@ -691,13 +689,12 @@ flowchart LR
     tool -->|"asks for a run,<br/>same token"| daemon
 ```
 
-Old shared tokens, from `TUMULT_MCP_TOKEN` or the file of
-`TUMULT_MCP_AUTH_CONFIG`, still work over HTTP in this release, for the
-tools a viewer may call. Every other tool refuses them and says how to get a
-token for MCP. The server warns once at the start. They go in the next
-release.
+A shared token says nothing of who calls. Since 3.1.4 a server over HTTP does
+not start with one, and says what sets it: `TUMULT_MCP_TOKEN`,
+`TUMULT_MCP_AUTH_CONFIG` or the file `~/.tumult/mcp-auth.toml`.
 
-Over stdio the server is you, at your terminal. A token there is optional:
+Over stdio the server is you, at your terminal. A token there is optional, and
+these settings work as before:
 pass `_meta.authorization: "Bearer <token>"` in the params of each request,
 and the role of that token counts.
 
@@ -740,10 +737,10 @@ and with a token for MCP your user and environments.
 
 The limits make three promises, and no more:
 
-1. Callers without a good token can not hold back a caller who is already
+1. Callers without a good token cannot hold back a caller who is already
    in, whatever they send and from however many addresses.
 2. One account that misbehaves, with any number of tokens and connections,
-   can not hold back other accounts.
+   cannot hold back other accounts.
 3. Several accounts acting together can slow the server or fill it. These
    limits do not stop that. Every call is in the audit trail under its user,
    and an admin disables the accounts.
@@ -779,7 +776,7 @@ also when the caller has gone. The second counts only the short question
 about the token, before the call starts.
 
 All users share the 10 calls that run at once. With the default of 8, one
-user can not fill them. `TUMULT_MCP_CALLS_AT_ONCE` at `0`, or at 10 or more,
+user cannot fill them. `TUMULT_MCP_CALLS_AT_ONCE` at `0`, or at 10 or more,
 lets one user fill them, and then the tools of every other user wait.
 
 | Subject | What holds |
@@ -840,7 +837,7 @@ The outcome is `done`, `failed`, `refused`, `limited` or `invalid`. The
 client name is what the client says of itself, cut to 64 characters, with no
 control or format character and no parenthesis. `mcp.through_agent` is true
 for the user of a token for MCP only; `mcp.caller` says `user`,
-`shared token`, `terminal` or `open`.
+`terminal` or `open`.
 
 A request the gate refuses (401, 429 or 503) writes the line
 `mcp.http.refused` instead, with no token, at most once a second. The next
@@ -877,8 +874,8 @@ their own clients use.
 
 The compose files publish the server on 127.0.0.1. For a client on another
 machine, `docker/docker-compose.tumult.yml` takes the address to publish on
-from `TUMULT_BIND_ADDRESS`. Set a strong `TUMULT_MCP_TOKEN` first, or name a
-daemon and turn the shared token off.
+from `TUMULT_BIND_ADDRESS`. That server needs a daemon: name it with
+`TUMULT_MCP_DAEMON_URL`.
 
 ## Clients and origins
 
@@ -918,7 +915,7 @@ each of them, by name:
 | `tumult_gameday_run` | always: it runs faults |
 | `tumult_autopilot_run` | `execute=true` |
 | `tumult_autopilot_respond` | `approve=true` |
-| `tumult_topology_import` | always: it replaces the declared topology |
+| `tumult_topology_import` | always: it replaces what its `source` declared, `file` when none is named |
 
 | Tool | What keeps it safe |
 |---|---|
@@ -932,8 +929,9 @@ each of them, by name:
 | `tumult_analyze_store` | For every role |
 |---|---|
 | Reads | Only the evidence tables of the lake and the views over them: runs, telemetry, experiments, manual records, DORA, SLOs, incidents and changes |
-| Refuses | SQL that reads a table of sign-in or webhooks (`users`, `sessions`, `tokens`, `user_env_scopes`, `webhooks`), the catalog (`duckdb_tables()`, `information_schema`) or a file |
+| Refuses | SQL that reads a table of sign-in or webhooks (`users`, `sessions`, `tokens`, `user_env_scopes`, `webhooks`), what other tools told Tumult (`alert_events`, `incident_texts` and the `outside_` tables), the catalog (`duckdb_tables()`, `information_schema`) or a file |
 | Refuses too | `PIVOT`, more than one statement, and table functions that pick a table as the query runs (`query`, `query_table`, `histogram_values`) |
+| Refuses for a viewer | The text of the reports to an authority: `fields_json` and `records_json` of `incident_versions`, also through the view `incident_latest`. The other columns are there |
 | Takes | `range`, `generate_series` and `unnest` |
 | How it checks | Tumult checks the plan of each query before it runs, so a view, a CTE or a subquery cannot hide a table, and the error names what it refused |
 
