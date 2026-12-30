@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-## [3.1.4] - 2026-12-29
+## [3.1.4] - 2026-12-30
 
 Tumult reads the alerts and incidents of the tools you have, and suggests the test for each one. From this release on it is for Linux only.
 
