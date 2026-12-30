@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import socket
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -42,10 +43,25 @@ def post(base: str, body: bytes, path: str = "/forecast") -> tuple[int, dict, di
     request = urllib.request.Request(base + path, data=body, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
-            return response.status, json.loads(response.read()), lowered(response.headers)
+            return (
+                response.status,
+                json.loads(response.read()),
+                lowered(response.headers),
+            )
     except urllib.error.HTTPError as error:
         with error:
             return error.code, json.loads(error.read()), lowered(error.headers)
+
+
+def post_next(base: str, body: bytes) -> tuple[int, dict, dict]:
+    """POST after an answer that held the only slot. The server gives the
+    slot back just after it has answered, so 503 is asked again for a while."""
+    deadline = time.monotonic() + 10
+    while True:
+        answer = post(base, body)
+        if answer[0] != 503 or time.monotonic() > deadline:
+            return answer
+        time.sleep(0.01)
 
 
 class QuarterClock:
@@ -69,11 +85,15 @@ def drip(case: unittest.TestCase, base: str, clock: QuarterClock) -> bytes:
     what the server answered before it closed the connection."""
     port = int(base.rsplit(":", 1)[1])
     with socket.create_connection(("127.0.0.1", port), timeout=20) as client:
-        client.sendall(b"POST /forecast HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n{")
+        client.sendall(
+            b"POST /forecast HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n{"
+        )
         # The deadline is set, then the clock is read before every piece.
         for readings in (3, 1):
             for _ in range(readings):
-                case.assertTrue(clock.read.acquire(timeout=10), "the server reads its clock")
+                case.assertTrue(
+                    clock.read.acquire(timeout=10), "the server reads its clock"
+                )
             client.sendall(b" ")
         answer = bytearray()
         while piece := client.recv(4096):
@@ -94,7 +114,9 @@ class ServerTests(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
 
-    def _request(self, method: str, path: str, body: bytes | None = None) -> tuple[int, dict]:
+    def _request(
+        self, method: str, path: str, body: bytes | None = None
+    ) -> tuple[int, dict]:
         request = urllib.request.Request(
             self.base + path,
             data=body,
@@ -114,7 +136,11 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(body["model"], "stub")
 
     def test_forecast_round_trip(self) -> None:
-        payload = {"context": [1.0, 2.0, 3.0, 4.0], "horizon": 2, "quantile_levels": [0.1, 0.5, 0.9]}
+        payload = {
+            "context": [1.0, 2.0, 3.0, 4.0],
+            "horizon": 2,
+            "quantile_levels": [0.1, 0.5, 0.9],
+        }
         status, body = self._request("POST", "/forecast", json.dumps(payload).encode())
         self.assertEqual(status, 200)
         self.assertEqual(body["levels"], [0.1, 0.5, 0.9])
@@ -125,13 +151,14 @@ class ServerTests(unittest.TestCase):
         status, body = self._request("POST", "/forecast", b"not json")
         self.assertEqual(status, 400)
         self.assertIn("error", body)
-        status, body = self._request("POST", "/forecast", b'{"context": [], "horizon": 1}')
+        status, body = self._request(
+            "POST", "/forecast", b'{"context": [], "horizon": 1}'
+        )
         self.assertEqual(status, 400)
         status, body = self._request("GET", "/nope")
         self.assertEqual(status, 404)
         status, body = self._request("POST", "/nope", b"{}")
         self.assertEqual(status, 404)
-
 
     def _raw(self, request: bytes) -> bytes:
         """Send bytes as they are; return everything the server answers."""
@@ -190,7 +217,9 @@ class GateTests(unittest.TestCase):
     """At most ``limit`` forecast requests in hand; the next one is told
     the service is busy instead of queueing without bound."""
 
-    def start(self, model: StubModel, limit: int, clock: QuarterClock | None = None) -> str:
+    def start(
+        self, model: StubModel, limit: int, clock: QuarterClock | None = None
+    ) -> str:
         server = serve(model, "127.0.0.1", 0, Gate(limit), *([clock] if clock else []))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
@@ -203,12 +232,15 @@ class GateTests(unittest.TestCase):
         base = self.start(model, 2)
         answers: list[int] = []
         held = [
-            threading.Thread(target=lambda: answers.append(post(base, GOOD)[0])) for _ in range(2)
+            threading.Thread(target=lambda: answers.append(post(base, GOOD)[0]))
+            for _ in range(2)
         ]
         for thread in held:
             thread.start()
         for _ in held:
-            self.assertTrue(model.entered.acquire(timeout=10), "both requests reach the model")
+            self.assertTrue(
+                model.entered.acquire(timeout=10), "both requests reach the model"
+            )
 
         with self.assertLogs("forecastd", level="WARNING") as seen:
             status, body, headers = post(base, GOOD)
@@ -227,7 +259,7 @@ class GateTests(unittest.TestCase):
             thread.join(timeout=20)
         self.assertEqual(answers, [200, 200])
         for _ in range(3):
-            self.assertEqual(post(base, GOOD)[0], 200)
+            self.assertEqual(post_next(base, GOOD)[0], 200)
 
     def test_a_busy_answer_arrives_whole_whatever_the_body(self) -> None:
         model = HeldModel()
@@ -245,7 +277,9 @@ class GateTests(unittest.TestCase):
         model.go.set()
         holder.join(timeout=20)
 
-    def test_a_dripped_body_is_408_at_the_deadline_and_gives_its_slot_back(self) -> None:
+    def test_a_dripped_body_is_408_at_the_deadline_and_gives_its_slot_back(
+        self,
+    ) -> None:
         # Three bytes of a thousand, each well inside the idle timeout: the
         # whole body has a deadline of its own.
         clock = QuarterClock()
@@ -255,10 +289,12 @@ class GateTests(unittest.TestCase):
         head, _, body = answer.partition(b"\r\n\r\n")
         self.assertIn(b" 408 ", head.split(b"\r\n", 1)[0])
         self.assertIn("did not arrive in time", json.loads(body)["error"])
-        self.assertEqual([record.event for record in seen.records], ["http.body_timeout"])
+        self.assertEqual(
+            [record.event for record in seen.records], ["http.body_timeout"]
+        )
         self.assertEqual(seen.records[0].fields["deadline_s"], BODY_DEADLINE_S)
         self.assertEqual(seen.records[0].fields["received"], 3)
-        self.assertEqual(post(base, GOOD)[0], 200)
+        self.assertEqual(post_next(base, GOOD)[0], 200)
 
     def test_a_dripped_body_with_no_slot_is_503_at_the_deadline(self) -> None:
         model = HeldModel()
@@ -284,7 +320,9 @@ class GateTests(unittest.TestCase):
                     raise ValueError("not this horizon")
                 if horizon == 3:
                     raise RuntimeError("broken")
-                return super().forecast(context, horizon, past_covariates, known_covariates)
+                return super().forecast(
+                    context, horizon, past_covariates, known_covariates
+                )
 
         base = self.start(Moody(), 1)
         with self.assertLogs("forecastd", level="WARNING"):
@@ -296,17 +334,21 @@ class GateTests(unittest.TestCase):
                 (GOOD, 200),
             ):
                 with self.subTest(body=body):
-                    self.assertEqual(post(base, body)[0], expected)
+                    self.assertEqual(post_next(base, body)[0], expected)
         self.assertEqual(post(base, b"{}", "/nope")[0], 404)
-        self.assertEqual(post(base, GOOD)[0], 200)
+        self.assertEqual(post_next(base, GOOD)[0], 200)
 
     def test_a_body_nested_too_deeply_is_400(self) -> None:
         base = self.start(StubModel(), 1)
-        for body in (b"[" * 200_000, b'{"context":' + b"[" * 200_000, b'{"a":' * 100_000):
-            status, answer, _ = post(base, body)
+        for body in (
+            b"[" * 200_000,
+            b'{"context":' + b"[" * 200_000,
+            b'{"a":' * 100_000,
+        ):
+            status, answer, _ = post_next(base, body)
             self.assertEqual(status, 400, answer)
             self.assertIn("error", answer)
-        self.assertEqual(post(base, GOOD)[0], 200)
+        self.assertEqual(post_next(base, GOOD)[0], 200)
 
     def test_the_default_gate_is_the_documented_limit(self) -> None:
         self.assertEqual(service.DEFAULT_MAX_CONCURRENT, 4)
