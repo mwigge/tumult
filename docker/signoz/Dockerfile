@@ -6,7 +6,7 @@
 # The compose files of the demo and of the observe bundle build it:
 #   docker build -t tumult-signoz-clickhouse docker/signoz
 
-FROM clickhouse/clickhouse-server:26.8.78.4@sha256:4abf69786999f661e72d661aef0b4366d8b5c6742dd192f2a7db9e287507483e AS server
+FROM clickhouse/clickhouse-server:26.12.4.14@sha256:688aeb9c9b5dac5d032a058a9f523cf71ecc2029e02ec029644fd472c477d977 AS server
 
 FROM server AS program-amd64
 ADD --checksum=sha256:33997073eb6d82b7be4f27f9fc8ec9e28a395e0f20674d5d54bb2fa28a75488d https://github.com/SigNoz/signoz/releases/download/histogram-quantile%2Fv0.0.1/histogram-quantile_linux_amd64.tar.gz /tmp/program.tar.gz
