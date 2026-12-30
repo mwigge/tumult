@@ -119,6 +119,7 @@ Tumult reads the alerts and incidents of the tools you have, and suggests the te
 - On a phone the times under that chart ran into each other, and so did the names of the runs in Metrics. A name with no room is left out, and its line stays. The legend of Metrics is one line that you can page through.
 - The page of an incident was a few pixels wider than a phone.
 - The page Resilience said that Tumult never starts a suggested test by itself. A schedule can start an allowed test, so it now says who starts it: a person, or the schedule that a person makes.
+- minimatch 11.0.31 in the build tools of the web UI and the Chaos Lab (GHSA-p9q2-3w37-w9wr). It is not part of what Tumult installs.
 
 ## [3.1.3] - 2026-12-28
 
