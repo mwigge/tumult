@@ -490,8 +490,11 @@ async fn a_server_with_only_aes_or_a_classic_key_exchange_is_reached() {
         })
         .await;
         let dir = tempfile::TempDir::new().unwrap();
+        // A classic key exchange computes for long in a build that is measured.
+        let config =
+            config_for(port, write_client_key(&dir)).connect_timeout(Duration::from_secs(60));
 
-        let session = SshSession::connect(config_for(port, write_client_key(&dir)))
+        let session = SshSession::connect(config)
             .await
             .unwrap_or_else(|err| panic!("{cipher:?} with {kex:?}: {err:?}"));
 

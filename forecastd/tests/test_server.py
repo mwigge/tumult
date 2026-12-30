@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import socket
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -46,6 +47,17 @@ def post(base: str, body: bytes, path: str = "/forecast") -> tuple[int, dict, di
     except urllib.error.HTTPError as error:
         with error:
             return error.code, json.loads(error.read()), lowered(error.headers)
+
+
+def post_next(base: str, body: bytes) -> tuple[int, dict, dict]:
+    """POST after an answer that held the only slot. The server gives the
+    slot back just after it has answered, so 503 is asked again for a while."""
+    deadline = time.monotonic() + 10
+    while True:
+        answer = post(base, body)
+        if answer[0] != 503 or time.monotonic() > deadline:
+            return answer
+        time.sleep(0.01)
 
 
 class QuarterClock:
@@ -227,7 +239,7 @@ class GateTests(unittest.TestCase):
             thread.join(timeout=20)
         self.assertEqual(answers, [200, 200])
         for _ in range(3):
-            self.assertEqual(post(base, GOOD)[0], 200)
+            self.assertEqual(post_next(base, GOOD)[0], 200)
 
     def test_a_busy_answer_arrives_whole_whatever_the_body(self) -> None:
         model = HeldModel()
@@ -258,7 +270,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual([record.event for record in seen.records], ["http.body_timeout"])
         self.assertEqual(seen.records[0].fields["deadline_s"], BODY_DEADLINE_S)
         self.assertEqual(seen.records[0].fields["received"], 3)
-        self.assertEqual(post(base, GOOD)[0], 200)
+        self.assertEqual(post_next(base, GOOD)[0], 200)
 
     def test_a_dripped_body_with_no_slot_is_503_at_the_deadline(self) -> None:
         model = HeldModel()
@@ -296,17 +308,17 @@ class GateTests(unittest.TestCase):
                 (GOOD, 200),
             ):
                 with self.subTest(body=body):
-                    self.assertEqual(post(base, body)[0], expected)
+                    self.assertEqual(post_next(base, body)[0], expected)
         self.assertEqual(post(base, b"{}", "/nope")[0], 404)
-        self.assertEqual(post(base, GOOD)[0], 200)
+        self.assertEqual(post_next(base, GOOD)[0], 200)
 
     def test_a_body_nested_too_deeply_is_400(self) -> None:
         base = self.start(StubModel(), 1)
         for body in (b"[" * 200_000, b'{"context":' + b"[" * 200_000, b'{"a":' * 100_000):
-            status, answer, _ = post(base, body)
+            status, answer, _ = post_next(base, body)
             self.assertEqual(status, 400, answer)
             self.assertIn("error", answer)
-        self.assertEqual(post(base, GOOD)[0], 200)
+        self.assertEqual(post_next(base, GOOD)[0], 200)
 
     def test_the_default_gate_is_the_documented_limit(self) -> None:
         self.assertEqual(service.DEFAULT_MAX_CONCURRENT, 4)
