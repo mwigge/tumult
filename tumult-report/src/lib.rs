@@ -492,6 +492,7 @@ mod tests {
             dimensions,
             time_col: "ts_ns".into(),
             condition: None,
+            exclude: Vec::new(),
         }
     }
 

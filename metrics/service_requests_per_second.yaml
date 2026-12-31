@@ -1,0 +1,16 @@
+# How many requests a service gets. A request is a server span of the service.
+# Tumult's own spans are left out: a run is not traffic of your service. If you
+# give a part of Tumult another OTEL_SERVICE_NAME, add that name here.
+name: service_requests_per_second
+description: The requests a service gets each second.
+unit: per_second
+source_table: spans
+time_col: ts_ns
+measure:
+  type: per_second
+dimensions: [service_name]
+condition: { column: span_kind, equals: "Server" }
+exclude:
+  - { column: service_name, equals: "tumult" }
+  - { column: service_name, equals: "tumult-mcp" }
+  - { column: service_name, equals: "tumultd" }

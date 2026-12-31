@@ -104,6 +104,7 @@ fn metric(name: &str, unit: Unit, measure: Measure, span_name: &str) -> MetricDe
         measure,
         dimensions: Vec::new(),
         time_col: "ts_ns".into(),
+        exclude: Vec::new(),
         condition: Some(tumult_metrics::Condition {
             column: "span_name".into(),
             equals: tumult_metrics::Literal::Str(span_name.into()),
