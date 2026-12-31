@@ -27,7 +27,9 @@ jobs:
   web:
     name: Web UI (Svelte SPA embedded in tumultd)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # About 11 minutes on a good day. The install of the browser has taken 11
+    # minutes by itself.
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: web
