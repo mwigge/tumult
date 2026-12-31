@@ -91,7 +91,7 @@ So there is always a forecast, and the page always says who made it:
 
 | | Built-in model | Timestral |
 |---|---|---|
-| What it is | A few formulas (Holt-Winters). It takes the one that fits your readings best: a level, a straight line, a trend, or a pattern that repeats | A neural network of Mistral AI, trained on many series before you got it |
+| What it is | A few formulas (Holt-Winters). It takes the one that fits your readings best: a level, a level that drifts, a straight line, or a pattern that repeats | A neural network of Mistral AI, trained on many series before you got it |
 | Setup | None. It is in `tumultd` | One more container |
 | Network | None | One download, then only between `tumultd` and the service |
 | Memory | Part of `tumultd` | About 220 MB in the demo |
@@ -114,7 +114,7 @@ Start with the built-in model.
 | Your numbers | Use |
 |---|---|
 | Steady, with some noise | The built-in model. In our [comparison](forecast-quality.md) both were as good |
-| Often calm, with jumps now and then | Try Timestral. It was closer there |
+| Often calm, with jumps now and then | Either. Timestral was a little closer there, and neither was good |
 | You may not run one more container, or the licence does not fit | The built-in model |
 
 The comparison is five hours of one shop. Your numbers are others, so look at
@@ -179,7 +179,10 @@ page of its own: [The impact of a run](run-impact.md).
 - With fewer than eight readings there is no real forecast. The page
   **Metrics** says so and draws none.
 - The built-in model follows a climb only when it is clear against the noise.
-  One that began a short while ago can read as "about the same".
+  One that began a short while ago reads as "about the same": it must have
+  held for about half of the range.
+- After a jump the band is wide for a while, as the number can go back or jump
+  again.
 - Leaving the band is a sign and not a verdict. Your test passes or fails by
   its own checks.
 

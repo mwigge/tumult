@@ -9,13 +9,18 @@ summary: "Both models on the same numbers of a small shop: how far off they were
 # How good are the forecasts?
 
 On steady numbers both models were two to five percent off, and equally good. On
-numbers with jumps Timestral was closer, and neither was good.
+numbers with jumps neither was good, and Timestral was a little closer.
 
 This rests on **less than five hours of one small shop**. It is a first look, not a
 proof. The recording goes on until 2027-01-29, and the numbers of all four
 weeks come after that.
 
 ![The same readings with the forecast of both models: two dashed lines, each in its band](../images/3.2.0/screenshots/forecast-two-models.png)
+
+The upper row is a usual forecast: half of the 35 were better, and half were
+worse. The lower row is the worst one we saw. The report had just jumped, and
+it was back at 6 ms two minutes later. No model could know that, so both bands
+are wide.
 
 ## How we measured
 
@@ -44,19 +49,19 @@ of 130.9 ms is 2.7 ms.
 | Number | Usual value | Last value: error | Built-in: error | Timestral: error |
 |---|---|---|---|---|
 | Checkout, answer time (p95) | 130.9 ms | 2.7 % | **2.1 %** | **2.1 %** |
-| Requests in a minute | 304 | 7.0 % | **5.2 %** | **5.2 %** |
+| Requests in a minute | 304 | 7.0 % | **5.1 %** | 5.2 % |
 | List of orders, answer time (p95) | 1.2 ms | 44.1 % | 44.0 % | **39.8 %** |
-| Report over all orders | 4.0 ms | 56.0 % | 91.2 % | **53.7 %** |
+| Report over all orders | 4.0 ms | 56.0 % | 54.5 % | **53.7 %** |
 
 The band should hold 80 % of the readings. A narrow band says more than a wide
 one. Its width is in percent of the usual value too:
 
 | Number | Built-in: held | Built-in: width | Timestral: held | Timestral: width |
 |---|---|---|---|---|
-| Checkout, answer time (p95) | 77 % | 6 % | 83 % | 7 % |
-| Requests in a minute | 78 % | 20 % | 81 % | 18 % |
-| List of orders, answer time (p95) | 79 % | 30 % | 81 % | 81 % |
-| Report over all orders | 78 % | 28 % | 80 % | 116 % |
+| Checkout, answer time (p95) | 79 % | 7 % | 83 % | 7 % |
+| Requests in a minute | 81 % | 21 % | 81 % | 18 % |
+| List of orders, answer time (p95) | 86 % | 109 % | 81 % | 81 % |
+| Report over all orders | 84 % | 133 % | 80 % | 116 % |
 
 ## Thirty minutes ahead
 
@@ -64,19 +69,19 @@ Each row has 32 forecasts.
 
 | Number | Last value: error | Built-in: error | Timestral: error | Built-in: held | Timestral: held |
 |---|---|---|---|---|---|
-| Checkout, answer time (p95) | 2.6 % | 2.2 % | **2.1 %** | 76 % | 84 % |
-| Requests in a minute | 7.2 % | **5.4 %** | **5.4 %** | 80 % | 85 % |
-| List of orders, answer time (p95) | 51.7 % | 51.5 % | **43.9 %** | 75 % | 78 % |
-| Report over all orders | 67.5 % | 142.8 % | **61.1 %** | 76 % | 79 % |
+| Checkout, answer time (p95) | 2.6 % | 2.2 % | **2.1 %** | 79 % | 84 % |
+| Requests in a minute | 7.2 % | **5.3 %** | 5.4 % | 83 % | 85 % |
+| List of orders, answer time (p95) | 51.7 % | 51.5 % | **43.9 %** | 83 % | 78 % |
+| Report over all orders | 67.5 % | 64.2 % | **61.1 %** | 82 % | 79 % |
 
 ## What it means
 
 | We saw | So |
 |---|---|
 | On steady numbers both models beat the last value, and are equal | The built-in model is enough there |
-| On the report the built-in model is worse than the last value | Do not trust its line for a number that is often calm and then jumps. Look at the band |
-| There Timestral is a little better than the last value, with a band wider than the usual value itself | It says honestly that it does not know |
-| Both bands held 75 to 85 % of the readings | Read "8 of 10" as "about 8 of 10" |
+| On the report both models are hardly better than the last value | Do not trust the line for a number that is often calm and then jumps. Look at the band |
+| There the band of both is wider than the usual value itself | They say honestly that they do not know |
+| Both bands held 78 to 86 % of the readings | Read "8 of 10" as "about 8 of 10" |
 
 Mind the limits. The forecasts overlap, as each begins 5 minutes after the last.
 So 35 of them say less than 35 separate ones would. The two numbers with large
@@ -94,13 +99,13 @@ service. Timestral was not measured.
 
 | Readings during the test | 20 readings before it | 60 before it | 300 before it |
 |---|---|---|---|
-| 1 | 0.35 % | 0.05 % | 0.05 % |
-| 2 | 0.5 % | 0.2 % | 0.05 % |
-| 3 | 0.6 % | 0.2 % | 0.1 % |
-| 6 | 4.5 % | 1.55 % | 0.6 % |
+| 1 | 0.35 % | 0.15 % | 0.05 % |
+| 2 | 0.55 % | 0.25 % | 0.05 % |
+| 3 | 0.75 % | 0.35 % | 0.1 % |
+| 6 | 5.3 % | 1.55 % | 0.65 % |
 
-So with 300 readings before it, a test of 6 readings was blamed wrongly 6 times
-in 1,000. With noise that has a long slow side the values were up to 5.15 %.
+So with 300 readings before it, a test of 6 readings was blamed wrongly 13 times
+in 2,000. With noise that has a long slow side the values were up to 5.65 %.
 
 A real service has peaks of its own, so expect more false alarms than here. And
 there is a price: a small slowdown in a short test reads "too short to tell".
