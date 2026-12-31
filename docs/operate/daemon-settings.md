@@ -41,8 +41,8 @@ a whole number above 0 falls back to its default.
 | `TUMULTD_EXECUTION_BINDINGS` | next to the database | The bindings file. When it is set, the daemon never writes the file, and nobody can allow a test in Krönika; see [Execution bindings](../guides/execution-bindings.md). |
 | `TUMULT_TOOL_POLICY` | unset | The tool policy file of the operator: what a run may start besides the tools Tumult provides. The flag `--tool-policy <FILE>` of `tumultd serve` names it too, and wins. It is read when `/etc/tumult/tools.toon` is not there. With both there, or with a named file that is missing, the daemon does not start. See [The tool policy file](../security/tool-policy-file.md). |
 | `TUMULT_CONNECTORS_FILE` | unset | The file that names the tools Tumult connects to, such as SigNoz and Grafana. `tumult connector` reads it too. A file that cannot be taken gives no connector, and the daemon still starts. See [Connect Tumult to your tools](connect-your-tools.md). |
-| `TUMULTD_FORECAST_URL` | unset | The forecast sidecar, an `http` or `https` URL; another value stops the start before the daemon binds an address. Unset uses the built-in model. See [Forecasting](../guides/forecasting.md). |
-| `TUMULTD_FORECAST_COOLDOWN_S` | `30` | Seconds the daemon skips a failing sidecar. An invalid value keeps the default. |
+| `TUMULTD_FORECAST_URL` | unset | The forecast service, an `http` or `https` URL; another value stops the start before the daemon binds an address. Unset uses the built-in model. See [Turn on Timestral](../guides/turn-on-timestral.md). |
+| `TUMULTD_FORECAST_COOLDOWN_S` | `30` | Seconds the daemon skips a forecast service that failed. `0` asks it each time. An invalid value keeps the default. |
 
 For labs and tests only, never in production:
 
