@@ -28,7 +28,7 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_forecast::resample::{resample, step_for_window, RegularSeries};
-use tumult_forecast::Forecast;
+use tumult_forecast::{Forecast, MIN_HISTORY};
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{
     scope, ForecastLookup, ForecastRow, ModelFilter, RunTime, FORECAST_PRUNE_BATCH,
@@ -477,7 +477,11 @@ async fn fresh(
     loaded: &Loaded,
 ) -> Result<Answer, ApiError> {
     let series = &loaded.series;
-    let context = service::usual(&series.values, &service::steps_of(&loaded.runs, series));
+    let context = service::usual(
+        &series.values,
+        &service::steps_of(&loaded.runs, series),
+        MIN_HISTORY,
+    );
     let fitted = fitted_horizon(asked.horizon);
     let produced = produce(state, key, &context, fitted, None)
         .await

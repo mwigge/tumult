@@ -306,8 +306,10 @@ async fn a_run_in_which_the_service_answered_nothing_says_so() {
 }
 
 #[tokio::test]
-async fn only_the_newest_five_runs_are_compared() {
-    let mut spans = shop(3_000, 90, 0..0);
+async fn five_runs_are_compared_and_the_one_that_left_the_band_is_first() {
+    // The oldest of the seven runs, with another one on at the same time.
+    let mut spans = shop(3_000, 90, 1_980..2_000);
+    spans.push(run("beside", "staging", 2_000, 20));
     for i in 0..7 {
         spans.push(run(&format!("r{i}"), "demo", 2_000 - i * 200, 20));
     }
@@ -319,9 +321,14 @@ async fn only_the_newest_five_runs_are_compared() {
     )
     .await;
 
-    assert_eq!(body["runs"].as_array().unwrap().len(), 5);
-    assert_eq!(body["runs"][0]["id"], "r6");
-    assert_eq!(body["more_runs"], 2);
+    let runs = body["runs"].as_array().unwrap();
+    let ids: Vec<&str> = runs.iter().filter_map(|run| run["id"].as_str()).collect();
+    assert_eq!(ids.len(), 5, "{body}");
+    assert!(ids[..2].contains(&"r0") && ids[..2].contains(&"beside"));
+    assert_eq!(ids[2..], ["r6", "r5", "r4"]);
+    assert_eq!(runs[0]["farthest"]["other_runs"], 1, "{body}");
+    assert_eq!(runs[2]["farthest"]["other_runs"], 0);
+    assert_eq!(body["more_runs"], 3);
 }
 
 #[tokio::test]

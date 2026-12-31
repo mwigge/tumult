@@ -20,9 +20,9 @@ use axum::extract::{Query, State};
 use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tumult_forecast::impact::{self, FaultWindow, ImpactSample};
+use tumult_forecast::impact::{self, FaultWindow, ImpactSample, Plan};
 use tumult_forecast::resample::RegularSeries;
-use tumult_forecast::{Forecast, MIN_HISTORY};
+use tumult_forecast::{stats, Forecast, ForecastError};
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, RunTime};
 use tumult_metrics::{MetricDef, MetricsError, Unit};
@@ -40,8 +40,16 @@ const REQUESTS: &str = "service_requests_per_second";
 /// The most routes the answer names of one service, the busiest first.
 const ROUTES_SHOWN: usize = 50;
 
-/// The most runs that are compared, the newest first. Each one asks a model.
+/// The most runs that are compared. Each one asks a model.
 const RUNS_COMPARED: usize = 5;
+
+/// The fewest readings before a run that show what is usual. A model takes
+/// fewer ([`tumult_forecast::MIN_HISTORY`]), but the edges of its band are
+/// then so rough that one harmless run in ten is outside.
+const NEEDED_BEFORE_A_RUN: usize = 20;
+
+/// The fewest readings that are judged by how many of them are outside.
+const ENOUGH_TO_JUDGE: usize = 6;
 
 /// How many steps the band goes on after a run, to show how it ended.
 const STEPS_AFTER: usize = 5;
@@ -179,9 +187,9 @@ fn count_read(values: &[f64]) -> usize {
     values.iter().filter(|v| v.is_finite()).count()
 }
 
-/// `values` without the readings in the time of `tested`. When too few are
-/// left to forecast from, all of them count.
-pub(super) fn usual(values: &[f64], tested: &[FaultWindow]) -> Vec<f64> {
+/// `values` without the readings in the time of `tested`. When fewer than
+/// `needed` are left, all of them count.
+pub(super) fn usual(values: &[f64], tested: &[FaultWindow], needed: usize) -> Vec<f64> {
     let mut left = values.to_vec();
     for window in tested {
         let end = window.end.min(left.len());
@@ -189,7 +197,7 @@ pub(super) fn usual(values: &[f64], tested: &[FaultWindow]) -> Vec<f64> {
             left[window.start..end].fill(f64::NAN);
         }
     }
-    if count_read(&left) < MIN_HISTORY {
+    if count_read(&left) < needed {
         return values.to_vec();
     }
     left
@@ -203,10 +211,18 @@ enum Went {
     Below,
     /// In the band, but for the few readings that are always outside it.
     Stayed,
+    /// Most of them are a little outside, but they are too few to tell.
+    TooShort,
     /// The service answered no request in that time.
     NoReadings,
-    /// Fewer than [`MIN_HISTORY`] readings before the run.
+    /// Fewer than [`NEEDED_BEFORE_A_RUN`] readings before the run.
     TooLittleHistory,
+}
+
+impl Went {
+    fn left(self) -> bool {
+        matches!(self, Self::Above | Self::Below)
+    }
 }
 
 /// A reading and the band at its step.
@@ -236,37 +252,109 @@ fn beyond(sample: &ImpactSample) -> f64 {
 }
 
 /// Judge the readings `during` a run. The band holds eight of ten readings, so
-/// one outside it is nothing yet. They left it when more than half are
-/// outside, or when one is farther out than the band is wide.
+/// one outside it is nothing yet. They left it when one is farther out than
+/// the band is wide, or when more than half are outside on one side. Fewer
+/// than [`ENOUGH_TO_JUDGE`] readings land there by chance too often: then it is
+/// too short to tell.
 fn judge(during: &[ImpactSample]) -> Judged {
     let read: Vec<&ImpactSample> = during.iter().filter(|s| s.observed.is_finite()).collect();
-    let outside = read.iter().filter(|s| beyond(s) != 0.0).count();
-    let farthest = read.iter().copied().max_by(|a, b| {
-        let by_distance = beyond(a).abs().total_cmp(&beyond(b).abs());
-        by_distance.then(a.observed.total_cmp(&b.observed))
-    });
-    let went = match farthest {
-        None => Went::NoReadings,
-        Some(far) => {
-            let is_far = beyond(far).abs() > far.upper - far.lower;
-            match beyond(far) {
-                _ if !is_far && outside * 2 <= read.len() => Went::Stayed,
-                distance if distance > 0.0 => Went::Above,
-                _ => Went::Below,
-            }
+    let above = read.iter().filter(|s| beyond(s) > 0.0).count();
+    let below = read.iter().filter(|s| beyond(s) < 0.0).count();
+    let farthest_of = |side: fn(f64) -> bool| {
+        let there = read.iter().copied().filter(|s| side(beyond(s)));
+        there.max_by(|a, b| {
+            let by_distance = beyond(a).abs().total_cmp(&beyond(b).abs());
+            by_distance.then(a.observed.total_cmp(&b.observed))
+        })
+    };
+    let is_most = |count: usize| count * 2 > read.len();
+    let farthest = farthest_of(|_| true);
+    let (went, told) = match farthest {
+        None => (Went::NoReadings, None),
+        Some(far) if beyond(far) > far.upper - far.lower => (Went::Above, farthest),
+        Some(far) if -beyond(far) > far.upper - far.lower => (Went::Below, farthest),
+        Some(_) if read.len() < ENOUGH_TO_JUDGE && is_most(above + below) => {
+            (Went::TooShort, farthest)
         }
+        Some(_) if is_most(above) => (Went::Above, farthest_of(|beyond| beyond > 0.0)),
+        Some(_) if is_most(below) => (Went::Below, farthest_of(|beyond| beyond < 0.0)),
+        Some(_) => (Went::Stayed, farthest),
     };
     Judged {
         went,
         readings: read.len(),
-        outside,
-        farthest: farthest.map(|far| Farthest {
+        outside: above + below,
+        farthest: told.map(|far| Farthest {
             index: far.index,
             value: far.observed,
             lower: far.lower,
             upper: far.upper,
         }),
     }
+}
+
+/// The readings before a run that are usual, then those in its time and right
+/// after it. `None` when too few are before it.
+fn until_after(values: &[f64], during: FaultWindow, others: &[FaultWindow]) -> Option<Vec<f64>> {
+    let mut compared = usual(&values[..during.start], others, NEEDED_BEFORE_A_RUN);
+    if count_read(&compared) < NEEDED_BEFORE_A_RUN {
+        return None;
+    }
+    let end = (during.end + STEPS_AFTER).min(values.len());
+    compared.extend(&values[during.start..end]);
+    Some(compared)
+}
+
+/// The runs to compare, by their place in `runs`, which has the newest first:
+/// those that seem to have left what was usual, then the newest. A model is
+/// too slow to ask about every run, so the band here is a flat one.
+fn worth_comparing(values: &[f64], runs: &[FaultWindow]) -> Vec<usize> {
+    let seems_left = |place: usize| {
+        let during = runs[place];
+        let others = [&runs[..place], &runs[place + 1..]].concat();
+        let Some(compared) = until_after(values, during, &others) else {
+            return false;
+        };
+        let (before, from_start) = compared.split_at(during.start);
+        let [lower, median, upper] = [0.1, 0.5, 0.9].map(|level| stats::quantile(before, level));
+        let samples: Vec<ImpactSample> = from_start[..during.end - during.start]
+            .iter()
+            .enumerate()
+            .map(|(step, observed)| ImpactSample {
+                index: during.start + step,
+                observed: *observed,
+                median,
+                lower,
+                upper,
+                impact: f64::NAN,
+            })
+            .collect();
+        judge(&samples).went.left()
+    };
+    let (mut chosen, calm): (Vec<usize>, Vec<usize>) =
+        (0..runs.len()).partition(|place| seems_left(*place));
+    chosen.extend(calm);
+    chosen.truncate(RUNS_COMPARED);
+    chosen
+}
+
+/// The readings from the start of a run on, each with what was expected.
+fn laid_over(
+    plan: &Plan,
+    forecast: Forecast,
+    compared: &[f64],
+    unit: Option<Unit>,
+) -> Result<Vec<ImpactSample>, ForecastError> {
+    let possible = possible(unit);
+    let samples = plan.evaluate(forecast, compared, 1)?.samples.into_iter();
+    Ok(samples
+        .map(|s| ImpactSample {
+            median: possible(s.median),
+            lower: possible(s.lower),
+            upper: possible(s.upper),
+            ..s
+        })
+        .collect())
 }
 
 /// What every row of the answer says of its run.
@@ -291,21 +379,21 @@ struct Compared<'a> {
     key: String,
     unit: Option<Unit>,
     series: &'a RegularSeries,
-    runs: &'a [RunTime],
+    /// The runs in the series and the steps of each, the newest first.
+    runs: Vec<&'a RunTime>,
+    during: Vec<FaultWindow>,
 }
 
 impl Compared<'_> {
-    /// The row of `run`, which was in the steps `during`.
-    async fn row(&self, run: &RunTime, during: FaultWindow) -> Result<Value, ApiError> {
-        let others = self.runs.iter().filter(|other| *other != run);
-        let values = &self.series.values;
-        let mut compared = usual(&values[..during.start], &steps_of(others, self.series));
-        if count_read(&compared) < MIN_HISTORY {
-            return Ok(named(run, Went::TooLittleHistory));
-        }
-        let end = (during.end + STEPS_AFTER).min(values.len());
-        compared.extend(&values[during.start..end]);
-        let failed = |e: tumult_forecast::ForecastError| internal(e.to_string());
+    /// The row of the run at `place`, and what the number did in its time.
+    async fn row(&self, place: usize) -> Result<(Went, Value), ApiError> {
+        let (run, during) = (self.runs[place], self.during[place]);
+        let others = [&self.during[..place], &self.during[place + 1..]].concat();
+        let Some(compared) = until_after(&self.series.values, during, &others) else {
+            let went = Went::TooLittleHistory;
+            return Ok((went, named(run, went)));
+        };
+        let failed = |e: ForecastError| internal(e.to_string());
         let plan = impact::plan(&compared, during).map_err(failed)?;
         let held_as = format!("run\u{1f}{}\u{1f}{}", run.run_id, self.key);
         let covariates = Some(&plan.covariates);
@@ -319,20 +407,7 @@ impl Compared<'_> {
         .await
         .map_err(failed)?;
         let provenance = provenance_json(&produced.forecast, produced.fallback_reason);
-        let impact = plan
-            .evaluate(produced.forecast, &compared, 1)
-            .map_err(failed)?;
-        let possible = possible(self.unit);
-        let samples: Vec<ImpactSample> = impact
-            .samples
-            .into_iter()
-            .map(|s| ImpactSample {
-                median: possible(s.median),
-                lower: possible(s.lower),
-                upper: possible(s.upper),
-                ..s
-            })
-            .collect();
+        let samples = laid_over(&plan, produced.forecast, &compared, self.unit).map_err(failed)?;
         let judged = judge(&samples[..during.end - during.start]);
         let line = |of: fn(&ImpactSample) -> f64| -> Vec<Value> {
             samples.iter().map(|s| number(of(s))).collect()
@@ -346,6 +421,10 @@ impl Compared<'_> {
                 "value": far.value,
                 "lower": far.lower,
                 "upper": far.upper,
+                "other_runs": others
+                    .iter()
+                    .filter(|other| (other.start..other.end).contains(&far.index))
+                    .count(),
             })
         });
         row["band"] = json!({
@@ -358,14 +437,15 @@ impl Compared<'_> {
             "upper": line(|s| s.upper),
         });
         row["provenance"] = provenance;
-        Ok(row)
+        Ok((judged.went, row))
     }
 }
 
-/// `GET /api/forecast/runs?metric=&service=&route=&env=&range=` (Viewer): the
-/// newest runs in the time and the environments of a number of a service, the
-/// newest first. Each has the `band` that was expected from the readings
-/// before it, and `went` says what the readings in its time did.
+/// `GET /api/forecast/runs?metric=&service=&route=&env=&range=` (Viewer): runs
+/// in the time and the environments of a number of a service. Those in whose
+/// time it left the band are first, then the newest. Each has the `band` that
+/// was expected from the readings before it, `went` says what the readings in
+/// its time did, and `other_runs` how many more were on at the farthest one.
 pub(crate) async fn forecast_runs(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
@@ -378,27 +458,30 @@ pub(crate) async fn forecast_runs(
     let def = asked.definition(&state)?;
     let window = asked.window(now_ns());
     let loaded = metric::load(&state, &def, &asked, window).await?;
+    let newest_first = loaded.runs.iter().rev();
+    let (runs, during): (Vec<&RunTime>, Vec<FaultWindow>) = newest_first
+        .filter_map(|run| Some((run, steps(run, &loaded.series)?)))
+        .unzip();
     let compared = Compared {
         state: &state,
         key: metric::series_key(&asked),
         unit: def.unit,
         series: &loaded.series,
-        runs: &loaded.runs,
+        runs,
+        during,
     };
-    let in_steps: Vec<(&RunTime, FaultWindow)> = loaded
-        .runs
-        .iter()
-        .rev()
-        .filter_map(|run| Some((run, steps(run, &loaded.series)?)))
-        .collect();
     let mut rows = Vec::new();
-    for (run, during) in in_steps.iter().take(RUNS_COMPARED) {
-        rows.push(compared.row(run, *during).await?);
+    for place in worth_comparing(&loaded.series.values, &compared.during) {
+        let (went, row) = compared.row(place).await?;
+        rows.push((!went.left(), place, row));
     }
+    // The model has the last word on which of them left the band.
+    rows.sort_by_key(|(stayed, place, _)| (*stayed, *place));
+    let more_runs = compared.runs.len() - rows.len();
     Ok(Json(json!({
         "step_ns": window.step_ns,
-        "runs": rows,
-        "more_runs": in_steps.len().saturating_sub(RUNS_COMPARED),
+        "runs": rows.into_iter().map(|(.., row)| row).collect::<Vec<_>>(),
+        "more_runs": more_runs,
     })))
 }
 
@@ -515,6 +598,9 @@ pub(super) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
 
 #[cfg(test)]
 mod tests {
+    use tumult_forecast::holt_winters::HoltWinters;
+    use tumult_forecast::{ForecastProvider, MIN_HISTORY};
+
     use super::*;
 
     const GAP: f64 = f64::NAN;
@@ -606,14 +692,14 @@ mod tests {
         let values: Vec<f64> = (0..12).map(f64::from).collect();
         let tested = |start, end| [FaultWindow { start, end }];
 
-        let left = usual(&values, &tested(2, 4));
+        let left = usual(&values, &tested(2, 4), MIN_HISTORY);
         assert_eq!(count_read(&left), 10);
         assert!(left[2].is_nan() && left[3].is_nan() && left[4].is_finite());
         // Eight readings are enough, seven are not.
-        assert_eq!(count_read(&usual(&values, &tested(0, 4))), 8);
-        assert_eq!(usual(&values, &tested(0, 5)), values);
+        assert_eq!(count_read(&usual(&values, &tested(0, 4), MIN_HISTORY)), 8);
+        assert_eq!(usual(&values, &tested(0, 5), MIN_HISTORY), values);
         // A run after the last reading takes nothing.
-        assert_eq!(usual(&values, &tested(20, 30)), values);
+        assert_eq!(usual(&values, &tested(20, 30), MIN_HISTORY), values);
     }
 
     #[test]
@@ -626,9 +712,37 @@ mod tests {
     }
 
     #[test]
+    fn a_few_readings_a_little_outside_are_too_short_to_tell() {
+        // As in the demo: 135 ms where 101 to 134 ms was expected.
+        assert_eq!(judged(&[21.0]).went, Went::TooShort);
+        assert_eq!(judged(&[9.0, 21.0]).went, Went::TooShort);
+        assert_eq!(judged(&[21.0; 5]).went, Went::TooShort);
+        assert_eq!(judged(&[21.0; 6]).went, Went::Above);
+        assert_eq!(judged(&[15.0]).went, Went::Stayed);
+        // One reading far outside is enough.
+        assert_eq!(judged(&[31.0]).went, Went::Above);
+        assert_eq!(judged(&[-1.0]).went, Went::Below);
+    }
+
+    #[test]
     fn more_than_half_outside_or_one_far_out_has_left_the_band() {
-        assert_eq!(judged(&[21.0, 21.0, 15.0]).went, Went::Above);
-        assert_eq!(judged(&[9.0, 9.0, 15.0]).went, Went::Below);
+        assert_eq!(
+            judged(&[21.0, 21.0, 21.0, 21.0, 15.0, 15.0]).went,
+            Went::Above
+        );
+        assert_eq!(judged(&[9.0, 9.0, 9.0, 9.0, 15.0, 15.0]).went, Went::Below);
+        assert_eq!(
+            judged(&[21.0, 21.0, 21.0, 15.0, 15.0, 15.0]).went,
+            Went::Stayed
+        );
+        // They are outside on both sides: the number moved to neither.
+        assert_eq!(
+            judged(&[21.0, 21.0, 21.0, 9.0, 9.0, 9.0]).went,
+            Went::Stayed
+        );
+        // It is told by a reading of the side it went to.
+        let up = judged(&[21.0, 21.0, 21.0, 21.0, 21.0, 5.0]);
+        assert_eq!((up.went, up.farthest.unwrap().value), (Went::Above, 21.0));
         // The band is ten wide: 31 is farther out than that, 30 is not.
         assert_eq!(judged(&[15.0, 15.0, 15.0, 31.0]).went, Went::Above);
         assert_eq!(judged(&[15.0, 15.0, 15.0, 30.0]).went, Went::Stayed);
@@ -649,6 +763,114 @@ mod tests {
         let silent = judged(&[GAP, GAP]);
         assert_eq!(silent.went, Went::NoReadings);
         assert_eq!((silent.readings, silent.farthest), (0, None));
+    }
+
+    /// Noise that is the same on each machine: the same seed, the same series.
+    struct Noise(u64);
+
+    impl Noise {
+        /// Even between 0 and 1, both left out.
+        fn even(&mut self) -> f64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            (f64::from(u32::try_from(z >> 32).unwrap()) + 0.5) / 4_294_967_296.0
+        }
+
+        fn normal(&mut self) -> f64 {
+            let far = (-2.0 * self.even().ln()).sqrt();
+            far * (std::f64::consts::TAU * self.even()).cos()
+        }
+    }
+
+    /// What a steady service did in a run of `length` readings after `before`
+    /// of them. `bent` makes the slow side longer, as answer times are.
+    fn steady(seed: u64, before: usize, length: usize, bent: bool, slower: f64) -> Judged {
+        let mut noise = Noise(seed.wrapping_mul(0xD134_2543_DE82_EF95));
+        let mut values: Vec<f64> = (0..before + length + STEPS_AFTER)
+            .map(|_| {
+                let n = noise.normal();
+                116e6 * if bent { (0.1 * n).exp() } else { 1.0 + 0.1 * n }
+            })
+            .collect();
+        let during = FaultWindow {
+            start: before,
+            end: before + length,
+        };
+        for value in &mut values[during.start..during.end] {
+            *value *= slower;
+        }
+        let compared = until_after(&values, during, &[]).unwrap();
+        let plan = impact::plan(&compared, during).unwrap();
+        let forecast = HoltWinters::new().forecast(&plan.request()).unwrap();
+        let samples = laid_over(&plan, forecast, &compared, None).unwrap();
+        judge(&samples[..length])
+    }
+
+    /// How many of `count` steady services are said to have left their band.
+    fn blamed(count: u64, before: usize, length: usize, bent: bool) -> usize {
+        let went = (0..count).map(|seed| steady(seed, before, length, bent, 1.0).went);
+        went.filter(|went| went.left()).count()
+    }
+
+    #[test]
+    fn a_harmless_run_is_seldom_blamed_however_short_it_is() {
+        // Of 300 runs. By chance one reading in five is outside the band.
+        for (length, most) in [(1, 3), (2, 3), (3, 3), (6, 9)] {
+            for before in [60, 300] {
+                for bent in [false, true] {
+                    let blamed = blamed(300, before, length, bent);
+                    assert!(
+                        blamed <= most,
+                        "{blamed} of 300 runs of {length} after {before}, bent: {bent}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_that_doubles_the_answer_time_is_seen_however_short_it_is() {
+        for length in [1, 2, 3, 6] {
+            let seen = (0..100).filter(|seed| {
+                let went = steady(*seed, 300, length, true, 2.0).went;
+                went == Went::Above
+            });
+            assert!(seen.count() >= 99, "a run of {length}");
+        }
+    }
+
+    #[test]
+    fn a_run_with_too_few_readings_before_it_has_no_band() {
+        let values = vec![5.0; 40];
+        let after = |before| {
+            let during = FaultWindow {
+                start: before,
+                end: before + 2,
+            };
+            until_after(&values, during, &[])
+        };
+        assert_eq!(after(19), None);
+        // The readings before it, the two in it and the five after it.
+        assert_eq!(after(20).unwrap().len(), 27);
+    }
+
+    #[test]
+    fn the_runs_that_left_the_band_are_compared_before_the_newest() {
+        let mut values: Vec<f64> = (0..200).map(|i| f64::from(100 + i * 7 % 11)).collect();
+        values[60] = 900.0;
+        values[90] = 5.0;
+        let window = |start: usize| FaultWindow {
+            start,
+            end: start + 1,
+        };
+        // The newest first, as the runs are.
+        let runs = [190, 180, 170, 160, 150, 140, 90, 60, 50].map(window);
+        assert_eq!(worth_comparing(&values, &runs), [6, 7, 0, 1, 2]);
+        // One that has too little before it is not looked at first.
+        assert_eq!(worth_comparing(&values, &[190, 5].map(window)), [0, 1]);
     }
 
     #[test]
