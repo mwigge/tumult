@@ -373,6 +373,22 @@
       "display": "block",
       "margin": "4px 0px 0px"
     },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] > span.source": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "inline-block",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "999px",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] > span.source > i.predicted": {
+      "display": "inline-block",
+      "border-top": "2px dashed rgb(31, 111, 178)",
+      "margin": "0px 4px 0px 0px"
+    },
     "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] > a[link] \"orders-fast\"": {
       "color": "rgb(31, 111, 178)",
       "display": "inline"
@@ -392,6 +408,22 @@
     "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph]": {
       "display": "block",
       "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph] > span.source": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "inline-block",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "999px",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph] > span.source > i": {
+      "display": "inline-block",
+      "border-top": "2px solid rgb(27, 35, 41)",
+      "margin": "0px 4px 0px 0px"
     },
     "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph].dim": {
       "color": "rgb(97, 109, 121)",
@@ -616,33 +648,60 @@
     "div.shell > main[main].main > section.panel #2 > div[image] \"demo-app: 95 of 100 requests were answer…\" > div #2": {
       "display": "block"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend": {
+    "div.shell > main[main].main > section.panel #2 > div.legends": {
+      "display": "flex",
+      "gap": "0px 24px"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.legends > div": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.legends > h3[heading] \"Measured\"": {
+      "font-weight": "600",
+      "display": "block",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.legends > div.legend": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
       "display": "flex",
       "margin": "8px 0px 12px",
       "gap": "8px 16px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend > span.item": {
+    "div.shell > main[main].main > section.panel #2 > div.legends > div.legend > span.item": {
       "display": "block"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend > span.item > i.swatch.line": {
+    "div.shell > main[main].main > section.panel #2 > div.legends > div.legend > span.item > i.swatch.line": {
       "display": "inline-block",
       "border-top": "2px solid rgb(59, 71, 81)",
       "margin": "0px 4px 0px 0px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend > span.item #2": {
+    "div.shell > main[main].main > section.panel #2 > div.legends > div #2": {
       "display": "block"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend > span.item #2 > i.swatch.dashed": {
+    "div.shell > main[main].main > section.panel #2 > div.legends > h3[heading] \"Predicted by the built-in model\"": {
+      "font-weight": "600",
+      "display": "block",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.legends > div.legend #2": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "flex",
+      "margin": "8px 0px 12px",
+      "gap": "8px 16px"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.legends > div.legend #2 > span.item": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.legends > div.legend #2 > span.item > i.swatch.dashed": {
       "display": "inline-block",
       "border-top": "2px dashed rgb(31, 111, 178)",
       "margin": "0px 4px 0px 0px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend > span.item #3": {
+    "div.shell > main[main].main > section.panel #2 > div.legends > div.legend #2 > span.item #2": {
       "display": "block"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend > span.item #3 > i.swatch.box": {
+    "div.shell > main[main].main > section.panel #2 > div.legends > div.legend #2 > span.item #2 > i.swatch.box": {
       "display": "inline-block",
       "background-color": "color(srgb 0.121569 0.435294 0.698039 / 0.37)",
       "border-top": "1px solid rgb(197, 206, 214)",
@@ -658,41 +717,41 @@
       "display": "block",
       "margin": "8px 0px 0px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend #2": {
+    "div.shell > main[main].main > section.panel #2 > div.legend": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
       "display": "flex",
       "margin": "8px 0px 12px",
       "gap": "8px 16px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend #2 > span.item": {
+    "div.shell > main[main].main > section.panel #2 > div.legend > span.item": {
       "display": "block"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend #2 > span.item > i.swatch.line": {
+    "div.shell > main[main].main > section.panel #2 > div.legend > span.item > i.swatch.line": {
       "display": "inline-block",
       "border-top": "2px solid rgb(0, 158, 115)",
       "margin": "0px 4px 0px 0px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend #2 > span.item #2": {
+    "div.shell > main[main].main > section.panel #2 > div.legend > span.item #2": {
       "display": "block"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend #2 > span.item #2 > i.swatch.dashed": {
+    "div.shell > main[main].main > section.panel #2 > div.legend > span.item #2 > i.swatch.dashed": {
       "display": "inline-block",
       "border-top": "2px dashed rgb(213, 94, 0)",
       "margin": "0px 4px 0px 0px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend #2 > span.item #3": {
+    "div.shell > main[main].main > section.panel #2 > div.legend > span.item #3": {
       "display": "block"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend #2 > span.item #3 > i.swatch.dotted": {
+    "div.shell > main[main].main > section.panel #2 > div.legend > span.item #3 > i.swatch.dotted": {
       "display": "inline-block",
       "border-top": "2px dotted rgb(59, 71, 81)",
       "margin": "0px 4px 0px 0px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend #2 > span.item #4": {
+    "div.shell > main[main].main > section.panel #2 > div.legend > span.item #4": {
       "display": "block"
     },
-    "div.shell > main[main].main > section.panel #2 > div.legend #2 > span.item #4 > i.swatch.line": {
+    "div.shell > main[main].main > section.panel #2 > div.legend > span.item #4 > i.swatch.line": {
       "display": "inline-block",
       "border-top": "2px solid rgb(59, 71, 81)",
       "margin": "0px 4px 0px 0px"
@@ -701,14 +760,51 @@
       "display": "block",
       "margin": "8px 0px 0px"
     },
-    "div.shell > main[main].main > section.panel #2 > p[paragraph] > span": {
-      "display": "inline"
+    "div.shell > main[main].main > section.panel #2 > p[paragraph] > span.source": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "inline-block",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "999px",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > section.panel #2 > p[paragraph] > span.source > i": {
+      "display": "inline-block",
+      "border-top": "2px solid rgb(27, 35, 41)",
+      "margin": "0px 4px 0px 0px"
     },
     "div.shell > main[main].main > section.panel #2 > p[paragraph].dim #2": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
       "display": "block",
       "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel #2 > p[paragraph] #2": {
+      "display": "block",
+      "margin": "8px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel #2 > p[paragraph] #2 > span.source": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "inline-block",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "999px",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > section.panel #2 > p[paragraph] #2 > span.source > i.predicted": {
+      "display": "inline-block",
+      "border-top": "2px dashed rgb(31, 111, 178)",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel #2 > p[paragraph] #2 > a[link] \"How Tumult predicts\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
     },
     "div.shell > main[main].main > section.panel #2 > h3[heading] \"What demo-app did while a test ran\"": {
       "font-weight": "600",
@@ -834,11 +930,33 @@
       "border-left": "1px solid rgb(141, 149, 157)",
       "padding": "8px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"37 to 49 ms\"": {
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"37 to 49 ms predicted by the built-in mo…\"": {
       "display": "table-cell",
       "border-top": "1px solid rgb(141, 149, 157)",
       "border-left": "1px solid rgb(141, 149, 157)",
       "padding": "8px"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"37 to 49 ms predicted by the built-in mo…\" > div": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"37 to 49 ms predicted by the built-in mo…\" > div #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"37 to 49 ms predicted by the built-in mo…\" > span.source": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "inline-block",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "999px",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"37 to 49 ms predicted by the built-in mo…\" > span.source > i.predicted": {
+      "display": "inline-block",
+      "border-top": "2px dashed rgb(31, 111, 178)",
+      "margin": "0px 4px 0px 0px"
     },
     "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"6 of 6\"": {
       "display": "table-cell",
@@ -898,11 +1016,33 @@
       "border-left": "1px solid rgb(141, 149, 157)",
       "padding": "8px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"37 to 49 ms\"": {
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"37 to 49 ms predicted by the built-in mo…\"": {
       "display": "table-cell",
       "border-top": "1px solid rgb(141, 149, 157)",
       "border-left": "1px solid rgb(141, 149, 157)",
       "padding": "8px"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"37 to 49 ms predicted by the built-in mo…\" > div": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"37 to 49 ms predicted by the built-in mo…\" > div #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"37 to 49 ms predicted by the built-in mo…\" > span.source": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "inline-block",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "999px",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"37 to 49 ms predicted by the built-in mo…\" > span.source > i.predicted": {
+      "display": "inline-block",
+      "border-top": "2px dashed rgb(31, 111, 178)",
+      "margin": "0px 4px 0px 0px"
     },
     "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"0 of 6\"": {
       "display": "table-cell",
@@ -1107,6 +1247,14 @@
     "div.shell > main[main].main > section.panel #3 > div.legend > span.item #3 > i.swatch.dotted": {
       "display": "inline-block",
       "border-top": "2px dotted rgb(59, 71, 81)",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel #3 > div.legend > span.item #4": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel #3 > div.legend > span.item #4 > i.swatch.line": {
+      "display": "inline-block",
+      "border-top": "2px solid rgb(59, 71, 81)",
       "margin": "0px 4px 0px 0px"
     },
     "div": {
