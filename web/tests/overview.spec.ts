@@ -211,3 +211,33 @@ test('overview: an empty list of targets says which runs fill it', async ({ page
     ).toBeVisible();
     await expect(page.getByText("don't tag target systems")).toHaveCount(0);
 });
+
+test('the legend of the fault injections is under the ring and says each share', async ({
+    page,
+}) => {
+    const plugins = [
+        'rehearsal',
+        'ssh',
+        'containers',
+        'net',
+        'timewarp',
+        'agentic',
+        'db',
+        'stress',
+    ];
+    const faults = plugins.map((name, i) => ({
+        fault_type: 'injection',
+        fault_subtype: `tumult-${name}`,
+        count: i + 1,
+    }));
+    await mockApi(page, { '/api/me': me, '/api/overview': { ...overview, faults } });
+    await page.goto('/');
+
+    const legend = page.locator('[data-legend="faults"]');
+    await expect(legend.locator('.item').first()).toHaveText('injection / tumult-stress: 8 (22 %)');
+    await expect(legend.locator('.item')).toHaveCount(8);
+    expect(new Set(await swatches(page, 'faults')).size).toBe(8);
+    const ring = await page.locator('[data-chart="faults"]').boundingBox();
+    const words = await legend.boundingBox();
+    expect(words?.y ?? 0).toBeGreaterThanOrEqual((ring?.y ?? 0) + (ring?.height ?? 0));
+});

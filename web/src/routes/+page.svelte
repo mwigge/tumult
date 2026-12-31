@@ -5,6 +5,7 @@
     import { api } from '#lib/api.js';
     import type { Overview } from '#lib/types.js';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
+    import { shareLegend, sliceColors } from '#lib/shares.js';
     import type { LegendItem } from '#lib/legend.js';
     import { outcomeBarLegend, outcomeBars } from '#lib/overlays.js';
     import AttentionLine from '#lib/components/AttentionLine.svelte';
@@ -107,27 +108,28 @@
         };
     });
 
-    const faultsOption = $derived.by(() => {
-        if (!data) return {};
-        return {
-            tooltip: { trigger: 'item' },
-            legend: { bottom: 0 },
-            series: [
-                {
-                    type: 'pie',
-                    radius: ['48%', '72%'],
-                    center: ['50%', '44%'],
-                    itemStyle: { borderColor: tokens.panel, borderWidth: 2 },
-                    label: { show: false },
-                    data: data.faults.map((f) => ({
-                        name: f.fault_subtype
-                            ? `${f.fault_type} / ${f.fault_subtype}`
-                            : f.fault_type,
-                        value: f.count,
-                    })),
-                },
-            ],
-        };
+    // The largest first: the slices go round in the order of the legend.
+    const faults = $derived.by(() =>
+        (data?.faults ?? [])
+            .map((f) => ({
+                name: f.fault_subtype ? `${f.fault_type} / ${f.fault_subtype}` : f.fault_type,
+                value: f.count,
+            }))
+            .toSorted((a, b) => b.value - a.value),
+    );
+
+    const faultsOption = $derived({
+        tooltip: { trigger: 'item' },
+        color: sliceColors(tokens),
+        series: [
+            {
+                type: 'pie',
+                radius: ['58%', '88%'],
+                itemStyle: { borderColor: tokens.panel, borderWidth: 2 },
+                label: { show: false },
+                data: faults,
+            },
+        ],
     });
 
     function axisCat(data: string[]) {
@@ -199,6 +201,7 @@
                     height={220}
                     label="Fault injection steps per kind and plugin"
                 />
+                <ChartLegend id="faults" items={shareLegend(faults, tokens)} />
             {/if}
         </Panel>
     </div>

@@ -518,6 +518,39 @@
     "div.shell > main[main].main > div.grid.cols-2 > div.panel #2 > div[image] \"Fault injection steps per kind and plugi…\" > div #2": {
       "display": "block"
     },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel #2 > div.legend": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "margin": "8px 0px 12px",
+      "gap": "8px 16px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel #2 > div.legend > span.item": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel #2 > div.legend > span.item > i.swatch.box": {
+      "display": "inline-block",
+      "background-color": "rgb(94, 177, 239)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "2px",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel #2 > div.legend > span.item #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel #2 > div.legend > span.item #2 > i.swatch.box": {
+      "display": "inline-block",
+      "background-color": "rgb(230, 159, 0)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "2px",
+      "margin": "0px 4px 0px 0px"
+    },
     "div.shell > main[main].main > div.panel": {
       "display": "block",
       "background-color": "rgb(21, 27, 33)",
