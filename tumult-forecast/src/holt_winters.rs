@@ -7,7 +7,8 @@
 //! same fit. The band is empirical: the quantiles of the one-step residuals,
 //! centred on the point forecast and widened with the square root of the
 //! lead time. Gaps (`NaN`) are linearly interpolated for the fit and do not
-//! count towards the history.
+//! count towards the history or the band: a filled-in value has no noise.
+//! What lies before the first observed point is not part of the context.
 //!
 //! A constant or exactly periodic context leaves no residuals, so that band
 //! would be a line. It is widened to the context's [`crate::band::floor`]
@@ -96,12 +97,15 @@ impl ForecastProvider for HoltWinters {
     fn forecast(&self, request: &ForecastRequest<'_>) -> Result<Forecast, ForecastError> {
         validate(request)?;
         let context_points = request.context.iter().filter(|v| v.is_finite()).count();
-        let values = fill_gaps(request.context);
-        let fit = if context_points < self.min_history {
+        let first = request.context.iter().position(|v| v.is_finite());
+        let context = &request.context[first.unwrap_or(0)..];
+        let values = fill_gaps(context);
+        let mut fit = if context_points < self.min_history {
             Fit::flat(&values)
         } else {
             best_fit(&values, self.period_for(&values))
         };
+        fit.forget_gaps(context);
         let mut forecast = Forecast {
             levels: request.levels.to_vec(),
             quantiles: fit.quantiles(request.horizon, request.levels),
@@ -141,6 +145,17 @@ impl Fit {
             next_index: 0,
             residuals: values.iter().map(|v| v - mean).collect(),
         }
+    }
+
+    /// Drop the residuals of the gaps in `context`. The last residual is the
+    /// one of the last step.
+    fn forget_gaps(&mut self, context: &[f64]) {
+        let first = context.len().saturating_sub(self.residuals.len());
+        let read = context[first..].iter().map(|v| v.is_finite());
+        let of_readings = self.residuals.iter().zip(read);
+        self.residuals = of_readings
+            .filter_map(|(residual, is_read)| is_read.then_some(*residual))
+            .collect();
     }
 
     fn sse(&self) -> f64 {
@@ -441,6 +456,54 @@ mod tests {
         let f = run(&context, 2);
         assert_eq!(f.context_points, 28);
         assert!(f.median().iter().all(|m| m.is_finite()));
+    }
+
+    /// Readings around 100 that move by up to 7 each way, with no season.
+    fn noisy(count: usize) -> Vec<f64> {
+        let mut state: u64 = 7;
+        (0..count)
+            .map(|_| {
+                state = state
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                93.0 + f64::from(u8::try_from((state >> 56) & 0x0f).unwrap_or(0))
+            })
+            .collect()
+    }
+
+    /// A service that began to send ten minutes ago has fifty empty minutes
+    /// before that. Filled in, they are fifty readings with no noise at all,
+    /// and the band shrinks to nothing.
+    #[test]
+    fn the_time_before_the_first_reading_changes_nothing() {
+        let readings = noisy(60);
+        let mut late = vec![f64::NAN; 300];
+        late.extend(&readings);
+
+        assert_eq!(run(&late, 12), run(&readings, 12));
+    }
+
+    /// A step without a reading is filled in with a straight line, which has
+    /// no noise: it must not make the band look surer than the readings are.
+    #[test]
+    fn a_gap_does_not_narrow_the_band() {
+        let width = |f: &Forecast| {
+            let (lower, upper) = f.band(0.1, 0.9).unwrap();
+            upper[0] - lower[0]
+        };
+        let whole = noisy(120);
+        let mut gapped = whole.clone();
+        gapped[30..110].fill(f64::NAN);
+
+        let (whole, gapped) = (run(&whole, 1), run(&gapped, 1));
+
+        assert!(!gapped.degenerate_band);
+        assert!(
+            width(&gapped) > 0.5 * width(&whole),
+            "{} against {}",
+            width(&gapped),
+            width(&whole)
+        );
     }
 
     #[test]
