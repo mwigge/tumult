@@ -1,18 +1,23 @@
 //! The built-in provider: additive Holt-Winters when the context is long
 //! enough to show a season, and otherwise the best of a level, a straight
-//! line and Holt's additive trend. Pure, closed-form, deterministic.
+//! line and a level that drifts. Pure, closed-form, deterministic.
 //!
 //! The smoothing parameters come from a small grid search that minimises
 //! the one-step-ahead squared error, so the same context always yields the
 //! same fit. Between the three without a season the lowest Akaike
-//! information criterion decides: Holt's trend follows the last few points,
-//! so on noise alone it runs off in some direction, and it has to explain
-//! more than the simpler two do. A climb that began a short while ago can
-//! read as a level for that reason.
+//! information criterion decides.
+//!
+//! A trend must have [`Held`] for long enough. Holt's own trend follows the
+//! last few points, so it took a jump of eight steps for a climb without
+//! end. For the same reason a climb that began a short while ago reads as a
+//! level.
 //!
 //! The band is empirical: the quantiles of the one-step residuals, centred
 //! on the point forecast and widened with the lead time as fast as the
-//! error of the fit grows. Gaps (`NaN`) are linearly interpolated for the fit and do not
+//! error of the fit grows. Each residual is taken as a share of the usual
+//! error just before it, and the band is as wide as the usual error at the
+//! end: eighty calm steps do not hide that the last eight were wild. Gaps
+//! (`NaN`) are linearly interpolated for the fit and do not
 //! count towards the history or the band: a filled-in value has no noise.
 //! What lies before the first observed point is not part of the context.
 //!
@@ -36,6 +41,15 @@ const SEASON_ACF: f64 = 0.5;
 const ALPHAS: [f64; 5] = [0.1, 0.3, 0.5, 0.7, 0.9];
 const BETAS: [f64; 4] = [0.05, 0.1, 0.2, 0.3];
 const GAMMAS: [f64; 3] = [0.1, 0.3, 0.5];
+/// How much of the usual error stays from one step to the next: over the
+/// last fifty steps or so, and over the last five.
+const LONG_MEMORY: f64 = 0.98;
+const SHORT_MEMORY: f64 = 0.8;
+/// The share of the pairs of readings that must agree on a climb or a fall.
+/// A single jump can be in half of them, so it must be clearly more.
+const AGREED: f64 = 0.7;
+/// How many times the change they agreed on a trend may be.
+const AT_MOST: f64 = 3.0;
 
 /// How the provider treats seasonality.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -180,6 +194,30 @@ impl Fit {
         self.residuals.iter().map(|r| r * r).sum()
     }
 
+    /// Each residual as a share of the usual error before it, and the usual
+    /// error after the last one. A short memory sees a jump at once, and a
+    /// long one keeps chance out of calm times: the larger of both counts.
+    fn shares_of_usual_error(&self) -> (Vec<f64>, f64) {
+        let sizes: Vec<f64> = self.residuals.iter().map(|r| r.abs()).collect();
+        let mean = stats::mean(&sizes);
+        if mean <= 0.0 {
+            return (self.residuals.clone(), 0.0);
+        }
+        // The middle one: a jump later on says nothing about the start.
+        let middle = stats::quantile(&sizes, 0.5);
+        let start = if middle > 0.0 { middle } else { mean };
+        let (mut long, mut short) = (start, start);
+        let mut shares = Vec::with_capacity(sizes.len());
+        for (residual, size) in self.residuals.iter().zip(sizes) {
+            shares.push(residual / long.max(short));
+            // Never 0, however long there is no error.
+            long =
+                (LONG_MEMORY * long + (1.0 - LONG_MEMORY) * size).max(mean * band::NOISE_FRACTION);
+            short = SHORT_MEMORY * short + (1.0 - SHORT_MEMORY) * size;
+        }
+        (shares, long.max(short))
+    }
+
     fn point(&self, h: usize) -> f64 {
         let seasonal = if self.seasonal.is_empty() {
             0.0
@@ -192,10 +230,11 @@ impl Fit {
     /// `quantiles[step][level]`: the point forecast plus the residual
     /// quantile offsets, widened as the error grows.
     fn quantiles(&self, horizon: usize, levels: &[f64]) -> Vec<Vec<f64>> {
-        let centre = stats::quantile(&self.residuals, 0.5);
+        let (shares, usual) = self.shares_of_usual_error();
+        let centre = stats::quantile(&shares, 0.5);
         let offsets: Vec<f64> = levels
             .iter()
-            .map(|l| stats::quantile(&self.residuals, *l) - centre)
+            .map(|l| (stats::quantile(&shares, *l) - centre) * usual)
             .collect();
         (1..=horizon)
             .map(|h| {
@@ -286,20 +325,32 @@ fn closest(fits: impl Iterator<Item = Fit>) -> Option<Fit> {
 /// The best fit of `values`, the `context` with its gaps filled in. The gaps
 /// have no say in it.
 fn best_fit(values: &[f64], context: &[f64], period: Option<usize>) -> Fit {
-    let smoothing = || ALPHAS.into_iter().flat_map(|a| BETAS.map(|b| (a, b)));
+    let held = Held::of(context, period.unwrap_or(1));
     if let Some(m) = period {
-        let fits = smoothing().flat_map(|(alpha, beta)| {
+        let smoothing = ALPHAS.into_iter().flat_map(|a| BETAS.map(|b| (a, b)));
+        let fits = smoothing.flat_map(|(alpha, beta)| {
             GAMMAS.map(|gamma| fit_seasonal(values, m, alpha, beta, gamma).without_gaps(context))
         });
-        return closest(fits).unwrap_or_else(|| Fit::flat(values));
+        return closest(fits).map_or_else(
+            || Fit::flat(values),
+            |fit| Fit {
+                trend: held.limit(fit.trend),
+                ..fit
+            },
+        );
     }
-    let level = ALPHAS.map(|alpha| fit_level(values, alpha).without_gaps(context));
-    let trend = smoothing().map(|(alpha, beta)| fit_trend(values, alpha, beta));
+    let smoothed = |trend: f64| {
+        closest(
+            ALPHAS
+                .map(|alpha| fit_level(values, trend, alpha).without_gaps(context))
+                .into_iter(),
+        )
+    };
     // The parameters of each: its smoothing, and what it starts from.
     let candidates = [
-        (closest(level.into_iter()), 2),
+        (smoothed(0.0), 2),
         (fit_line(context), 2),
-        (closest(trend.map(|fit| fit.without_gaps(context))), 4),
+        (smoothed(held.limit(held.middle)), 3),
     ];
     let scale = stats::mean(&values.iter().map(|v| v.abs()).collect::<Vec<f64>>());
     candidates
@@ -312,17 +363,61 @@ fn best_fit(values: &[f64], context: &[f64], period: Option<usize>) -> Fit {
         .map_or_else(|| Fit::flat(values), |(_, fit)| fit)
 }
 
-/// Simple exponential smoothing: a level and no trend.
-fn fit_level(y: &[f64], alpha: f64) -> Fit {
+/// The change in each step that held for long enough to go on.
+///
+/// It compares readings a quarter of the context apart, in whole seasons,
+/// over the last three quarters. A jump to another level is within at most
+/// half of these pairs, whenever it was, and [`AGREED`] of them must agree.
+struct Held {
+    /// The change that [`AGREED`] of the pairs reached or went below, or 0.
+    fall: f64,
+    middle: f64,
+    /// The change that [`AGREED`] of the pairs reached or went above, or 0.
+    climb: f64,
+}
+
+impl Held {
+    fn of(context: &[f64], period: usize) -> Self {
+        let apart = period * (context.len() / (4 * period)).max(1);
+        let recent = &context[context.len().saturating_sub(3 * apart)..];
+        let changes: Vec<f64> = recent
+            .iter()
+            .zip(recent.iter().skip(apart))
+            .map(|(early, late)| (late - early) / lead(apart))
+            .filter(|change| change.is_finite())
+            .collect();
+        if changes.is_empty() {
+            return Self {
+                fall: 0.0,
+                middle: 0.0,
+                climb: 0.0,
+            };
+        }
+        Self {
+            fall: stats::quantile(&changes, AGREED).min(0.0),
+            middle: stats::quantile(&changes, 0.5),
+            climb: stats::quantile(&changes, 1.0 - AGREED).max(0.0),
+        }
+    }
+
+    /// `trend`, but at most [`AT_MOST`] times the change that held.
+    fn limit(&self, trend: f64) -> f64 {
+        trend.clamp(AT_MOST * self.fall, AT_MOST * self.climb)
+    }
+}
+
+/// Exponential smoothing: a level that changes by `trend` in each step.
+fn fit_level(y: &[f64], trend: f64, alpha: f64) -> Fit {
     let mut level = y[0];
     let mut residuals = Vec::with_capacity(y.len());
     for &obs in &y[1..] {
-        residuals.push(obs - level);
-        level += alpha * (obs - level);
+        let predicted = level + trend;
+        residuals.push(obs - predicted);
+        level = predicted + alpha * (obs - predicted);
     }
     Fit {
         level,
-        trend: 0.0,
+        trend,
         seasonal: Vec::new(),
         next_index: 0,
         residuals,
@@ -357,31 +452,6 @@ fn fit_line(context: &[f64]) -> Option<Fit> {
         residuals: read.iter().map(|(x, v)| v - at(*x)).collect(),
         growth: count.recip(),
     })
-}
-
-/// Holt's linear (additive trend) smoothing.
-fn fit_trend(y: &[f64], alpha: f64, beta: f64) -> Fit {
-    let mut level = y[0];
-    let mut trend = y.get(1).map_or(0.0, |y1| y1 - y[0]);
-    let mut residuals = Vec::with_capacity(y.len());
-    for &obs in &y[1..] {
-        let predicted = level + trend;
-        residuals.push(obs - predicted);
-        let next_level = alpha * obs + (1.0 - alpha) * predicted;
-        trend = beta * (next_level - level) + (1.0 - beta) * trend;
-        level = next_level;
-    }
-    if residuals.is_empty() {
-        residuals.push(0.0);
-    }
-    Fit {
-        level,
-        trend,
-        seasonal: Vec::new(),
-        next_index: 0,
-        residuals,
-        growth: 1.0,
-    }
 }
 
 /// Additive Holt-Winters with period `m` (`y.len() >= 2 * m`).
@@ -627,6 +697,107 @@ mod tests {
         }
     }
 
+    /// 90 minutes of a real report over all orders, in ms: calm, and then a
+    /// jump of eight minutes. Two minutes later it was back at 6 ms.
+    #[rustfmt::skip]
+    const JUMP: [f64; 90] = [
+        3.9, 3.9, 4.0, 4.0, 4.0, 4.1, 4.0, 4.2, 4.0, 4.0, 4.0, 4.3,
+        4.3, 4.2, 4.1, 4.1, 4.3, 4.1, 4.2, 4.3, 4.6, 4.4, 4.6, 4.3,
+        4.3, 4.3, 4.4, 4.4, 4.4, 4.5, 4.5, 4.4, 4.5, 4.6, 4.5, 4.5,
+        4.6, 4.7, 4.7, 4.7, 4.6, 5.1, 4.9, 4.9, 4.7, 4.6, 4.8, 4.9,
+        4.7, 4.8, 4.9, 4.8, 4.8, 5.0, 5.1, 5.0, 4.9, 5.1, 5.2, 5.7,
+        5.1, 5.0, 5.0, 5.0, 5.0, 5.0, 5.3, 5.1, 5.3, 5.4, 5.4, 5.1,
+        5.9, 5.3, 5.3, 5.3, 5.4, 5.5, 5.3, 5.5, 5.4, 5.6, 8.9, 18.6,
+        17.6, 21.2, 24.7, 48.6, 40.9, 38.1,
+    ];
+
+    #[test]
+    fn a_jump_is_no_climb_and_leaves_the_forecast_unsure() {
+        let f = run(&JUMP, 15);
+        let (lower, upper) = f.band(0.1, 0.9).unwrap();
+
+        let last = f.median()[14];
+        assert!((20.0..=50.0).contains(&last), "it goes on to {last}");
+        assert!(
+            lower[14] < 20.0,
+            "a long way back is possible: {}",
+            lower[14]
+        );
+        assert!(upper[14] > 60.0, "so is a higher jump: {}", upper[14]);
+    }
+
+    /// Calm for half of the time, and a steady climb since then.
+    #[test]
+    fn a_climb_that_held_for_half_of_the_time_goes_on() {
+        let real = 100.0 + 1.5 * 105.0;
+        let last = |seed: u64| {
+            let calm = noise_of(seed, 150);
+            let climb = calm.iter().enumerate();
+            let climb = climb.map(|(i, v)| v + 1.5 * lead(i.saturating_sub(74)));
+            run(&climb.collect::<Vec<f64>>(), 30).median()[29]
+        };
+        let followed = (1..=40).filter(|seed| close(last(*seed), real, 25.0));
+        let followed = followed.count();
+        assert!(followed >= 36, "{followed} of 40");
+    }
+
+    #[test]
+    fn a_change_that_held_is_the_same_up_and_down_and_a_jump_is_none() {
+        let line: Vec<f64> = (0..16).map(|i| 2.0 * lead(i)).collect();
+        let up = Held::of(&line, 1);
+        assert_eq!((up.fall, up.middle, up.climb), (0.0, 2.0, 2.0));
+        assert_eq!(
+            (up.limit(3.0), up.limit(9.0), up.limit(-1.0)),
+            (3.0, 6.0, 0.0)
+        );
+        let line: Vec<f64> = line.iter().map(|v| -v).collect();
+        let down = Held::of(&line, 1);
+        assert_eq!((down.fall, down.middle, down.climb), (-2.0, -2.0, 0.0));
+        assert_eq!((down.limit(-9.0), down.limit(1.0)), (-6.0, 0.0));
+
+        for since in 1..28 {
+            let jump: Vec<f64> = (0..28).map(|i| if i < since { 5.0 } else { 9.0 }).collect();
+            for period in [1, 7] {
+                let limit = Held::of(&jump, period).limit(1.0);
+                assert!(close(limit, 0.0, 1e-9), "since {since}, period {period}");
+            }
+        }
+    }
+
+    /// The readings of a week with quiet days, four times: only whole weeks
+    /// are compared, and nothing changed. Nor does a gap say anything.
+    #[test]
+    fn a_change_that_held_is_seen_across_seasons_and_gaps() {
+        let mut weeks: Vec<f64> = (0..28).map(|i| lead(i % 7) + lead(i)).collect();
+        assert!(close(Held::of(&weeks, 7).middle, 1.0, 1e-9));
+        weeks[9] = f64::NAN;
+        assert!(close(Held::of(&weeks, 7).middle, 1.0, 1e-9));
+        assert!(close(Held::of(&[f64::NAN; 9], 1).limit(1.0), 0.0, 1e-9));
+    }
+
+    /// The error doubles at the end, and after it was small for very long.
+    #[test]
+    fn the_usual_error_is_the_one_of_the_last_steps() {
+        let (shares, usual) = fit(0.0, &[1.0, -1.0, 1.0, -6.0], 1.0).shares_of_usual_error();
+        assert_eq!(shares[..3], [1.0, -1.0, 1.0]);
+        assert!(close(shares[3], -6.0, 1e-9) && close(usual, 2.0, 1e-9));
+        // Calm again: the long memory keeps more of it than the short one.
+        let mut jump = vec![1.0, -6.0];
+        jump.extend([0.0; 30]);
+        jump.splice(0..0, [1.0; 60]);
+        let (_, usual) = fit(0.0, &jump, 1.0).shares_of_usual_error();
+        assert!(close(usual, 1.1 * 0.98_f64.powi(30), 1e-9), "{usual}");
+    }
+
+    #[test]
+    fn a_long_time_without_an_error_leaves_a_band_that_is_a_number() {
+        let mut errors = vec![0.0; 60_000];
+        errors[0] = 1.0;
+        errors[59_999] = 1.0;
+        let (shares, usual) = fit(0.0, &errors, 1.0).shares_of_usual_error();
+        assert!(usual > 0.0 && shares.iter().all(|share| share.is_finite()));
+    }
+
     /// The band is said to hold eight of ten readings, also far ahead.
     #[test]
     fn the_band_of_a_calm_series_holds_about_eight_of_ten_readings() {
@@ -669,7 +840,7 @@ mod tests {
 
     #[test]
     fn the_band_is_as_wide_as_the_residuals_and_grows_from_the_second_step() {
-        let steps = fit(10.0, &[-1.0, 0.0, 1.0], 3.0).quantiles(2, &[0.0, 1.0]);
+        let steps = fit(10.0, &[-1.0, 1.0, -1.0, 1.0], 3.0).quantiles(2, &[0.0, 1.0]);
         assert_eq!(steps, [[9.0, 11.0], [8.0, 12.0]]);
     }
 
@@ -683,7 +854,7 @@ mod tests {
 
     #[test]
     fn a_level_is_less_sure_ahead_the_faster_it_follows() {
-        assert!(close(fit_level(&[1.0, 2.0], 0.5).growth, 0.25, 1e-12));
+        assert!(close(fit_level(&[1.0, 2.0], 0.0, 0.5).growth, 0.25, 1e-12));
     }
 
     #[test]
