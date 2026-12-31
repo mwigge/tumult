@@ -192,9 +192,8 @@ fn count_read(values: &[f64]) -> usize {
 pub(super) fn usual(values: &[f64], tested: &[FaultWindow], needed: usize) -> Vec<f64> {
     let mut left = values.to_vec();
     for window in tested {
-        let end = window.end.min(left.len());
-        if window.start < end {
-            left[window.start..end].fill(f64::NAN);
+        for value in left.iter_mut().take(window.end).skip(window.start) {
+            *value = f64::NAN;
         }
     }
     if count_read(&left) < needed {
@@ -245,10 +244,7 @@ struct Judged {
 
 /// How far a reading is above (positive) or below (negative) its band.
 fn beyond(sample: &ImpactSample) -> f64 {
-    if sample.observed > sample.upper {
-        return sample.observed - sample.upper;
-    }
-    (sample.observed - sample.lower).min(0.0)
+    (sample.observed - sample.upper).max(0.0) + (sample.observed - sample.lower).min(0.0)
 }
 
 /// Judge the readings `during` a run. The band holds eight of ten readings, so
@@ -260,15 +256,12 @@ fn judge(during: &[ImpactSample]) -> Judged {
     let read: Vec<&ImpactSample> = during.iter().filter(|s| s.observed.is_finite()).collect();
     let above = read.iter().filter(|s| beyond(s) > 0.0).count();
     let below = read.iter().filter(|s| beyond(s) < 0.0).count();
-    let farthest_of = |side: fn(f64) -> bool| {
-        let there = read.iter().copied().filter(|s| side(beyond(s)));
-        there.max_by(|a, b| {
-            let by_distance = beyond(a).abs().total_cmp(&beyond(b).abs());
-            by_distance.then(a.observed.total_cmp(&b.observed))
-        })
-    };
+    let farthest = read.iter().copied().max_by(|a, b| {
+        let by_distance = beyond(a).abs().total_cmp(&beyond(b).abs());
+        by_distance.then(a.observed.total_cmp(&b.observed))
+    });
+    let from_below = |a: &&ImpactSample, b: &&ImpactSample| beyond(a).total_cmp(&beyond(b));
     let is_most = |count: usize| count * 2 > read.len();
-    let farthest = farthest_of(|_| true);
     let (went, told) = match farthest {
         None => (Went::NoReadings, None),
         Some(far) if beyond(far) > far.upper - far.lower => (Went::Above, farthest),
@@ -276,8 +269,8 @@ fn judge(during: &[ImpactSample]) -> Judged {
         Some(_) if read.len() < ENOUGH_TO_JUDGE && is_most(above + below) => {
             (Went::TooShort, farthest)
         }
-        Some(_) if is_most(above) => (Went::Above, farthest_of(|beyond| beyond > 0.0)),
-        Some(_) if is_most(below) => (Went::Below, farthest_of(|beyond| beyond < 0.0)),
+        Some(_) if is_most(above) => (Went::Above, read.iter().copied().max_by(from_below)),
+        Some(_) if is_most(below) => (Went::Below, read.iter().copied().min_by(from_below)),
         Some(_) => (Went::Stayed, farthest),
     };
     Judged {
@@ -293,10 +286,10 @@ fn judge(during: &[ImpactSample]) -> Judged {
     }
 }
 
-/// The readings before a run that are usual, then those in its time and right
-/// after it. `None` when too few are before it.
-fn until_after(values: &[f64], during: FaultWindow, others: &[FaultWindow]) -> Option<Vec<f64>> {
-    let mut compared = usual(&values[..during.start], others, NEEDED_BEFORE_A_RUN);
+/// The readings before a run that are in the time of none of `runs`, then those
+/// in its time and right after it. `None` when too few are before it.
+fn until_after(values: &[f64], during: FaultWindow, runs: &[FaultWindow]) -> Option<Vec<f64>> {
+    let mut compared = usual(&values[..during.start], runs, NEEDED_BEFORE_A_RUN);
     if count_read(&compared) < NEEDED_BEFORE_A_RUN {
         return None;
     }
@@ -311,19 +304,18 @@ fn until_after(values: &[f64], during: FaultWindow, others: &[FaultWindow]) -> O
 fn worth_comparing(values: &[f64], runs: &[FaultWindow]) -> Vec<usize> {
     let seems_left = |place: usize| {
         let during = runs[place];
-        let others = [&runs[..place], &runs[place + 1..]].concat();
-        let Some(compared) = until_after(values, during, &others) else {
+        let Some(compared) = until_after(values, during, runs) else {
             return false;
         };
-        let (before, from_start) = compared.split_at(during.start);
-        let [lower, median, upper] = [0.1, 0.5, 0.9].map(|level| stats::quantile(before, level));
-        let samples: Vec<ImpactSample> = from_start[..during.end - during.start]
+        let before = &compared[..during.start];
+        let [lower, upper] = [0.1, 0.9].map(|level| stats::quantile(before, level));
+        let samples: Vec<ImpactSample> = compared[during.start..during.end]
             .iter()
             .enumerate()
-            .map(|(step, observed)| ImpactSample {
-                index: during.start + step,
+            .map(|(index, observed)| ImpactSample {
+                index,
                 observed: *observed,
-                median,
+                median: f64::NAN,
                 lower,
                 upper,
                 impact: f64::NAN,
@@ -388,8 +380,7 @@ impl Compared<'_> {
     /// The row of the run at `place`, and what the number did in its time.
     async fn row(&self, place: usize) -> Result<(Went, Value), ApiError> {
         let (run, during) = (self.runs[place], self.during[place]);
-        let others = [&self.during[..place], &self.during[place + 1..]].concat();
-        let Some(compared) = until_after(&self.series.values, during, &others) else {
+        let Some(compared) = until_after(&self.series.values, during, &self.during) else {
             let went = Went::TooLittleHistory;
             return Ok((went, named(run, went)));
         };
@@ -421,9 +412,12 @@ impl Compared<'_> {
                 "value": far.value,
                 "lower": far.lower,
                 "upper": far.upper,
-                "other_runs": others
+                "other_runs": self
+                    .during
                     .iter()
-                    .filter(|other| (other.start..other.end).contains(&far.index))
+                    .enumerate()
+                    .filter(|(other, _)| *other != place)
+                    .filter(|(_, steps)| (steps.start..steps.end).contains(&far.index))
                     .count(),
             })
         });
@@ -681,6 +675,7 @@ mod tests {
         assert_eq!(steps(&run(120, 120), &series), window(2, 3));
         // It began before the first step, or ended after the last one.
         assert_eq!(steps(&run(50, 105), &series), window(0, 1));
+        assert_eq!(steps(&run(50, 100), &series), window(0, 1));
         assert_eq!(steps(&run(190, 500), &series), window(9, 10));
         // It is not in the series at all.
         assert_eq!(steps(&run(50, 99), &series), None);
@@ -743,10 +738,16 @@ mod tests {
         // It is told by a reading of the side it went to.
         let up = judged(&[21.0, 21.0, 21.0, 21.0, 21.0, 5.0]);
         assert_eq!((up.went, up.farthest.unwrap().value), (Went::Above, 21.0));
+        let down = judged(&[9.0, 9.0, 9.0, 9.0, 9.0, 25.0]);
+        assert_eq!(
+            (down.went, down.farthest.unwrap().value),
+            (Went::Below, 9.0)
+        );
         // The band is ten wide: 31 is farther out than that, 30 is not.
         assert_eq!(judged(&[15.0, 15.0, 15.0, 31.0]).went, Went::Above);
         assert_eq!(judged(&[15.0, 15.0, 15.0, 30.0]).went, Went::Stayed);
         assert_eq!(judged(&[15.0, 15.0, 15.0, -1.0]).went, Went::Below);
+        assert_eq!(judged(&[15.0, 15.0, 15.0, 0.0]).went, Went::Stayed);
     }
 
     #[test]
@@ -858,6 +859,25 @@ mod tests {
     }
 
     #[test]
+    fn what_was_expected_in_a_run_is_what_the_number_can_be() {
+        let values = vec![0.5; 30];
+        let during = FaultWindow { start: 24, end: 26 };
+        let compared = until_after(&values, during, &[]).unwrap();
+        let plan = impact::plan(&compared, during).unwrap();
+        for (forecast_at, shown) in [(-3.0, 0.0), (4.0, 1.0)] {
+            let mut forecast = HoltWinters::new().forecast(&plan.request()).unwrap();
+            for value in forecast.quantiles.iter_mut().flatten() {
+                *value = forecast_at;
+            }
+            let samples = laid_over(&plan, forecast, &compared, Some(Unit::Ratio)).unwrap();
+            assert_eq!(samples.len(), 6);
+            for s in samples {
+                assert_eq!([s.lower, s.median, s.upper], [shown; 3]);
+            }
+        }
+    }
+
+    #[test]
     fn the_runs_that_left_the_band_are_compared_before_the_newest() {
         let mut values: Vec<f64> = (0..200).map(|i| f64::from(100 + i * 7 % 11)).collect();
         values[60] = 900.0;
@@ -871,6 +891,9 @@ mod tests {
         assert_eq!(worth_comparing(&values, &runs), [6, 7, 0, 1, 2]);
         // One that has too little before it is not looked at first.
         assert_eq!(worth_comparing(&values, &[190, 5].map(window)), [0, 1]);
+        // The reading that left is in the last step of a longer one.
+        let longer = FaultWindow { start: 57, end: 61 };
+        assert_eq!(worth_comparing(&values, &[window(190), longer]), [1, 0]);
     }
 
     #[test]

@@ -644,6 +644,58 @@ mod tests {
         assert!((0.75..=0.93).contains(&share), "{share}");
     }
 
+    /// A fit at `level` that was off by `residuals`.
+    fn fit(level: f64, residuals: &[f64], growth: f64) -> Fit {
+        Fit {
+            residuals: residuals.to_vec(),
+            growth,
+            ..Fit::flat(&[level])
+        }
+    }
+
+    #[test]
+    fn eight_readings_are_enough_for_a_direction_and_seven_are_not() {
+        let climb: Vec<f64> = (0..8).map(lead).collect();
+        assert!(close(run(&climb, 1).median()[0], 8.0, 1e-6));
+        assert!(close(run(&climb[..7], 1).median()[0], 3.0, 1e-6));
+    }
+
+    #[test]
+    fn a_fit_pays_for_its_error_and_for_its_parameters() {
+        // Two residuals, a mean square of 5, and noise of 1 at this scale.
+        let criterion = fit(0.0, &[1.0, 3.0], 1.0).criterion(3, 1e9);
+        assert!(close(criterion, 2.0 * 6.0_f64.ln() + 6.0, 1e-9));
+    }
+
+    #[test]
+    fn the_band_is_as_wide_as_the_residuals_and_grows_from_the_second_step() {
+        let steps = fit(10.0, &[-1.0, 0.0, 1.0], 3.0).quantiles(2, &[0.0, 1.0]);
+        assert_eq!(steps, [[9.0, 11.0], [8.0, 12.0]]);
+    }
+
+    #[test]
+    fn the_first_of_the_closest_fits_is_taken() {
+        let fits = [(1.0, 2.0), (2.0, 1.0), (3.0, 1.0), (4.0, 3.0)];
+        let fits = fits.map(|(level, off)| fit(level, &[off], 1.0));
+        let level = closest(fits.into_iter()).map(|fit| fit.level);
+        assert_eq!(level, Some(2.0));
+    }
+
+    #[test]
+    fn a_level_is_less_sure_ahead_the_faster_it_follows() {
+        assert!(close(fit_level(&[1.0, 2.0], 0.5).growth, 0.25, 1e-12));
+    }
+
+    #[test]
+    fn a_line_goes_through_the_readings_to_the_last_step() {
+        // 1 + 2x, with a step missing inside and one at the end.
+        let line = fit_line(&[1.0, f64::NAN, 5.0, 7.0, f64::NAN]).unwrap();
+        assert!(close(line.trend, 2.0, 1e-9));
+        assert!(close(line.level, 9.0, 1e-9));
+        assert!(line.residuals.iter().all(|r| close(*r, 0.0, 1e-9)));
+        assert!(fit_line(&[1.0]).is_none());
+    }
+
     #[test]
     fn same_input_same_output() {
         let context: Vec<f64> = (0..50)
