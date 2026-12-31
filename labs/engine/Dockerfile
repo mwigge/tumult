@@ -21,7 +21,7 @@ ARG TUMULT_IMAGE=tumult
 FROM ${TUMULT_IMAGE} AS tumult
 
 # ── Runtime: the base of the chaos lab (Debian 13) ──────────
-FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS runtime
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS runtime
 
 # psql, pg_dump and pg_restore of PostgreSQL 16 come first on the PATH, so a
 # lab never runs the wrapper of another major.
