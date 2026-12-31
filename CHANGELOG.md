@@ -18,7 +18,7 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 
 - **Odd behaviour and limits** moved from **Performance** to **Metrics**, and the **Overview** has a line when something needs attention. The digest of all metrics has the three new numbers too.
 - The chart of all metrics on **Metrics** shows tests that began close together as one thin line with their count, not as bars over each other.
-- The built-in forecast no longer takes noise for a climb or a fall, and its band holds about 8 of 10 readings also far ahead and when readings are missing. The usual range on the page of a run is narrower for that reason.
+- The built-in forecast no longer takes noise or a short jump for a climb or a fall. After a jump its band is wide, since the number can go back or jump again. Its band holds about 8 of 10 readings also far ahead and when readings are missing. The usual range on the page of a run is narrower for that reason.
 - The database engine is DuckDB 2.0.1. The file format is the same: 3.1.4 can still open a lake that this version wrote.
 
 ### Fixed
