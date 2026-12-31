@@ -24,8 +24,7 @@ flowchart LR
         daemon[API and web UI] --- lake[(The lake)]
         daemon --- built[Built-in model]
     end
-    daemon -->|numbers| service[Forecast service<br/>port 8700]
-    service -->|numbers, and the<br/>name of the model| daemon
+    daemon <-->|numbers| service[Forecast service<br/>port 8700]
     files[Hugging Face,<br/>or your folder] -->|two files, at the start| service
 ```
 
