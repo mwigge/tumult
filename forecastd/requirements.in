@@ -14,6 +14,6 @@ uvicorn==0.54.0
 # CPU-only build from the PyTorch wheel index.
 torch==2.16.0
 safetensors==0.8.0
-huggingface_hub==2.4.0
+huggingface_hub==2.8.0
 # Build backend for timestral (built without build isolation).
 setuptools==84.2.1
