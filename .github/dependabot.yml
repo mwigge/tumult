@@ -203,6 +203,10 @@ updates:
       # The DR lab teaches PostgreSQL 16: its lessons, client and tests name it.
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
+      # The ClickHouse of SigNoz stays on 26.8, which gets security fixes until
+      # August 2027. The lines after it end sooner.
+      - dependency-name: "clickhouse/clickhouse-server"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       python:
         patterns:
