@@ -310,6 +310,13 @@ describe('a closer look at a test', () => {
         );
     });
 
+    it('counts the reading whose step began before that time and is still in it', () => {
+        const chart = spiked(150);
+        // The look begins two seconds into the step of the reading 170.
+        chart.observed[170] = 5_000;
+        expect(closeUp(chart, test, 10_000).limits).toEqual({ max: 200 });
+    });
+
     it('cuts off below too', () => {
         const near = closeUp(spiked(1), test, 10_000);
         expect(near.limits).toEqual({ min: 40 });
@@ -324,6 +331,7 @@ describe('a closer look at a test', () => {
 
     it('ends where the chart ends', () => {
         const last = run({ start_ms: 3_580_000, end_ms: 3_590_000 });
-        expect(closeUp(spiked(2_000), last, 10_000).axis.max).toBe(3_590_000);
+        // The last reading begins ten seconds before that.
+        expect(closeUp(spiked(2_000), last, 10_000).axis.max).toBe(3_600_000);
     });
 });

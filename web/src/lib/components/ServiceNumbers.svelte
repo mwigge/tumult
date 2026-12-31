@@ -19,6 +19,7 @@
         chartOf,
         closeUp,
         cutText,
+        endOf,
         expectedText,
         farthestText,
         headingText,
@@ -33,6 +34,7 @@
         rangeWords,
         runLook,
         runName,
+        stepText,
         tooLittleText,
         type CloseUp,
     } from '#lib/service-numbers.js';
@@ -172,14 +174,15 @@
         goto(`?${params}`, { replace: true, reset: false });
     }
 
+    const stepMs = $derived((answer?.step_ns ?? 0) / 1e6);
     const chart = $derived(answer ? chartOf(number, answer, compared) : null);
     const left = $derived(compared ? leftRun(number, compared.runs) : null);
     const leftSentence = $derived(left ? leftWords(number, service, left) : null);
     const isClose = $derived(left !== null && asked.get('look') === 'closer');
     const view = $derived.by((): CloseUp | null => {
         if (!answer || !chart) return null;
-        if (left && isClose) return closeUp(chart, left, answer.step_ns / 1e6);
-        const max = answer.series.ts.at(-1) ?? answer.to_ms;
+        if (left && isClose) return closeUp(chart, left, stepMs);
+        const max = endOf(answer.series.ts, stepMs);
         return { axis: { min: answer.from_ms, max }, limits: {} };
     });
     const cut = $derived(view ? cutText(number, view.limits) : null);
@@ -324,6 +327,7 @@
             <FanChart
                 id="service"
                 series={chart}
+                {stepMs}
                 name="measured"
                 unit={numberOf(number).unit}
                 height={320}
@@ -338,6 +342,7 @@
         </div>
         {#if cut}<p class="dim" data-testid="service-cut">{cut}</p>{/if}
         <ChartLegend id="service" items={legend} />
+        <p class="dim" data-testid="service-step">{stepText(stepMs)}</p>
         {#if runs.length > 0}
             <p class="dim">Tests in this time, by how they ended. The line is the start:</p>
             <ChartLegend

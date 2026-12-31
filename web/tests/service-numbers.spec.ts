@@ -101,13 +101,14 @@ test('a new user sees how fast a service answers, where it is heading and which 
     const asked = await open(page);
 
     await expect(panel(page).getByLabel('Service', { exact: true })).toHaveValue('demo-app');
-    // 360 readings, 90 steps ahead, and the band of two runs of 11 steps.
+    // 360 readings, 90 steps ahead, and the band of two runs of 11 steps. Each
+    // of these four pieces has one more point: the end of its last step.
     await expect
         .poll(() => drawn(page))
         .toEqual({
-            measured: 360,
-            expected: 112,
-            band: 112,
+            measured: 361,
+            expected: 115,
+            band: 115,
             line: 'dashed',
             runs: ['run-calm', 'run-slow'],
         });
@@ -168,12 +169,69 @@ test('the reader chooses a service, a route, a number and a time, and the addres
     await expect.poll(() => last()?.get('env')).toBe('staging');
 });
 
+test('a reading is level over the ten seconds it covers, and the forecast begins where it ends', async ({
+    page,
+}) => {
+    await open(page);
+    await expect.poll(async () => (await drawn(page)).expected).toBe(115);
+    const { to_ms, series } = readings(NOW_MS);
+    const last = series.ts.at(-1) ?? 0;
+
+    const chart = await page.evaluate(() => {
+        const charts = (window as Window & { __tumultCharts?: Record<string, unknown> })
+            .__tumultCharts;
+        interface Stepped {
+            name?: string;
+            step?: string;
+            data?: [number, number | null][];
+        }
+        const option = charts?.['service'] as
+            { series: Stepped[]; xAxis: { max: number }[] } | undefined;
+        const lines = (option?.series ?? []).filter(({ data }) => (data?.length ?? 0) > 0);
+        const read = (name: string) =>
+            (lines.find((line) => line.name === name)?.data ?? []).filter(([, y]) => y !== null);
+        return {
+            steps: lines.map(({ step }) => step),
+            measured: read('measured').slice(-2),
+            ahead: read('forecast').at(-1)?.[0],
+            firstAhead: read('forecast').find(
+                ([at]) => at > 0 && at === read('measured').at(-1)?.[0],
+            ),
+            end: option?.xAxis[0]?.max,
+        };
+    });
+
+    // The two edges of the band, the line and the forecast.
+    expect(chart.steps).toEqual(['end', 'end', 'end', 'end']);
+    expect(chart.measured.map(([at]) => at)).toEqual([last, to_ms]);
+    expect(chart.measured[0]?.[1]).toBe(chart.measured[1]?.[1]);
+    expect(chart.firstAhead).toEqual([to_ms, 43]);
+    expect(chart.ahead).toBe(to_ms + 90 * 10_000);
+    expect(chart.end).toBe(chart.ahead);
+    await expect(page.getByTestId('service-step')).toHaveText(
+        'Each level piece of the line is one reading: the requests of 10 seconds. ' +
+            'A test that begins within a piece changes the whole piece.',
+    );
+
+    // The pointer on a piece says which time it covers.
+    const canvas = panel(page).locator('canvas').first();
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('no chart');
+    await canvas.hover({ position: { x: box.width / 2, y: box.height / 2 } });
+    const tooltip = panel(page).getByText('measured: ');
+    await expect(tooltip).toContainText(' to ');
+    const times = (await tooltip.innerText()).match(/\d+:\d\d:\d\d( [AP]M)?/g) ?? [];
+    expect(times).toHaveLength(2);
+    const seconds = times.map((time) => Number(/:(\d\d)(?: |$)/.exec(time)?.[1]));
+    expect(((seconds[1] ?? 0) - (seconds[0] ?? 0) + 60) % 60).toBe(10);
+});
+
 test('without the forecast there are the readings and the runs, and no model is asked', async ({
     page,
 }) => {
     const asked = await open(page, '/metrics?forecast=off');
 
-    await expect.poll(async () => (await drawn(page)).measured).toBe(360);
+    await expect.poll(async () => (await drawn(page)).measured).toBe(361);
     expect(await drawn(page)).toMatchObject({
         expected: 0,
         band: 0,
@@ -192,7 +250,7 @@ test('without the forecast there are the readings and the runs, and no model is 
     const show = page.getByRole('switch', { name: 'Show forecast' });
     await expect(show).not.toBeChecked();
     await show.press('Space');
-    await expect.poll(async () => (await drawn(page)).expected).toBe(112);
+    await expect.poll(async () => (await drawn(page)).expected).toBe(115);
 });
 
 test('one sentence says who made the forecast, and never a code', async ({ page }) => {
@@ -241,7 +299,7 @@ test('too little history, no service and an unknown one each say what to do', as
     expect(asked.filter((url) => url.pathname.startsWith('/api/forecast'))).toEqual([]);
     // The way out is there: the services that Tumult knows.
     await panel(page).getByLabel('Service', { exact: true }).selectOption('demo-app');
-    await expect.poll(async () => (await drawn(page)).measured).toBe(360);
+    await expect.poll(async () => (await drawn(page)).measured).toBe(361);
 
     await page.unrouteAll();
     await open(page, '/metrics', { readings: refusal(404), '/api/forecast': refusal(404) });
@@ -259,7 +317,7 @@ test('a forecast that fails leaves the readings on the page and says so', async 
     await open(page, '/metrics', { '/api/forecast': refusal(500) });
 
     await expect(panel(page).getByRole('alert')).toContainText('There is no forecast now.');
-    expect((await drawn(page)).measured).toBe(360);
+    expect((await drawn(page)).measured).toBe(361);
 
     await page.unrouteAll();
     await open(page, '/metrics', { '/api/metrics/services': refusal(500) });

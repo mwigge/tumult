@@ -3,11 +3,14 @@
     // quantile bands (the transparent-lower-series trick), with optional
     // fault windows (markArea), objective thresholds (horizontal markLine)
     // and moment marks (vertical markLine, e.g. peak and recovery). Bands
-    // are drawn widest first so narrower ones sit on top.
+    // are drawn widest first so narrower ones sit on top. With `stepMs` each
+    // value is level over the step it covers, from its own time on.
     import { onMount } from 'svelte';
     import type { EChartsCoreOption } from '#lib/echarts.js';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
-    import type { experimentOverlay } from '#lib/overlays.js';
+    import { fmtTs } from '#lib/api.js';
+    import type { groupedOverlay } from '#lib/overlays.js';
+    import { held, stepAt } from '#lib/steps.js';
     import { strong, swatch, tip, tipFormatter } from '#lib/tooltip.js';
     import EChart from './EChart.svelte';
 
@@ -27,6 +30,7 @@
 
     let {
         series,
+        stepMs,
         windows = [],
         thresholds = [],
         marks = [],
@@ -42,6 +46,8 @@
         label = 'Observed series with its forecast and quantile band',
     }: {
         series: FanSeries;
+        /** How long a value covers, when it is all that happened in that time. */
+        stepMs?: number;
         windows?: { from: number; to: number; color?: string }[];
         thresholds?: { value: number; label?: string }[];
         marks?: { at: number; label?: string }[];
@@ -50,8 +56,8 @@
         unit?: string;
         height?: number;
         id?: string;
-        /** One more series over the chart, such as the runs of `experimentOverlay`. */
-        overlay?: ReturnType<typeof experimentOverlay>;
+        /** One more series over the chart, such as the runs of `groupedOverlay`. */
+        overlay?: ReturnType<typeof groupedOverlay>;
         /** How many rows of names the overlay has above the plot. */
         overlayRows?: number;
         /** The ends of the time axis, when they are not those of the series. */
@@ -75,12 +81,16 @@
     const RUN_NAMES = 16;
 
     function pairs(values: (number | null)[]): [number, number | null][] {
+        if (stepMs) return held(series.ts, values, stepMs);
         return series.ts.map((x, i) => [x, values[i] ?? null]);
     }
+
+    const step = $derived(stepMs ? ('end' as const) : undefined);
 
     /** The observed line. A reading with a gap on both sides is no line, so it
         is a dot of its own. */
     function readings(values: (number | null)[]) {
+        if (stepMs) return pairs(values);
         const there = (i: number) => values[i] != null;
         return pairs(values).map((point, i) =>
             there(i) && !there(i - 1) && !there(i + 1)
@@ -92,6 +102,7 @@
     interface TipRow {
         color?: unknown;
         seriesName?: string;
+        axisValue?: unknown;
         axisValueLabel?: string;
         value?: unknown;
     }
@@ -118,6 +129,21 @@
         return tip(rows[0]?.axisValueLabel, ...lines);
     };
 
+    /** The values of the step under the pointer, and the time it covers. A point
+        may be the end of the step before, so they are read from the series. */
+    const stepTip = (params: unknown) => {
+        const rows = (Array.isArray(params) ? params : [params]) as TipRow[];
+        const i = stepAt(series.ts, Number(rows[0]?.axisValue));
+        const from = series.ts[i];
+        if (from === undefined || !stepMs) return pointTip(params);
+        const covered = `${fmtTs(from * 1e6)} to ${fmtTs((from + stepMs) * 1e6)}`;
+        const valueOf = (row: TipRow) =>
+            (row.seriesName === name ? series.observed : series.median)?.[i];
+        return pointTip(
+            rows.map((row) => ({ ...row, axisValueLabel: covered, value: valueOf(row) })),
+        );
+    };
+
     const option: EChartsCoreOption = $derived.by(() => {
         const bands = [...(series.bands ?? [])].sort((a, b) => b.level - a.level);
         const bandSeries = bands.flatMap((b, i) => {
@@ -128,6 +154,7 @@
                     name: `q${b.level}-lower`,
                     type: 'line',
                     data: pairs(b.lower),
+                    step,
                     stack,
                     lineStyle: { opacity: 0 },
                     symbol: 'none',
@@ -137,11 +164,13 @@
                 {
                     name: `${Math.round(b.level * 100)} % band`,
                     type: 'line',
-                    data: series.ts.map((x, j) => {
-                        const lo = b.lower[j];
-                        const hi = b.upper[j];
-                        return [x, lo == null || hi == null ? null : hi - lo];
-                    }),
+                    data: pairs(
+                        b.upper.map((hi, j) => {
+                            const lo = b.lower[j];
+                            return lo == null || hi == null ? null : hi - lo;
+                        }),
+                    ),
+                    step,
                     stack,
                     lineStyle: { opacity: 0 },
                     symbol: 'none',
@@ -155,6 +184,7 @@
             name,
             type: 'line',
             data: readings(series.observed),
+            step,
             lineStyle: { color: t.text, width: 1.6 },
             itemStyle: { color: t.text },
             symbol: 'none',
@@ -203,6 +233,7 @@
                       name: 'forecast',
                       type: 'line',
                       data: pairs(series.median),
+                      step,
                       lineStyle: { color: t.accent, width: 1.6, type: 'dashed' },
                       itemStyle: { color: t.accent },
                       symbol: 'none',
@@ -218,7 +249,7 @@
                 top: 24 + names,
                 bottom: 28,
             },
-            tooltip: { trigger: 'axis', formatter: tipFormatter(pointTip) },
+            tooltip: { trigger: 'axis', formatter: tipFormatter(stepMs ? stepTip : pointTip) },
             xAxis: { type: 'time', axisLabel: { hideOverlap: true }, ...axis },
             yAxis: {
                 type: 'value',

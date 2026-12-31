@@ -299,6 +299,14 @@ export function chartOf(
     return { ts, observed: line, median: middle, bands: [{ level: 0.8, lower, upper }] };
 }
 
+/** When the last step of `ts` is over. */
+export const endOf = (ts: readonly number[], stepMs: number): number => (ts.at(-1) ?? 0) + stepMs;
+
+/** What one level piece of the line is. */
+export const stepText = (stepMs: number): string =>
+    `Each level piece of the line is one reading: the requests of ${lengthText(stepMs)}. ` +
+    'A test that begins within a piece changes the whole piece.';
+
 /** How many steps a closer look has before a run and after it. */
 const LOOK = { before: 30, after: 15 };
 /** How many times the width of the band a closer look has on each side of it. */
@@ -318,7 +326,7 @@ const known = (values: readonly (number | null)[] = []): number[] =>
  * time around it, and no reading so far out that the band becomes a line.
  */
 export function closeUp(chart: ChartSeries, run: RunBand, stepMs: number): CloseUp {
-    const [first, last] = [chart.ts[0] ?? 0, chart.ts.at(-1) ?? 0];
+    const [first, last] = [chart.ts[0] ?? 0, endOf(chart.ts, stepMs)];
     const axis = {
         min: Math.max(first, run.start_ms - LOOK.before * stepMs),
         max: Math.min(last, run.end_ms + LOOK.after * stepMs),
@@ -326,7 +334,7 @@ export function closeUp(chart: ChartSeries, run: RunBand, stepMs: number): Close
     const seen = (values: readonly (number | null)[] = []) =>
         known(
             values.filter(
-                (_, i) => (chart.ts[i] ?? 0) >= axis.min && (chart.ts[i] ?? 0) <= axis.max,
+                (_, i) => (chart.ts[i] ?? 0) + stepMs > axis.min && (chart.ts[i] ?? 0) <= axis.max,
             ),
         );
     const band = chart.bands?.[0];
