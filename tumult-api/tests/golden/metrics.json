@@ -134,7 +134,7 @@
     "scopes": [],
     "status": 404,
     "body": {
-      "error": "metric \"nope\" not found; available: action_duration_p95, action_duration_s, coverage, deviation_rate, experiment_count, experiment_coverage, experiment_duration_s, hypothesis_pass_rate, mttr"
+      "error": "metric \"nope\" not found; available: action_duration_p95, action_duration_s, coverage, deviation_rate, experiment_count, experiment_coverage, experiment_duration_s, hypothesis_pass_rate, mttr, service_answer_time_p95, service_error_share, service_requests_per_second"
     }
   },
   {

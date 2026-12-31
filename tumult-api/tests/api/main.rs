@@ -89,6 +89,7 @@ mod schedules;
 mod scoped_telemetry;
 mod scopes;
 mod server_sources;
+mod service_numbers;
 mod short_ranges;
 mod slo_freeze_approvals;
 mod slo_runs;

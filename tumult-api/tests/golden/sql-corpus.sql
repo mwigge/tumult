@@ -165,6 +165,42 @@ WHERE ts_ns >= 1774900000000000000
 GROUP BY bucket_s
 ORDER BY bucket_s;
 
+-- tumult-api/src/forecast/metric.rs:series_sql(service_answer_time_p95)
+SELECT (ts_ns // CAST($5 AS BIGINT)) * CAST($5 AS BIGINT) // 1000000000 AS bucket_s, quantile_cont(CAST(duration_ns AS DOUBLE), 0.95) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($6) AND target_system = $7 AND service_name = $8 AND span_name = $9)
+WHERE span_kind = $1
+  AND service_name IS DISTINCT FROM $2
+  AND service_name IS DISTINCT FROM $3
+  AND service_name IS DISTINCT FROM $4
+  AND ts_ns >= 1774900000000000000
+  AND ts_ns < 1774986400000000000
+GROUP BY bucket_s
+ORDER BY bucket_s;
+
+-- tumult-api/src/forecast/metric.rs:series_sql(service_error_share)
+SELECT (ts_ns // CAST($6 AS BIGINT)) * CAST($6 AS BIGINT) // 1000000000 AS bucket_s, COUNT(*) FILTER (WHERE status_code = $1) / NULLIF(COUNT(*), 0) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($7) AND target_system = $8 AND service_name = $9 AND span_name = $10)
+WHERE span_kind = $2
+  AND service_name IS DISTINCT FROM $3
+  AND service_name IS DISTINCT FROM $4
+  AND service_name IS DISTINCT FROM $5
+  AND ts_ns >= 1774900000000000000
+  AND ts_ns < 1774986400000000000
+GROUP BY bucket_s
+ORDER BY bucket_s;
+
+-- tumult-api/src/forecast/metric.rs:series_sql(service_requests_per_second)
+SELECT (ts_ns // CAST($6 AS BIGINT)) * CAST($6 AS BIGINT) // 1000000000 AS bucket_s, COUNT(*) * 1e9 / NULLIF(CAST($1 AS BIGINT), 0) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($7) AND target_system = $8 AND service_name = $9 AND span_name = $10)
+WHERE span_kind = $2
+  AND service_name IS DISTINCT FROM $3
+  AND service_name IS DISTINCT FROM $4
+  AND service_name IS DISTINCT FROM $5
+  AND ts_ns >= 1774900000000000000
+  AND ts_ns < 1774986400000000000
+GROUP BY bucket_s
+ORDER BY bucket_s;
+
 -- tumult-api/src/forecast/run_impact.rs:experiment_of_run_sql("run-1", &["prod".to_string()])
 SELECT r.experiment_id FROM runs r LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id WHERE r.id = $1 AND (COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) IN ($2));
 
@@ -176,6 +212,18 @@ SELECT impact_observed, recovered_at_ns, mttr_s, CAST(planned_outages AS JSON) A
 
 -- tumult-api/src/forecast/run_measured.rs:before_sql("exp-1")
 SELECT name, CAST(duration_ms AS DOUBLE) AS duration_ms FROM activity_results WHERE experiment_id = $1 AND phase = 'hypothesis_before' ORDER BY started_at_ns ASC;
+
+-- tumult-api/src/forecast/service.rs:sql.expect("the SQL of the services")
+SELECT service_name, span_name, target_environment, COUNT(*) * 1e9 / NULLIF(86400000000000, 0) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($5))
+WHERE span_kind = $1
+  AND service_name IS DISTINCT FROM $2
+  AND service_name IS DISTINCT FROM $3
+  AND service_name IS DISTINCT FROM $4
+  AND ts_ns >= 1774900000000000000
+  AND ts_ns < 1774986400000000000
+GROUP BY service_name, span_name, target_environment
+ORDER BY service_name, span_name, target_environment;
 
 -- tumult-api/src/backlog.rs:runs_sql()
 SELECT r.id, g.content_hash, COALESCE((SELECT ar.env FROM approval_requests ar WHERE ar.run_id = r.id), (SELECT json_extract_string(ra.detail, '$.env') FROM run_audit ra WHERE ra.run_id = r.id AND ra.event = 'requested_context' ORDER BY ra.at_ns LIMIT 1), (CASE WHEN EXISTS (SELECT 1 FROM run_registry rg WHERE rg.id = r.registry_id AND rg.kind = 'gameday') THEN json_extract_string(r.params_json, '$.env') END), e.env) AS environment, r.state, r.experiment_id, (SELECT any_value(x.status) FROM experiments x WHERE x.experiment_id = r.experiment_id) AS evidence, r.queued_at_ns, r.ended_at_ns FROM runs r INNER JOIN run_registry g ON g.id = r.registry_id LEFT JOIN (SELECT experiment_id, any_value(target_environment) AS env FROM spans GROUP BY 1) e ON e.experiment_id = r.experiment_id WHERE EXISTS (SELECT 1 FROM experiment_drafts d INNER JOIN run_registry t ON t.id = d.registry_id WHERE t.content_hash = g.content_hash);
@@ -337,10 +385,10 @@ SELECT * FROM (SELECT s.experiment_id AS id, s.experiment_name AS name, s.ts_ns 
 SELECT s.experiment_id AS id, s.experiment_name AS name, s.ts_ns AS started_ns, s.duration_ns, s.trace_id, s.target_system, s.target_technology, s.target_environment, lower(coalesce(s.outcome_status, l.log_attrs['status'])) AS status, l.log_attrs['deviations'] AS deviations, l.log_attrs['duration_ms'] AS duration_ms, s.journal_only, (SELECT string_agg(DISTINCT c.fault_type, ',') FROM spans c WHERE c.trace_id = s.trace_id AND c.fault_type IS NOT NULL) AS faults, 'automated' AS origin, NULL AS review_status FROM "run_roots" AS "s" LEFT JOIN "run_completions" AS "l" ON s.experiment_id = l.experiment_id WHERE (s.span_name = 'resilience.experiment') AND (s.target_environment IN ($1)) AND "s"."ts_ns" >= $2 AND "s"."ts_ns" < $3 AND EXISTS(SELECT 1 FROM "run_slo_impacts" AS "i" WHERE "i"."experiment_id" = "s"."experiment_id" AND "i"."slo_id" = $4) ORDER BY "s"."ts_ns" DESC LIMIT $5;
 
 -- tumult-api/src/handlers/experiments.rs:run_windows_sql(1_774_900_000_000_000_000, 1_774_986_400_000_000_000, &[])
-SELECT experiment_id AS id, experiment_name AS name, started_at_ns AS start_ns, ended_at_ns AS end_ns, outcome_status AS outcome FROM experiment_runs WHERE started_at_ns < 1774986400000000000 AND ended_at_ns > 1774900000000000000 ORDER BY started_at_ns LIMIT 200;
+SELECT experiment_id AS id, experiment_name AS name, started_at_ns AS start_ns, ended_at_ns AS end_ns, outcome_status AS outcome, (SELECT any_value(r.target_environment) FROM run_roots AS r WHERE r.experiment_id = experiment_runs.experiment_id) AS environment FROM experiment_runs WHERE started_at_ns < 1774986400000000000 AND ended_at_ns > 1774900000000000000 ORDER BY started_at_ns LIMIT 200;
 
 -- tumult-api/src/handlers/experiments.rs:run_windows_sql(1_774_900_000_000_000_000, 1_774_986_400_000_000_000, &prod)
-SELECT experiment_id AS id, experiment_name AS name, started_at_ns AS start_ns, ended_at_ns AS end_ns, outcome_status AS outcome FROM experiment_runs WHERE started_at_ns < 1774986400000000000 AND ended_at_ns > 1774900000000000000 AND EXISTS (SELECT 1 FROM run_roots se WHERE se.experiment_id = experiment_runs.experiment_id AND se.target_environment IN ($1)) ORDER BY started_at_ns LIMIT 200;
+SELECT experiment_id AS id, experiment_name AS name, started_at_ns AS start_ns, ended_at_ns AS end_ns, outcome_status AS outcome, (SELECT any_value(r.target_environment) FROM run_roots AS r WHERE r.experiment_id = experiment_runs.experiment_id) AS environment FROM experiment_runs WHERE started_at_ns < 1774986400000000000 AND ended_at_ns > 1774900000000000000 AND EXISTS (SELECT 1 FROM run_roots se WHERE se.experiment_id = experiment_runs.experiment_id AND se.target_environment IN ($1)) ORDER BY started_at_ns LIMIT 200;
 
 -- tumult-api/src/handlers/experiments.rs:detail_sql("run-1", &[])
 SELECT s.experiment_id AS id, s.experiment_name AS name, s.ts_ns AS started_ns, s.duration_ns, s.trace_id, s.target_system, s.target_technology, s.target_environment, lower(coalesce(s.outcome_status, l.log_attrs['status'])) AS status, l.log_attrs['deviations'] AS deviations, l.log_attrs['duration_ms'] AS duration_ms, s.journal_only FROM run_roots s LEFT JOIN run_completions AS l ON s.experiment_id = l.experiment_id WHERE s.experiment_id = $1;
@@ -436,6 +484,36 @@ ORDER BY bucket_s;
 -- tumult-api/src/handlers/metrics.rs:series_sql(mttr)
 SELECT (ts_ns // CAST($1 AS BIGINT)) * CAST($1 AS BIGINT) // 1000000000 AS bucket_s, AVG(recovery_time_s) AS value
 FROM (SELECT * FROM run_roots WHERE target_environment IN ($2) AND ts_ns >= $3 AND ts_ns < $4)
+GROUP BY bucket_s
+ORDER BY bucket_s;
+
+-- tumult-api/src/handlers/metrics.rs:series_sql(service_answer_time_p95)
+SELECT (ts_ns // CAST($5 AS BIGINT)) * CAST($5 AS BIGINT) // 1000000000 AS bucket_s, quantile_cont(CAST(duration_ns AS DOUBLE), 0.95) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($6) AND ts_ns >= $7 AND ts_ns < $8)
+WHERE span_kind = $1
+  AND service_name IS DISTINCT FROM $2
+  AND service_name IS DISTINCT FROM $3
+  AND service_name IS DISTINCT FROM $4
+GROUP BY bucket_s
+ORDER BY bucket_s;
+
+-- tumult-api/src/handlers/metrics.rs:series_sql(service_error_share)
+SELECT (ts_ns // CAST($6 AS BIGINT)) * CAST($6 AS BIGINT) // 1000000000 AS bucket_s, COUNT(*) FILTER (WHERE status_code = $1) / NULLIF(COUNT(*), 0) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($7) AND ts_ns >= $8 AND ts_ns < $9)
+WHERE span_kind = $2
+  AND service_name IS DISTINCT FROM $3
+  AND service_name IS DISTINCT FROM $4
+  AND service_name IS DISTINCT FROM $5
+GROUP BY bucket_s
+ORDER BY bucket_s;
+
+-- tumult-api/src/handlers/metrics.rs:series_sql(service_requests_per_second)
+SELECT (ts_ns // CAST($6 AS BIGINT)) * CAST($6 AS BIGINT) // 1000000000 AS bucket_s, COUNT(*) * 1e9 / NULLIF(CAST($1 AS BIGINT), 0) AS value
+FROM (SELECT * FROM spans WHERE target_environment IN ($7) AND ts_ns >= $8 AND ts_ns < $9)
+WHERE span_kind = $2
+  AND service_name IS DISTINCT FROM $3
+  AND service_name IS DISTINCT FROM $4
+  AND service_name IS DISTINCT FROM $5
 GROUP BY bucket_s
 ORDER BY bucket_s;
 

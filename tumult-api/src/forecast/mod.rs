@@ -1,5 +1,6 @@
 //! `GET /api/forecast` (`metric`) and `GET /api/runs/{id}/impact`
-//! (`run_impact`) — the forecasting endpoints.
+//! (`run_impact`) — the forecasting endpoints. `service` has the numbers of
+//! the services under test and the band of each run over them.
 //!
 //! Both pull a series from the lake, resample it onto the series contract
 //! (regular step, `NaN` gaps, capped) and ask a provider for quantile
@@ -34,6 +35,7 @@ pub mod client;
 mod metric;
 mod run_impact;
 mod run_measured;
+mod service;
 mod telemetry;
 
 use serde_json::{json, Value};
@@ -47,6 +49,7 @@ use crate::ApiState;
 
 pub(crate) use metric::forecast;
 pub(crate) use run_impact::run_impact;
+pub(crate) use service::{forecast_runs, services};
 
 const SECOND_NS: i64 = 1_000_000_000;
 const MS_NS: i64 = 1_000_000;
@@ -287,6 +290,7 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         metric::sql_corpus(),
         run_impact::sql_corpus(),
         run_measured::sql_corpus(),
+        service::sql_corpus(),
     ]
     .concat()
 }

@@ -496,7 +496,9 @@ fn run_windows_sql(from: i64, to: i64, scopes: &[String]) -> Bound {
     );
     let sql = format!(
         "SELECT experiment_id AS id, experiment_name AS name, \
-         started_at_ns AS start_ns, ended_at_ns AS end_ns, outcome_status AS outcome \
+         started_at_ns AS start_ns, ended_at_ns AS end_ns, outcome_status AS outcome, \
+         (SELECT any_value(r.target_environment) FROM run_roots AS r \
+         WHERE r.experiment_id = experiment_runs.experiment_id) AS environment \
          FROM experiment_runs \
          WHERE started_at_ns < {to} AND ended_at_ns > {from}{env} \
          ORDER BY started_at_ns LIMIT 200"
