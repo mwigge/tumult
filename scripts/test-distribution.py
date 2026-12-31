@@ -5480,7 +5480,7 @@ class WorkflowSecurityTests(unittest.TestCase):
             "if: github.event.pull_request.user.login == 'dependabot[bot]'", text
         )
 
-    def test_dependabot_watches_npm_pip_and_docker_each_week(self):
+    def test_dependabot_watches_npm_pip_and_docker_once_a_quarter(self):
         # The lock of forecastd is made by pip-compile with hashes, which
         # Dependabot can not write; pip-audit reads it each week.
         expected = {
@@ -5499,7 +5499,7 @@ class WorkflowSecurityTests(unittest.TestCase):
             with self.subTest(entry=ecosystem):
                 self.assertIn("    cooldown:\n      default-days: 7\n", entry)
                 if ecosystem in expected:
-                    self.assertIn("      interval: weekly\n", entry)
+                    self.assertIn("      interval: quarterly\n", entry)
                     self.assertIn("    groups:\n", entry)
 
     def test_a_release_restores_no_cache(self):

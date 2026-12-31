@@ -184,9 +184,9 @@ alerts stay in the Security tab of the repository.
   reach a release binary or image.
 - A release ships a CycloneDX SBOM of the source and of each image and
   platform. `SHA256SUMS.txt` holds their checksums too.
-- Dependabot proposes updates of Cargo and the actions each month, and of
-  npm, pip and the base images each week. It waits seven days after a
-  release first.
+- Dependabot proposes updates in bundles, once a quarter. It waits seven days
+  after a release first. A fix for a known vulnerability is not held for the
+  bundle, and each release checks its base images again.
 
 ## What the code does
 
