@@ -551,15 +551,12 @@ pub(crate) struct ServicesQuery {
 /// The requests per second of each service, route and environment in the
 /// environments `envs`.
 fn services_sql(def: &MetricDef, envs: &[String], window: Window) -> Result<Bound, ApiError> {
-    let whole = MetricDef {
-        dimensions: Vec::new(),
-        ..def.clone()
-    };
     let mut binds = Binds::new();
     let range = Some((window.from_ns, window.to_ns));
-    let by = [SERVICE, ROUTE, ENVIRONMENT];
-    let sql = tumult_metrics::to_sql(&whole, &by, range, &mut binds)
-        .map_err(|e| internal(e.to_string()))?;
+    // The definition has the dimension SERVICE itself.
+    let by = [ROUTE, ENVIRONMENT];
+    let sql =
+        tumult_metrics::to_sql(def, &by, range, &mut binds).map_err(|e| internal(e.to_string()))?;
     let preds: Vec<String> = scope::table_predicate(&def.source_table, envs, &mut binds)
         .into_iter()
         .collect();
@@ -728,6 +725,14 @@ mod tests {
         let mut nothing = [GAP, GAP];
         fill_quiet_steps(&mut nothing);
         assert_eq!(bits(&nothing), bits(&[GAP, GAP]));
+    }
+
+    #[test]
+    fn the_steps_of_some_runs_are_those_in_the_series() {
+        let series = series(vec![1.0; 10]);
+        let runs = [run(50, 99), run(125, 139), run(190, 500)];
+        let window = |start, end| FaultWindow { start, end };
+        assert_eq!(steps_of(&runs, &series), [window(2, 4), window(9, 10)]);
     }
 
     #[test]
@@ -1069,5 +1074,11 @@ mod tests {
         assert_eq!([share(-0.2), share(0.4), share(1.7)], [0.0, 0.4, 1.0]);
         let rate = possible(Some(Unit::PerSecond));
         assert_eq!([rate(-3.0), rate(1.7)], [0.0, 1.7]);
+
+        let plan = impact::plan(&[0.5; 30], FaultWindow { start: 24, end: 26 }).unwrap();
+        let mut forecast = HoltWinters::new().forecast(&plan.request()).unwrap();
+        forecast.quantiles[0] = vec![-0.2, 0.4, 1.7];
+        keep_possible(&mut forecast, Some(Unit::Ratio));
+        assert_eq!(forecast.quantiles[0], [0.0, 0.4, 1.0]);
     }
 }

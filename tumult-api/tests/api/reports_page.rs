@@ -80,7 +80,10 @@ async fn digests_are_listed_newest_first_whatever_their_name() {
 
 /// The server on a store that holds nothing, which reads its metric
 /// definitions from `metrics_dir`. Returns its base URL.
-async fn spawn_with_metrics_dir(tmp: &tempfile::TempDir, metrics_dir: PathBuf) -> String {
+pub(crate) async fn spawn_with_metrics_dir(
+    tmp: &tempfile::TempDir,
+    metrics_dir: PathBuf,
+) -> String {
     let db_path = tmp.path().join("k.duckdb");
     tumult_lake::Store::open(&db_path).unwrap();
     // An LLM at a closed port: the metric list never asks it.

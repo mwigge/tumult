@@ -6,6 +6,7 @@ use serde_json::Value;
 use tumult_lake::SpanRow;
 
 use crate::common::*;
+use crate::reports_page::spawn_with_metrics_dir;
 
 /// The number of the tests, over the last hour in steps of ten seconds.
 const ANSWER_TIME: &str = "metric=service_answer_time_p95&range=1h";
@@ -101,6 +102,8 @@ async fn the_services_are_those_that_answered_and_nothing_of_tumult() {
         request("shop", "GET /orders", Some("demo"), 200, 5),
         request("shop", "GET /orders", Some("staging"), 210, 5),
         request("shop", "POST /orders", Some("demo"), 220, 5),
+        request("shop", "POST /orders", Some("demo"), 230, 5),
+        request("shop", "POST /orders", Some("staging"), 240, 5),
         request("mail", "GET /", None, 200, 5),
         called,
     ];
@@ -115,10 +118,29 @@ async fn the_services_are_those_that_answered_and_nothing_of_tumult() {
     // The busiest route first.
     assert_eq!(
         shop["routes"],
-        serde_json::json!(["GET /orders", "POST /orders"])
+        serde_json::json!(["POST /orders", "GET /orders"])
     );
     assert_eq!(body["services"][0]["environments"], serde_json::json!([]));
     assert!(body["notice"].is_null());
+}
+
+/// A server without the definitions says what to do. One that can not read them
+/// says that it failed.
+#[tokio::test]
+async fn a_server_without_the_definitions_says_so_and_a_broken_one_fails() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("metrics");
+    let base = spawn_with_metrics_dir(&tmp, folder.clone()).await;
+
+    let (status, body) = get(&base, "/api/metrics/services").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["services"], serde_json::json!([]));
+    let notice = body["notice"].as_str().expect("a notice");
+    assert!(notice.contains("service_*.yaml"), "{notice}");
+
+    std::fs::write(&folder, "not a folder").unwrap();
+    let (status, body) = get(&base, "/api/metrics/services").await;
+    assert_eq!(status, 500, "{body}");
 }
 
 #[tokio::test]
@@ -223,8 +245,8 @@ async fn the_three_numbers_of_a_service_and_of_a_route() {
 /// Its forecast goes on from the calm readings and is a band, not a line.
 #[tokio::test]
 async fn a_forecast_of_a_service_learns_from_the_time_without_runs() {
-    let mut spans = shop(1_200, 90, 130..250);
-    spans.push(run("slowed", "demo", 250, 120));
+    let mut spans = shop(1_200, 90, 90..250);
+    spans.push(run("slowed", "demo", 250, 160));
     let srv = server_with(spans).await;
 
     let body = ok(&srv, &format!("/api/forecast?{ANSWER_TIME}&service=shop")).await;
