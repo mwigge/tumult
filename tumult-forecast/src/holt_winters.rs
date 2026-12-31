@@ -7,7 +7,7 @@
 //! same fit. Between the three without a season the lowest Akaike
 //! information criterion decides.
 //!
-//! A trend must have [`Held`] for long enough. Holt's own trend follows the
+//! A trend must have held for long enough. Holt's own trend follows the
 //! last few points, so it took a jump of eight steps for a climb without
 //! end. For the same reason a climb that began a short while ago reads as a
 //! level.
@@ -441,7 +441,7 @@ fn fit_line(context: &[f64]) -> Option<Fit> {
     if spread <= 0.0 {
         return None;
     }
-    let together: f64 = read.iter().map(|(x, v)| (x - middle) * (v - mean)).sum();
+    let together: f64 = read.iter().map(|(x, v)| x * (v - mean)).sum();
     let trend = together / spread;
     let at = |x: f64| mean + trend * (x - middle);
     Some(Fit {

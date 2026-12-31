@@ -29,6 +29,7 @@ Route `/`. How did the runs of the last day or weeks go?
 
 | Part | What it shows | Data from |
 |---|---|---|
+| Line above the cards | The first service that is not as usual or [will reach a limit](../guides/odd-behaviour.md), and how many more. Not shown when there is none | `GET /api/odd-behaviour` |
 | Cards | Five counts of the runs that started in the range, with the change against the range before | `GET /api/overview`; [`run_roots`, `run_completions`](../operate/lake-tables.md#the-views), [`spans`](../operate/lake-tables.md#telemetry) |
 | Runs per day | At `24h`, one bar a day split by outcome. The failed part has stripes. At `7d` and `14d`, a calendar coloured by the number of runs a day | `GET /api/overview` |
 | Fault injections | A ring of fault steps by kind and plugin, with the count and share of each | `GET /api/overview` |
@@ -54,7 +55,7 @@ Route `/`. How did the runs of the last day or weeks go?
   better. More or fewer experiments are neither.
 - A run is on the target list when its experiment names its target.
 
-- **API:** `GET /api/overview`.
+- **API:** `GET /api/overview`, `GET /api/odd-behaviour`.
 
 ### Resilience
 
