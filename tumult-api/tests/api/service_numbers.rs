@@ -54,7 +54,7 @@ fn shop(from_s: i64, to_s: i64, slow: std::ops::Range<i64>) -> Vec<SpanRow> {
                 900
             } else {
                 // Noise without a season: a season leaves no band.
-                38 + (ago_s * 2_654_435_761 >> 16) % 5
+                38 + ((ago_s * 2_654_435_761) >> 16) % 5
             };
             request("shop", "GET /orders", Some("demo"), ago_s, ms)
         })
