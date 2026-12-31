@@ -133,7 +133,7 @@ the page New run has a button, and says what it changes for that test. More in
 **4. Read the result.** Each step on a timeline, who approved, and an audit
 trail that cannot be changed quietly. The panel Impact says after how many seconds
 the target was back, and what each check read. More:
-[forecasting and run impact](forecasting.md).
+[the impact of a run](run-impact.md).
 
 ![Run detail with the timeline](../images/3.0/screenshots/run-detail.png)
 
