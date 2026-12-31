@@ -726,6 +726,19 @@ mod tests {
         assert!(upper[14] > 60.0, "so is a higher jump: {}", upper[14]);
     }
 
+    #[test]
+    fn a_jump_in_a_series_with_a_season_is_no_climb() {
+        let weeks: Vec<f64> = (0..28)
+            .map(|day| lead(100 + day * 5 % 7) + if day < 26 { 0.0 } else { 200.0 })
+            .collect();
+        let f = HoltWinters::new()
+            .with_seasonality(Seasonality::Period(7))
+            .forecast(&ForecastRequest::new(&weeks, 7))
+            .unwrap();
+        let highest = f.median().into_iter().fold(f64::MIN, f64::max);
+        assert!(highest < 320.0, "it goes on to {highest}");
+    }
+
     /// Calm for half of the time, and a steady climb since then.
     #[test]
     fn a_climb_that_held_for_half_of_the_time_goes_on() {
