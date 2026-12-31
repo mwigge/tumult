@@ -10,7 +10,7 @@ summary: "See which services behave in an odd way or will reach a limit, and rea
 
 A service often gets slow before it breaks. When Tumult is
 [connected to your tool](../operate/connect-your-tools.md), it compares each
-hour with the same hour of the weeks before. The page **Performance** says
+hour with the same hour of the weeks before. The page **Metrics** says
 which service is not as usual, and which one will reach its limit.
 
 After an incident, Tumult reads your post-mortem with you and says which test
@@ -33,7 +33,7 @@ flowchart TD
 ## See it in the demo
 
 Start [the demo](../get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
-and open **Performance**. You see three made-up services at once:
+and open **Metrics**. You see three made-up services at once:
 
 ![The panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up](../images/3.1.4/screenshots/odd-behaviour.png)
 

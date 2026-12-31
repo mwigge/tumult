@@ -33,6 +33,28 @@ ten values fall inside it. It is not a promise and not an SLO. A value
 outside the band is unusual for recent history, which is what a fault
 should cause. The band grows wider the further ahead it looks.
 
+## The numbers of a service
+
+The page **Metrics** shows three numbers of each service that sends its server
+spans to Tumult:
+
+| Number | Metric | What it says |
+|---|---|---|
+| Answer time | `service_answer_time_p95` | 95 of 100 requests were answered within this time |
+| Requests | `service_requests_per_second` | The requests the service answered each second |
+| Errors | `service_error_share` | How many of 100 requests ended in an error |
+
+- The spans of Tumult itself do not count.
+- The forecast does not learn from the time of a run, unless fewer than eight
+  readings would be left.
+- Each run gets a band of its own, from the readings before it began. The
+  service left the band when more than half of the readings were outside it,
+  or when one was farther out than the band is wide.
+- A run and a slow service in the same time is no proof of a cause.
+
+The numbers are defined in the files `service_*.yaml` of the metrics folder.
+When you upgrade a server that has a metrics folder of its own, copy them there.
+
 ## Read the impact
 
 The panel begins with what the run measured, and compares after that.
@@ -106,9 +128,11 @@ the end of the run, that view understates the impact.
 |---|---|---|
 | `metric` | required | A metric name from `/api/metrics` |
 | `target` | all | One target system |
+| `service` | none | One service, for the three metrics above |
+| `route` | all | One route of that service, such as `GET /orders` |
 | `env` | your scopes | One environment; `403` outside your scopes |
 | `range` | `24h` | History to learn from: `1h`, `6h`, `24h`, `7d`, `14d`, `30d`, `90d` |
-| `horizon` | `24` | Steps to forecast, 1 to 1024 |
+| `horizon` | `24` | Steps to forecast, 1 to 1024. For a service: a quarter of the range, and 0 for the readings alone |
 
 Both endpoints need the Viewer role. `404` means the metric or run is
 unknown or has no samples. Forecasts are cached in the lake, so asking
@@ -124,6 +148,8 @@ one. Try the sidecar when your series have patterns it cannot follow:
 
 - Under eight points of history the forecast is flat and marked
   `insufficient_history: true`. Short runs often show this.
+- The built-in model follows a climb only when it is clear against the noise.
+  One that began a short while ago can read as "about the same".
 - The band learns from the recent past. A deploy or an incident in that
   window counts as normal.
 - Impact is not a cause. Anything else that happened during the fault

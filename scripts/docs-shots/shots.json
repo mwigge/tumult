@@ -1353,7 +1353,7 @@
    "name": "odd-behaviour",
    "file_in_docs": "docs/images/3.1.4/screenshots/odd-behaviour.png",
    "group": "docs",
-   "route": "/performance",
+   "route": "/metrics",
    "crop": "[data-testid=odd]",
    "shows": [
     "[data-testid=odd-made-up]",

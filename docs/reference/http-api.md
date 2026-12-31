@@ -381,7 +381,7 @@ flowchart LR
 | `GET /api/overview` | viewer | The cards and charts of the Overview. Query: `range`. |
 | `GET /api/experiments` | viewer | The runs in the lake, newest first. Query: `range`, `outcome`, `target`, `fault`, `q`, `name`, `slo`, `env`. `env` keeps one environment, one of yours, else 403. `slo` keeps the runs whose objectives named that SLO, and no manual record. At most the newest 500 that match. |
 | `GET /api/experiments/{id}` | viewer | One run: its spans, logs, metric points and journal. Each entry of `evidence.slos` has `band_at_start`: the band of the test advice of the SLO when the run started, `null` when the run kept none. |
-| `GET /api/experiments/windows` | viewer | The start and end of the runs in a time window. Query: `from`, `to`. |
+| `GET /api/experiments/windows` | viewer | The start, the end and the environment of the runs in a time window. Query: `from`, `to`. |
 | `GET /api/dimensions` | viewer | The values the filters offer. |
 | `POST /api/import/journal` | operator | Store a journal, as `tumult run` does with `TUMULT_DAEMON_URL`. The id of a run of the daemon itself is a 409. |
 | `POST /api/import/gameday` | operator | Store a GameDay that `tumult gameday run` ran, after the journals of its runs, as a campaign of the GameDays page. It joins a GameDay of the same text, or registers it. Answers `imported` (`false` for a campaign the lake has), `gameday_registry_id` and `campaign_id`. Not for a user with environment scopes. |
@@ -396,7 +396,9 @@ flowchart LR
 | `GET /api/timeseries` | viewer | One metric of the metrics folder as a series. Query: `metric`, `range`, `interval`. |
 | `GET /api/metrics/catalog` | viewer | Every raw metric name, with its attribute keys. |
 | `GET /api/metrics/query` | viewer | A series of one raw metric. Query: `name`, `group_by`, `range`, `interval`. |
-| `GET /api/forecast` | viewer | A forecast of a metric with a band. Query: `metric`, `target`, `env`, `range`, `horizon`. |
+| `GET /api/metrics/services` | viewer | The services that answered requests, each with its environments and routes. Query: `range`. Without the definitions of the numbers, an empty list and a `notice`. |
+| `GET /api/forecast` | viewer | A forecast of a metric with a band. Query: `metric`, `target`, `env`, `range`, `horizon`. With `service` and `route` it is [a number of a service](../guides/forecasting.md#the-numbers-of-a-service), and `horizon=0` gives its readings alone. |
+| `GET /api/forecast/runs` | viewer | The newest five runs in the time of a number of a service, each with the `band` expected from the readings before it. `went` is `above`, `below`, `stayed`, `no_readings` or `too_little_history`. Query: `metric`, `service`, `route`, `env`, `range`. |
 | `GET /api/otel/conformance` | viewer | Which naming attributes the spans of each service carry. |
 | `GET /api/slo/suggest` | viewer | The SLIs the entry spans or the request histogram of each service propose, each as an SLO to review. Query: `service`, `range` (default `7d`). Scoped to the environments of the caller. Stores nothing. See [SLIs and SLOs](../guides/slo-propose-slis.md). |
 | `GET /api/slos` | viewer | The newest version of each SLO, with the attainment, the error budget left and the burn rate of its window, and `test_advice`: `{"band", "reason", "budget_left", "burn_rate"}`, with `band` room, care, protect or freeze, and `null` when the window holds no event. Only the SLOs of the environments of the caller. See [Define and follow SLOs in Krönika](../guides/slo-define.md). |

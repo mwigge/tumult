@@ -61,7 +61,7 @@ acts as an admin.
 | `/logs` | What did the services log? | Viewer | [Logs](kronika-telemetry.md#logs) |
 | `/traces` | Which requests were slow? | Viewer | [Traces](kronika-telemetry.md#traces) |
 | `/traces/{id}` | Where did one request spend its time? | Viewer | [Trace](kronika-telemetry.md#trace) |
-| `/metrics` | How did one metric move during the runs? | Viewer | [Metrics](kronika-telemetry.md#metrics) |
+| `/metrics` | How fast does my service answer, where is that heading, and did a test hurt it? | Viewer | [Metrics](kronika-telemetry.md#metrics) |
 | `/ask` | What does the lake say to my question? | Viewer | [Ask](kronika-telemetry.md#ask) |
 | `/reports` | Which reports can I give an auditor or the board? | Viewer (Operator makes one) | [Reports](kronika-reports.md#reports) |
 | `/events` | What happened to the runs, and who did it? | Viewer | [Events](kronika-admin.md#events) |

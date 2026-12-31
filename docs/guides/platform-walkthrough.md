@@ -82,13 +82,11 @@ that you comply. More in the [DORA score guide](dora-score.md).
 
 ### Performance
 
-Two questions, one page.
-
-**Is a service not as usual?** The panel at the top names each service that
-answered slower than at the same hour of the weeks before, and each one that
-will reach its limit in the next seven days. In the demo these are
-`made-up-shop` and `made-up-search`. Their numbers are made up, and the page
-says so. More in [See odd behaviour early](odd-behaviour.md).
+**Is a service not as usual?** The page **Metrics** says so at its top. It
+names each service that answered slower than at the same hour of the weeks
+before, and each one that will reach its limit in the next seven days. In the
+demo these are `made-up-shop` and `made-up-search`. Their numbers are made up,
+and the page says so. More in [See odd behaviour early](odd-behaviour.md).
 
 **Did the new version get slower?** Pick a target below. Tumult compares two
 versions and gives a verdict: better, worse, the same, or not enough data. More
