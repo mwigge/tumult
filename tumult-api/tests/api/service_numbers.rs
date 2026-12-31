@@ -53,7 +53,8 @@ fn shop(from_s: i64, to_s: i64, slow: std::ops::Range<i64>) -> Vec<SpanRow> {
             let ms = if slow.contains(&ago_s) {
                 900
             } else {
-                38 + (ago_s * 7 % 13) % 5
+                // Noise without a season: a season leaves no band.
+                38 + (ago_s * 2_654_435_761 >> 16) % 5
             };
             request("shop", "GET /orders", Some("demo"), ago_s, ms)
         })
