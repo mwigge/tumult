@@ -1,14 +1,13 @@
-// Experiment-run chart overlays (research pattern 2): runs overlapping the
-// visible window render as outcome-coloured markArea bands plus a markLine
-// at each run's start, solid, dashed or dotted by outcome; clicking a
-// band/line navigates to the run.
+// Experiment-run chart overlays (research pattern 2): the runs that began in
+// the visible window are a thin line each at their start, solid, dashed or
+// dotted by outcome, and runs close together are one line with their count.
+// Clicking the line of one run navigates to it.
 //
-// One helper, used by the Metrics page. Attach the returned series to any
-// chart with a time x-axis (for a category axis, pass `toX` mapping ms →
-// the category label, e.g. the day string). The colours come from the
-// tokens of the theme the chart is drawn in. On a day axis a band has no
-// width, so the Overview draws its runs per day as bars split by outcome
-// (`outcomeBars`), under the same legend.
+// One helper, used by both charts of the Metrics page. Attach the returned
+// series to any chart with a time x-axis. The colours come from the tokens of
+// the theme the chart is drawn in. On a day axis a line says little, so the
+// Overview draws its runs per day as bars split by outcome (`outcomeBars`),
+// under the same legend.
 
 import { BAND, STRIPES } from '#lib/chart-theme.js';
 import type { chartTokens, EChartsCoreOption } from '#lib/echarts.js';
@@ -70,7 +69,7 @@ const LINES = {
 
 const lineOf = (outcome: string | null) => LINES[runTone(outcome) ?? 'neutral'];
 
-/** The legend of `experimentOverlay`: each line with the statuses it is drawn for. */
+/** The legend of the lines of `groupedOverlay`: each line with the statuses it is drawn for. */
 export const outcomeLineLegend = (t: OverlayTokens): LegendItem[] =>
     outcomeLegend(t).map((item) => ({
         ...item,
@@ -108,33 +107,6 @@ export function outcomeBars(days: DayRuns[], t: OverlayTokens): Series[] {
 
 const shortName = (r: ExperimentWindow) => r.name ?? r.id ?? '(run)';
 
-type X = number | string;
-
-/** Runs that start on the same x value (one day column, one instant). */
-function groupByX(runs: ExperimentWindow[], toX: (ms: number) => X): Map<X, ExperimentWindow[]> {
-    const groups = new Map<X, ExperimentWindow[]>();
-    for (const r of runs) {
-        const x = toX(r.start_ns / 1e6);
-        groups.set(x, [...(groups.get(x) ?? []), r]);
-    }
-    return groups;
-}
-
-/** One start marker per x: a lone run is named, a group is counted. */
-function startMarker(x: X, group: ExperimentWindow[], t: OverlayTokens): Record<string, unknown> {
-    const colors = new Set(group.map((r) => outcomeColor(r.outcome, t)));
-    const [only] = group;
-    // Runs that ended in more than one way have a plain line: their label counts them.
-    const mixed = colors.size !== 1 || only === undefined;
-    const color = mixed ? t.text : [...colors][0];
-    const type = mixed ? 'solid' : lineOf(only.outcome).type;
-    const base = { xAxis: x, lineStyle: { color, type, width: 1.5 } };
-    if (group.length !== 1 || only === undefined) {
-        return { ...base, name: `${group.length} runs`, runId: null };
-    }
-    return { ...base, name: `${shortName(only)} — ${only.outcome ?? 'unknown'}`, runId: only.id };
-}
-
 /** The width of one run label in pixels. A longer name is cut. */
 const LABEL_PX = 160;
 
@@ -142,28 +114,6 @@ const LABEL_PX = 160;
 export interface TimeAxis {
     min: number;
     max: number;
-}
-
-/** The time that one run label covers on `axis`, drawn `plotPx` pixels wide. */
-export function labelGap(axis: TimeAxis, plotPx: number): number {
-    return (axis.max - axis.min) * (LABEL_PX / Math.max(plotPx, LABEL_PX));
-}
-
-/**
- * Which labels to show so that no two are closer than `minGap`: walking
- * left to right, a label is shown when it is clear of the last shown one.
- * The flags keep the order of `xs`.
- */
-export function spacedLabels(xs: number[], minGap: number): boolean[] {
-    const order = xs.map((_, i) => i).sort((a, b) => (xs[a] ?? 0) - (xs[b] ?? 0));
-    const shown = xs.map(() => true);
-    let last = -Infinity;
-    for (const i of order) {
-        const x = xs[i] ?? 0;
-        shown[i] = x - last >= minGap;
-        if (shown[i]) last = x;
-    }
-    return shown;
 }
 
 /**
@@ -175,86 +125,6 @@ function edgeAlign(x: number, minGap: number, axis: TimeAxis | undefined): 'left
     if (axis.max - x < minGap / 2) return 'right';
     if (x - axis.min < minGap / 2) return 'left';
     return null;
-}
-
-/** Where a label begins that is anchored at `x` as `align` says. */
-function labelStart(x: number, width: number, align: 'left' | 'right' | null): number {
-    if (align === 'left') return x;
-    return align === 'right' ? x - width : x - width / 2;
-}
-
-/**
- * Hide the labels that would run into a neighbour, and keep the shown
- * ones inside `axis`. Lines and names stay.
- */
-function thinLabels(
-    markers: Record<string, unknown>[],
-    minGap: number,
-    axis?: TimeAxis,
-): Record<string, unknown>[] {
-    const xs = markers.map((m) => m.xAxis);
-    if (!xs.every((x) => typeof x === 'number')) return markers;
-    const aligns = xs.map((x) => edgeAlign(x, minGap, axis));
-    const shown = spacedLabels(
-        xs.map((x, i) => labelStart(x, minGap, aligns[i] ?? null)),
-        minGap,
-    );
-    return markers.map((m, i) => {
-        if (!shown[i]) return { ...m, label: { show: false } };
-        const align = aligns[i] ?? null;
-        return align === null ? m : { ...m, label: { align } };
-    });
-}
-
-/**
- * A silent series carrying the overlay, in the tokens `t`. `toX` converts
- * epoch ms to the x-axis value (identity for time axes; day-string for
- * category axes).
- * On a time axis, `labelGap` hides the name of a run that starts closer
- * than that to the last named one; hovering its line still names it.
- * With `axis`, a name at an end of the axis is anchored to stay inside.
- */
-export function experimentOverlay(
-    runs: ExperimentWindow[],
-    t: OverlayTokens,
-    toX: (ms: number) => X = (ms) => ms,
-    labelGap = 0,
-    axis?: TimeAxis,
-): Series | null {
-    if (runs.length === 0) return null;
-    const markers = [...groupByX(runs, toX)].map(([x, group]) => startMarker(x, group, t));
-    return {
-        type: 'line',
-        data: [],
-        silent: false,
-        markArea: {
-            silent: false,
-            data: runs.map((r) => [
-                {
-                    xAxis: toX(r.start_ns / 1e6),
-                    runId: r.id,
-                    itemStyle: { color: `${outcomeColor(r.outcome, t)}1a` }, // ~10% opacity
-                },
-                { xAxis: toX(r.end_ns / 1e6) },
-            ]),
-        },
-        markLine: {
-            silent: false,
-            symbol: 'none',
-            // Upright above the line: a label inside a vertical line turns
-            // with it, and runs on one x drew their names over each other.
-            label: {
-                show: true,
-                position: 'end',
-                fontSize: t.font.size.xs,
-                color: t.text,
-                width: LABEL_PX,
-                overflow: 'truncate',
-                formatter: (p: { name?: string }) => p.name ?? '',
-            },
-            data: labelGap > 0 ? thinLabels(markers, labelGap, axis) : markers,
-        },
-    } as Series;
 }
 
 /** The width in which runs are counted as one group, in pixels. */

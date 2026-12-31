@@ -25,7 +25,7 @@ use tumult_forecast::resample::RegularSeries;
 use tumult_forecast::{stats, Forecast, ForecastError};
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, RunTime};
-use tumult_metrics::{MetricDef, MetricsError, Unit};
+use tumult_metrics::{Measure, MetricDef, MetricsError, Unit};
 
 use super::metric::{self, asked, ForecastQuery, Window};
 use super::{number, produce, provenance_json, MS_NS, SECOND_NS};
@@ -286,6 +286,30 @@ fn judge(during: &[ImpactSample]) -> Judged {
     }
 }
 
+/// How far from its middle the band of a share reaches at least, in each step:
+/// one request, and what chance adds to the usual share of `before` among so
+/// many requests (one standard deviation). `one` is the share that one request
+/// is of all in each step. It is empty for a number that is no share.
+fn room(one: &[f64], before: &[f64]) -> Vec<f64> {
+    let usual = stats::mean(before);
+    let by_chance = |one: f64| (usual * (1.0 - usual) * one).sqrt();
+    one.iter().map(|one| one + by_chance(*one)).collect()
+}
+
+/// `sample` with a band that reaches as far as the `room` of its step. The
+/// errors of a healthy service are always 0, and the band of that has no
+/// width: one failed request was outside.
+fn with_room(sample: ImpactSample, room: &[f64]) -> ImpactSample {
+    let Some(room) = room.get(sample.index).filter(|room| room.is_finite()) else {
+        return sample;
+    };
+    ImpactSample {
+        lower: sample.lower.min(sample.median - room),
+        upper: sample.upper.max(sample.median + room),
+        ..sample
+    }
+}
+
 /// The readings before a run that are in the time of none of `runs`, then those
 /// in its time and right after it. `None` when too few are before it.
 fn until_after(values: &[f64], during: FaultWindow, runs: &[FaultWindow]) -> Option<Vec<f64>> {
@@ -301,25 +325,27 @@ fn until_after(values: &[f64], during: FaultWindow, runs: &[FaultWindow]) -> Opt
 /// The runs to compare, by their place in `runs`, which has the newest first:
 /// those that seem to have left what was usual, then the newest. A model is
 /// too slow to ask about every run, so the band here is a flat one.
-fn worth_comparing(values: &[f64], runs: &[FaultWindow]) -> Vec<usize> {
+fn worth_comparing(values: &[f64], one: &[f64], runs: &[FaultWindow]) -> Vec<usize> {
     let seems_left = |place: usize| {
         let during = runs[place];
         let Some(compared) = until_after(values, during, runs) else {
             return false;
         };
         let before = &compared[..during.start];
-        let [lower, upper] = [0.1, 0.9].map(|level| stats::quantile(before, level));
+        let room = room(one, before);
+        let [lower, median, upper] = [0.1, 0.5, 0.9].map(|level| stats::quantile(before, level));
         let samples: Vec<ImpactSample> = compared[during.start..during.end]
             .iter()
             .enumerate()
-            .map(|(index, observed)| ImpactSample {
-                index,
+            .map(|(after, observed)| ImpactSample {
+                index: during.start + after,
                 observed: *observed,
-                median: f64::NAN,
+                median,
                 lower,
                 upper,
                 impact: f64::NAN,
             })
+            .map(|sample| with_room(sample, &room))
             .collect();
         judge(&samples).went.left()
     };
@@ -336,10 +362,25 @@ fn laid_over(
     forecast: Forecast,
     compared: &[f64],
     unit: Option<Unit>,
+    one: &[f64],
 ) -> Result<Vec<ImpactSample>, ForecastError> {
     let possible = possible(unit);
+    // `evaluate` widens a band of no width by a step it takes from the readings
+    // of the run itself. The band of a share has its room from the requests.
+    let room = room(one, &compared[..plan.fault.start]);
+    let of_a_share = forecast.band(0.1, 0.9).filter(|_| !one.is_empty());
     let samples = plan.evaluate(forecast, compared, 1)?.samples.into_iter();
     Ok(samples
+        .enumerate()
+        .map(|(step, s)| match &of_a_share {
+            Some((lower, upper)) => ImpactSample {
+                lower: lower[step],
+                upper: upper[step],
+                ..s
+            },
+            None => s,
+        })
+        .map(|s| with_room(s, &room))
         .map(|s| ImpactSample {
             median: possible(s.median),
             lower: possible(s.lower),
@@ -365,12 +406,33 @@ fn named(run: &RunTime, went: Went) -> Value {
     })
 }
 
+/// The share that one request is of all requests in each step of a share, and
+/// nothing for another number. A step without a request has no finite one.
+async fn share_of_one(
+    state: &ApiState,
+    def: &MetricDef,
+    asked: &metric::Asked,
+    window: Window,
+) -> Result<Vec<f64>, ApiError> {
+    if !matches!(def.measure, Measure::Rate { .. }) {
+        return Ok(Vec::new());
+    }
+    let requests = MetricDef {
+        measure: Measure::Count,
+        ..def.clone()
+    };
+    let counted = metric::load(state, &requests, asked, window).await?.series;
+    Ok(counted.values.iter().map(|count| 1.0 / count).collect())
+}
+
 /// The series that the runs are compared on.
 struct Compared<'a> {
     state: &'a ApiState,
     key: String,
     unit: Option<Unit>,
     series: &'a RegularSeries,
+    /// See [`share_of_one`].
+    one: Vec<f64>,
     /// The runs in the series and the steps of each, the newest first.
     runs: Vec<&'a RunTime>,
     during: Vec<FaultWindow>,
@@ -398,7 +460,8 @@ impl Compared<'_> {
         .await
         .map_err(failed)?;
         let provenance = provenance_json(&produced.forecast, produced.fallback_reason);
-        let samples = laid_over(&plan, produced.forecast, &compared, self.unit).map_err(failed)?;
+        let samples =
+            laid_over(&plan, produced.forecast, &compared, self.unit, &self.one).map_err(failed)?;
         let judged = judge(&samples[..during.end - during.start]);
         let line = |of: fn(&ImpactSample) -> f64| -> Vec<Value> {
             samples.iter().map(|s| number(of(s))).collect()
@@ -461,11 +524,12 @@ pub(crate) async fn forecast_runs(
         key: metric::series_key(&asked),
         unit: def.unit,
         series: &loaded.series,
+        one: share_of_one(&state, &def, &asked, window).await?,
         runs,
         during,
     };
     let mut rows = Vec::new();
-    for place in worth_comparing(&loaded.series.values, &compared.during) {
+    for place in worth_comparing(&loaded.series.values, &compared.one, &compared.during) {
         let (went, row) = compared.row(place).await?;
         rows.push((!went.left(), place, row));
     }
@@ -487,15 +551,12 @@ pub(crate) struct ServicesQuery {
 /// The requests per second of each service, route and environment in the
 /// environments `envs`.
 fn services_sql(def: &MetricDef, envs: &[String], window: Window) -> Result<Bound, ApiError> {
-    let whole = MetricDef {
-        dimensions: Vec::new(),
-        ..def.clone()
-    };
     let mut binds = Binds::new();
     let range = Some((window.from_ns, window.to_ns));
-    let by = [SERVICE, ROUTE, ENVIRONMENT];
-    let sql = tumult_metrics::to_sql(&whole, &by, range, &mut binds)
-        .map_err(|e| internal(e.to_string()))?;
+    // The definition has the dimension SERVICE itself.
+    let by = [ROUTE, ENVIRONMENT];
+    let sql =
+        tumult_metrics::to_sql(def, &by, range, &mut binds).map_err(|e| internal(e.to_string()))?;
     let preds: Vec<String> = scope::table_predicate(&def.source_table, envs, &mut binds)
         .into_iter()
         .collect();
@@ -667,6 +728,14 @@ mod tests {
     }
 
     #[test]
+    fn the_steps_of_some_runs_are_those_in_the_series() {
+        let series = series(vec![1.0; 10]);
+        let runs = [run(50, 99), run(125, 139), run(190, 500)];
+        let window = |start, end| FaultWindow { start, end };
+        assert_eq!(steps_of(&runs, &series), [window(2, 4), window(9, 10)]);
+    }
+
+    #[test]
     fn a_run_is_in_every_step_it_touches() {
         let series = series(vec![1.0; 10]);
         let window = |start, end| Some(FaultWindow { start, end });
@@ -806,7 +875,7 @@ mod tests {
         let compared = until_after(&values, during, &[]).unwrap();
         let plan = impact::plan(&compared, during).unwrap();
         let forecast = HoltWinters::new().forecast(&plan.request()).unwrap();
-        let samples = laid_over(&plan, forecast, &compared, None).unwrap();
+        let samples = laid_over(&plan, forecast, &compared, None, &[]).unwrap();
         judge(&samples[..length])
     }
 
@@ -843,6 +912,92 @@ mod tests {
         }
     }
 
+    /// What the errors of a service did in a run of `length` readings after 300
+    /// of them. A step has eight of ten of the `requests`, and each of them fails
+    /// by chance as often as `share` says. `failed` more fail in the first step.
+    fn failing(seed: u64, requests: u32, length: usize, share: f64, failed: u32) -> Judged {
+        let mut noise = Noise(seed.wrapping_mul(0xD134_2543_DE82_EF95));
+        let during = FaultWindow {
+            start: 300,
+            end: 300 + length,
+        };
+        let (mut values, mut one) = (Vec::new(), Vec::new());
+        for step in 0..during.end + STEPS_AFTER {
+            let mut of = |count: u32, share: f64| {
+                let hit = (0..count).filter(|_| noise.even() < share).count();
+                u32::try_from(hit).unwrap()
+            };
+            let asked = of(requests, 0.8).max(1);
+            let more = if step == during.start { failed } else { 0 };
+            let failed = (of(asked, share) + more).min(asked);
+            values.push(f64::from(failed) / f64::from(asked));
+            one.push(1.0 / f64::from(asked));
+        }
+        let compared = until_after(&values, during, &[]).unwrap();
+        let plan = impact::plan(&compared, during).unwrap();
+        let forecast = HoltWinters::new().forecast(&plan.request()).unwrap();
+        let samples = laid_over(&plan, forecast, &compared, Some(Unit::Ratio), &one).unwrap();
+        judge(&samples[..length])
+    }
+
+    #[test]
+    fn one_failed_request_is_no_problem_and_half_of_them_is() {
+        for requests in [1, 5, 20, 50, 500] {
+            for length in [1, 6] {
+                let one = failing(1, requests, length, 0.0, 1);
+                assert_eq!((one.went, one.outside), (Went::Stayed, 0), "of {requests}");
+            }
+        }
+        for requests in [8, 20, 50, 500] {
+            for length in [1, 6] {
+                let half = failing(1, requests, length, 0.0, requests / 2);
+                assert_eq!(half.went, Went::Above, "half of {requests}: {half:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_service_that_fails_now_and_then_is_seldom_blamed_for_it() {
+        for (share, requests) in [(0.001, 500), (0.01, 50), (0.05, 20)] {
+            // Of 300 runs. A long one has more readings to be odd in.
+            for (length, most) in [(1, 3), (6, 3), (30, 9)] {
+                let went = (0..300).map(|seed| failing(seed, requests, length, share, 0).went);
+                let blamed = went.filter(|went| went.left()).count();
+                assert!(
+                    blamed <= most,
+                    "{blamed} of 300 runs of {length}, {share} of {requests}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_band_of_a_share_has_room_for_one_request_and_for_chance() {
+        let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        // One of 100 requests, and none ever failed.
+        assert_eq!(room(&[0.01], &[0.0, GAP, 0.0]), [0.01]);
+        // One in five fails: the standard deviation among 100 is 4 of them.
+        let [some] = room(&[0.01], &[0.1, 0.3])[..] else {
+            panic!("one step")
+        };
+        assert!(close(some, 0.05), "{some}");
+        assert!(room(&[], &[0.1]).is_empty());
+
+        let narrow = ImpactSample {
+            median: 0.5,
+            lower: 0.45,
+            upper: 0.75,
+            ..sample(1, 0.5)
+        };
+        let wide = with_room(narrow.clone(), &[0.0, 0.2]);
+        assert!(close(wide.lower, 0.3) && close(wide.upper, 0.75));
+        let wide = with_room(narrow.clone(), &[0.0, 0.3]);
+        assert!(close(wide.lower, 0.2) && close(wide.upper, 0.8));
+        // A step without a request, and a number that is no share.
+        assert_eq!(with_room(narrow.clone(), &[0.0, f64::INFINITY]), narrow);
+        assert_eq!(with_room(narrow.clone(), &[]), narrow);
+    }
+
     #[test]
     fn a_run_with_too_few_readings_before_it_has_no_band() {
         let values = vec![5.0; 40];
@@ -869,11 +1024,33 @@ mod tests {
             for value in forecast.quantiles.iter_mut().flatten() {
                 *value = forecast_at;
             }
-            let samples = laid_over(&plan, forecast, &compared, Some(Unit::Ratio)).unwrap();
+            let samples = laid_over(&plan, forecast, &compared, Some(Unit::Ratio), &[]).unwrap();
             assert_eq!(samples.len(), 6);
             for s in samples {
                 assert_eq!([s.lower, s.median, s.upper], [shown; 3]);
             }
+        }
+    }
+
+    #[test]
+    fn the_band_of_a_share_takes_no_width_from_the_run_itself() {
+        let mut values = vec![0.5; 30];
+        values[24] = 0.9;
+        let during = FaultWindow { start: 24, end: 26 };
+        let compared = until_after(&values, during, &[]).unwrap();
+        let plan = impact::plan(&compared, during).unwrap();
+        let forecast = HoltWinters::new().forecast(&plan.request()).unwrap();
+        let of_a_thousand = [0.001; 30];
+        let samples = laid_over(
+            &plan,
+            forecast,
+            &compared,
+            Some(Unit::Ratio),
+            &of_a_thousand,
+        )
+        .unwrap();
+        for s in samples {
+            assert!(s.lower > 0.48 && s.upper < 0.52, "{s:?}");
         }
     }
 
@@ -888,12 +1065,31 @@ mod tests {
         };
         // The newest first, as the runs are.
         let runs = [190, 180, 170, 160, 150, 140, 90, 60, 50].map(window);
-        assert_eq!(worth_comparing(&values, &runs), [6, 7, 0, 1, 2]);
+        assert_eq!(worth_comparing(&values, &[], &runs), [6, 7, 0, 1, 2]);
         // One that has too little before it is not looked at first.
-        assert_eq!(worth_comparing(&values, &[190, 5].map(window)), [0, 1]);
+        assert_eq!(worth_comparing(&values, &[], &[190, 5].map(window)), [0, 1]);
         // The reading that left is in the last step of a longer one.
         let longer = FaultWindow { start: 57, end: 61 };
-        assert_eq!(worth_comparing(&values, &[window(190), longer]), [1, 0]);
+        assert_eq!(
+            worth_comparing(&values, &[], &[window(190), longer]),
+            [1, 0]
+        );
+    }
+
+    #[test]
+    fn one_failed_request_does_not_make_a_run_worth_comparing() {
+        let mut values = vec![0.0; 200];
+        values[60] = 0.1;
+        values[90] = 0.5;
+        let runs = [190, 180, 90, 59].map(|start| FaultWindow {
+            start,
+            end: start + 2,
+        });
+        // Ten requests in the step of the one that failed, and 100 in the others.
+        let mut of_all = vec![0.01; 200];
+        of_all[60] = 0.1;
+        assert_eq!(worth_comparing(&values, &of_all, &runs), [2, 0, 1, 3]);
+        assert_eq!(worth_comparing(&values, &[], &runs), [2, 3, 0, 1]);
     }
 
     #[test]
@@ -902,5 +1098,11 @@ mod tests {
         assert_eq!([share(-0.2), share(0.4), share(1.7)], [0.0, 0.4, 1.0]);
         let rate = possible(Some(Unit::PerSecond));
         assert_eq!([rate(-3.0), rate(1.7)], [0.0, 1.7]);
+
+        let plan = impact::plan(&[0.5; 30], FaultWindow { start: 24, end: 26 }).unwrap();
+        let mut forecast = HoltWinters::new().forecast(&plan.request()).unwrap();
+        forecast.quantiles[0] = vec![-0.2, 0.4, 1.7];
+        keep_possible(&mut forecast, Some(Unit::Ratio));
+        assert_eq!(forecast.quantiles[0], [0.0, 0.4, 1.0]);
     }
 }

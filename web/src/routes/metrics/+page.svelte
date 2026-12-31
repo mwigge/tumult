@@ -11,7 +11,7 @@
     import EChart from '#lib/components/EChart.svelte';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { EChartsCoreOption } from '#lib/echarts.js';
-    import { experimentOverlay, labelGap, outcomeLineLegend, overlayRunId } from '#lib/overlays.js';
+    import { groupLegend, groupedOverlay, outcomeLineLegend, overlayRunId } from '#lib/overlays.js';
     import { RANGE_SECONDS, rangeAxis } from '#lib/ranges.js';
     import OddBehaviour from '#lib/components/OddBehaviour.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
@@ -21,7 +21,7 @@
 
     const INTERVALS = ['5m', '1h', '1d'];
     const CHART_TYPES = ['line', 'area', 'bar'] as const;
-    // Room under the legend for the upright run labels.
+    // Room under the legend for the counts of the tests.
     const GRID = { left: 56, right: 20, top: 48, bottom: 24 };
 
     // The chart is drawn in the colours of the theme in force.
@@ -46,9 +46,9 @@
     // Series pre-built for the chart at fetch time (array callbacks inside
     // $derived lose their contextual types under svelte-check).
     let series: { name: string; data: [number, number][] }[] = $state([]);
-    // Experiment runs overlapping the visible window (chart overlay bands).
+    // Experiment runs overlapping the visible window (the lines over the chart).
     let runs: ExperimentWindow[] = $state([]);
-    // The width of the chart in pixels: a phone has room for fewer names.
+    // The width of the chart in pixels: a phone has room for fewer counts.
     let chartWidth = $state(0);
 
     $effect(() => {
@@ -73,7 +73,7 @@
         let cancelled = false;
         result = null;
         error = null;
-        // Overlay runs for the same window; a failure only drops the bands.
+        // Overlay runs for the same window; a failure only drops the lines.
         const toNs = Date.now() * 1e6;
         const fromNs = toNs - (RANGE_SECONDS[params.range] ?? 86400) * 1e9;
         api.experimentWindows(Math.floor(fromNs), Math.floor(toNs))
@@ -131,17 +131,11 @@
         // The selected range up to now: one bucket alone would leave the
         // axis to guess, and it guessed days into the future.
         const axis = rangeAxis(filters.range, Date.now(), xs);
-        const overlay = experimentOverlay(
-            runs,
-            tokens,
-            undefined,
-            labelGap(axis, chartWidth - GRID.left - GRID.right),
-            axis,
-        );
+        const overlay = groupedOverlay(runs, tokens, axis, chartWidth - GRID.left - GRID.right);
         return {
             grid: GRID,
             tooltip: { trigger: 'axis' },
-            // One line: more series are a click away, and none is over the run labels.
+            // One line: more series are a click away, and none is over the counts.
             legend: {
                 top: 0,
                 type: 'scroll',
@@ -252,8 +246,8 @@
             />
         </div>
         {#if runs.length > 0}
-            <p class="runs">Runs in this time, by how they ended. The line is the start:</p>
-            <ChartLegend id="metric" items={outcomeLineLegend(tokens)} />
+            <p class="runs">Tests in this time, by how they ended. The line is the start:</p>
+            <ChartLegend id="metric" items={[...outcomeLineLegend(tokens), groupLegend(tokens)]} />
         {/if}
     {/if}
 </Panel>

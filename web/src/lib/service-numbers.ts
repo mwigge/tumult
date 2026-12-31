@@ -9,6 +9,10 @@ import type { ForecastProvenance, RunBand, RunBands, RunWent, ServiceSeries } fr
 /** The guide that says how a service sends its requests to Tumult. */
 export const SEND_GUIDE_URL = 'https://tumult.rs/guides/send-telemetry.html';
 
+/** The guide that says how a number of a service is predicted. */
+export const FORECAST_GUIDE_URL =
+    'https://tumult.rs/guides/forecasting.html#the-numbers-of-a-service';
+
 /** The fewest readings a forecast is made from. */
 const READINGS_NEEDED = 8;
 
@@ -120,19 +124,13 @@ export const SERVICE_RANGES = Object.keys(RANGE_WORDS);
 export const rangeWords = (range: string): string => RANGE_WORDS[range] ?? `last ${range}`;
 
 /**
- * Who made the forecast. A forecast that had to fall back says so without the
- * code of the reason, which only the log of the server needs.
+ * Why the built-in model made a prediction that the forecast service was asked
+ * for, or `null`. The code of the reason is for the log of the server only.
  */
-export function madeBy(made: readonly (ForecastProvenance | null | undefined)[]): string | null {
-    const known = made.filter((one) => one != null);
-    if (known.length === 0) return null;
-    if (known.some((one) => one.fallback_reason)) {
-        return 'The forecast service did not answer, so the built-in model made this forecast.';
-    }
-    return known.some((one) => one.model !== 'holt-winters')
-        ? 'Forecast by Timestral, the forecast service.'
-        : 'Forecast by the built-in model.';
-}
+export const fallbackText = (made: ForecastProvenance | null, what: string): string | null =>
+    made?.fallback_reason
+        ? `The forecast service did not answer, so the built-in model made ${what}.`
+        : null;
 
 /** Why there is no forecast yet, or `null` when there is one. */
 export function tooLittleText({ forecast, step_ns }: ServiceSeries): string | null {
@@ -159,22 +157,25 @@ const bandText = (name: NumberName, lower: number, upper: number): string => {
     return `${range.includes(' to ') ? 'from' : 'at'} ${range}`;
 };
 
-/** The newest reading and where the number is heading, as the chart shows it. */
-export function headingText(name: NumberName, answer: ServiceSeries): string | null {
-    const { series, forecast } = answer;
+/** The newest reading. */
+export function lastText(name: NumberName, { series }: ServiceSeries): string | null {
     const newest = lastOf(series.observed);
-    if (newest === null) return null;
-    const now = `The last reading is ${numberText(name, newest)}.`;
+    return newest === null ? null : `The last reading is ${numberText(name, newest)}.`;
+}
+
+/** Where the number is heading, or `null` without a forecast. */
+export function aheadText(name: NumberName, answer: ServiceSeries): string | null {
+    const { series, forecast } = answer;
     const band = series.bands?.[0];
     const at = series.median?.findIndex((value) => value !== null) ?? -1;
     const [first, expected] = [series.median?.[at], lastOf(series.median)];
     const [lower, upper] = [lastOf(band?.lower), lastOf(band?.upper)];
-    if (!forecast || forecast.insufficient_history || !band) return now;
-    if (first == null || expected === null || lower === null || upper === null) return now;
+    if (!forecast || forecast.insufficient_history || !band) return null;
+    if (first == null || expected === null || lower === null || upper === null) return null;
     const width = (band.upper[at] ?? first) - (band.lower[at] ?? first);
     const ahead = lengthText((series.ts.length - at) * (answer.step_ns / 1e6));
     return (
-        `${now} ${heading(first, expected, width)}: in ${ahead} about ` +
+        `${heading(first, expected, width)}: in ${ahead} about ` +
         `${numberText(name, expected)} is expected, and 8 of 10 readings ` +
         `${bandText(name, lower, upper)}.`
     );
@@ -299,6 +300,14 @@ export function chartOf(
     return { ts, observed: line, median: middle, bands: [{ level: 0.8, lower, upper }] };
 }
 
+/** When the last step of `ts` is over. */
+export const endOf = (ts: readonly number[], stepMs: number): number => (ts.at(-1) ?? 0) + stepMs;
+
+/** What one level piece of the line is. */
+export const stepText = (stepMs: number): string =>
+    `Each level piece of the line is one reading: the requests of ${lengthText(stepMs)}. ` +
+    'A test that begins within a piece changes the whole piece.';
+
 /** How many steps a closer look has before a run and after it. */
 const LOOK = { before: 30, after: 15 };
 /** How many times the width of the band a closer look has on each side of it. */
@@ -318,7 +327,7 @@ const known = (values: readonly (number | null)[] = []): number[] =>
  * time around it, and no reading so far out that the band becomes a line.
  */
 export function closeUp(chart: ChartSeries, run: RunBand, stepMs: number): CloseUp {
-    const [first, last] = [chart.ts[0] ?? 0, chart.ts.at(-1) ?? 0];
+    const [first, last] = [chart.ts[0] ?? 0, endOf(chart.ts, stepMs)];
     const axis = {
         min: Math.max(first, run.start_ms - LOOK.before * stepMs),
         max: Math.min(last, run.end_ms + LOOK.after * stepMs),
@@ -326,7 +335,7 @@ export function closeUp(chart: ChartSeries, run: RunBand, stepMs: number): Close
     const seen = (values: readonly (number | null)[] = []) =>
         known(
             values.filter(
-                (_, i) => (chart.ts[i] ?? 0) >= axis.min && (chart.ts[i] ?? 0) <= axis.max,
+                (_, i) => (chart.ts[i] ?? 0) + stepMs > axis.min && (chart.ts[i] ?? 0) <= axis.max,
             ),
         );
     const band = chart.bands?.[0];

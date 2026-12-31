@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
     aheadNumbers,
     aheadTitle,
+    attentionModel,
     attentionText,
     comparedText,
     hasMadeUp,
@@ -84,7 +85,7 @@ describe('something odd', () => {
 
     test('has the numbers it was judged by', () => {
         expect(oddNumbers(odd())).toBe(
-            '340 ms, where 120 ms is usual at this hour of the week. A typical hour is about 8 % off.',
+            '340 ms, where 120 ms was usual at this hour in the weeks before. A typical hour is about 8 % off.',
         );
     });
 });
@@ -140,6 +141,13 @@ describe('what was compared', () => {
         expect(hasMadeUp(real)).toBe(false);
         expect(hasMadeUp({ ...real, ahead: [ahead(), ahead({ made_up: true })] })).toBe(true);
         expect(hasMadeUp({ ...real, odd: [odd({ made_up: true })] })).toBe(true);
+    });
+
+    test('names a model only for what was predicted', () => {
+        const past = ahead({ reach: { state: 'past', day_ns: null } });
+        expect(attentionModel(answer({ ahead: [ahead()], odd: [odd()] }))).toBe('holt-winters');
+        expect(attentionModel(answer({ ahead: [past, ahead()] }))).toBeNull();
+        expect(attentionModel(answer({ odd: [odd()], odd_total: 1 }))).toBeNull();
     });
 
     test('has one line for the Overview, and none when all is as usual', () => {

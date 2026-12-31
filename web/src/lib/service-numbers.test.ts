@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+    aheadText,
     chartOf,
     closeUp,
     cutText,
     expectedText,
-    headingText,
+    fallbackText,
+    lastText,
     leftRun,
     leftWords,
     lengthText,
-    madeBy,
     numberNamed,
     numberText,
     othersText,
@@ -99,37 +100,24 @@ describe('the values', () => {
     });
 });
 
-describe('who made the forecast', () => {
-    it('is the built-in model or the forecast service', () => {
-        expect(madeBy([provenance('holt-winters')])).toBe('Forecast by the built-in model.');
-        expect(madeBy([null, provenance('timestral')])).toBe(
-            'Forecast by Timestral, the forecast service.',
-        );
-        expect(madeBy([null, undefined])).toBeNull();
-    });
-
-    it('never shows the code of why the service did not answer', () => {
-        const codes = [
-            'unreachable',
-            'timeout',
-            'bad_response',
-            'rejected',
-            'busy',
-            'circuit_open',
-        ];
-        for (const code of codes) {
-            expect(madeBy([provenance('timestral'), provenance('holt-winters', code)])).toBe(
-                'The forecast service did not answer, so the built-in model made this forecast.',
-            );
+describe('a prediction of the built-in model', () => {
+    it('says that the service did not answer, and never the code of why', () => {
+        const text =
+            'The forecast service did not answer, so the built-in model made this forecast.';
+        for (const code of ['timeout', 'busy', 'circuit_open']) {
+            expect(fallbackText(provenance('holt-winters', code), 'this forecast')).toBe(text);
         }
+        expect(fallbackText(provenance('holt-winters'), 'this forecast')).toBeNull();
+        expect(fallbackText(null, 'this forecast')).toBeNull();
     });
 });
 
 describe('where the number is heading', () => {
     it('says the last reading, the expected one and the band', () => {
-        expect(headingText('time', answer())).toBe(
-            'The last reading is 42 ms. It stays about the same: in 20 seconds about 43 ms is ' +
-                'expected, and 8 of 10 readings from 36 to 50 ms.',
+        expect(lastText('time', answer())).toBe('The last reading is 42 ms.');
+        expect(aheadText('time', answer())).toBe(
+            'It stays about the same: in 20 seconds about 43 ms is expected, and 8 of 10 ' +
+                'readings from 36 to 50 ms.',
         );
     });
 
@@ -137,7 +125,7 @@ describe('where the number is heading', () => {
         const to = (last: number) => {
             const { series } = answer();
             const median = [null, null, null, 42 * MS, last * MS];
-            return headingText('time', answer({ series: { ...series, median } }));
+            return aheadText('time', answer({ series: { ...series, median } }));
         };
         expect(to(47)).toContain('It goes up:');
         expect(to(37)).toContain('It goes down:');
@@ -147,7 +135,7 @@ describe('where the number is heading', () => {
     it('says the last reading alone without a forecast', () => {
         const { ts, observed } = answer().series;
         const readings = answer({ series: { ts, observed }, forecast: null, provenance: null });
-        expect(headingText('time', readings)).toBe('The last reading is 42 ms.');
+        expect(aheadText('time', readings)).toBeNull();
         expect(tooLittleText(readings)).toBeNull();
     });
 
@@ -157,7 +145,7 @@ describe('where the number is heading', () => {
             'Too little history for a forecast: it needs 8 readings, and there are 3. One ' +
                 'reading covers 10 seconds here. Come back later, or choose another time.',
         );
-        expect(headingText('time', early)).toBe('The last reading is 42 ms.');
+        expect(aheadText('time', early)).toBeNull();
         expect(chartOf('time', early, null).bands).toBeUndefined();
     });
 });
@@ -310,6 +298,13 @@ describe('a closer look at a test', () => {
         );
     });
 
+    it('counts the reading whose step began before that time and is still in it', () => {
+        const chart = spiked(150);
+        // The look begins two seconds into the step of the reading 170.
+        chart.observed[170] = 5_000;
+        expect(closeUp(chart, test, 10_000).limits).toEqual({ max: 200 });
+    });
+
     it('cuts off below too', () => {
         const near = closeUp(spiked(1), test, 10_000);
         expect(near.limits).toEqual({ min: 40 });
@@ -324,6 +319,7 @@ describe('a closer look at a test', () => {
 
     it('ends where the chart ends', () => {
         const last = run({ start_ms: 3_580_000, end_ms: 3_590_000 });
-        expect(closeUp(spiked(2_000), last, 10_000).axis.max).toBe(3_590_000);
+        // The last reading begins ten seconds before that.
+        expect(closeUp(spiked(2_000), last, 10_000).axis.max).toBe(3_600_000);
     });
 });

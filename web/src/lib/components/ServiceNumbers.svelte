@@ -13,19 +13,22 @@
     import type { LegendItem } from '#lib/legend.js';
     import { groupLegend, groupedOverlay, outcomeLineLegend, overlayRunId } from '#lib/overlays.js';
     import {
+        FORECAST_GUIDE_URL,
         NUMBERS,
         SEND_GUIDE_URL,
         SERVICE_RANGES,
+        aheadText,
         chartOf,
         closeUp,
         cutText,
+        endOf,
         expectedText,
+        fallbackText,
         farthestText,
-        headingText,
+        lastText,
         leftRun,
         leftWords,
         lengthText,
-        madeBy,
         numberNamed,
         numberOf,
         othersText,
@@ -33,15 +36,18 @@
         rangeWords,
         runLook,
         runName,
+        stepText,
         tooLittleText,
         type CloseUp,
     } from '#lib/service-numbers.js';
+    import { modelName, predictions } from '#lib/sources.js';
     import type { ExperimentWindow, RunBands, ServiceList, ServiceSeries } from '#lib/types.js';
     import ChartLegend from './ChartLegend.svelte';
     import FanChart from './FanChart.svelte';
     import Panel from './Panel.svelte';
     import RangeSwitch from './RangeSwitch.svelte';
     import Segmented from './Segmented.svelte';
+    import SourceBadge from './SourceBadge.svelte';
     import State from './State.svelte';
     import StateMark from './StateMark.svelte';
 
@@ -172,43 +178,58 @@
         goto(`?${params}`, { replace: true, reset: false });
     }
 
+    const stepMs = $derived((answer?.step_ns ?? 0) / 1e6);
     const chart = $derived(answer ? chartOf(number, answer, compared) : null);
     const left = $derived(compared ? leftRun(number, compared.runs) : null);
     const leftSentence = $derived(left ? leftWords(number, service, left) : null);
     const isClose = $derived(left !== null && asked.get('look') === 'closer');
     const view = $derived.by((): CloseUp | null => {
         if (!answer || !chart) return null;
-        if (left && isClose) return closeUp(chart, left, answer.step_ns / 1e6);
-        const max = answer.series.ts.at(-1) ?? answer.to_ms;
+        if (left && isClose) return closeUp(chart, left, stepMs);
+        const max = endOf(answer.series.ts, stepMs);
         return { axis: { min: answer.from_ms, max }, limits: {} };
     });
     const cut = $derived(view ? cutText(number, view.limits) : null);
     const overlay = $derived(
         view ? groupedOverlay(runs, tokens, view.axis, width - BESIDE, left?.id) : null,
     );
-    const legend = $derived.by((): LegendItem[] => [
-        { label: 'measured', color: tokens.text, mark: 'line' },
-        ...(chart?.bands
-            ? [
-                  { label: 'expected', color: tokens.accent, mark: 'dashed' as const },
-                  {
-                      label: 'expected band: 8 of 10 readings are in it (80 %)',
-                      color: `color-mix(in srgb, ${tokens.accent} 37%, transparent)`,
-                  },
-              ]
-            : []),
+    const measuredLegend = $derived<LegendItem[]>([
+        { label: 'what the service did', color: tokens.text, mark: 'line' },
+    ]);
+    const predictedLegend = $derived<LegendItem[]>([
+        { label: 'expected', color: tokens.accent, mark: 'dashed' },
+        {
+            label: 'expected band: 8 of 10 readings are in it (80 %)',
+            color: `color-mix(in srgb, ${tokens.accent} 37%, transparent)`,
+        },
     ]);
 
-    const ahead = $derived(answer ? headingText(number, answer) : null);
+    const ahead = $derived(answer ? aheadText(number, answer) : null);
     const tooLittle = $derived(forecast ? tooLittleText(forecast) : null);
-    const maker = $derived(
-        chart?.bands
-            ? madeBy([
-                  tooLittle === null ? forecast?.provenance : null,
-                  ...(compared?.runs ?? []).map((run) => run.provenance),
-              ])
-            : null,
+    /** Who made the forecast that is shown. */
+    const maker = $derived(ahead === null ? null : (answer?.provenance ?? null));
+    const runMakers = $derived(
+        (compared?.runs ?? []).flatMap(({ provenance }) => provenance ?? []),
     );
+    const predicted = $derived(
+        predictions(
+            maker?.model ?? null,
+            runMakers.map(({ model }) => model),
+        ),
+    );
+    const fallback = $derived(fallbackText(maker, 'this forecast'));
+    const runFallback = $derived(
+        fallbackText(
+            runMakers.find((one) => one.fallback_reason) ?? null,
+            'what was expected in some of these tests',
+        ),
+    );
+    /** The time that is predicted, as far as the chart shows it. */
+    const future = $derived.by(() => {
+        if (!answer || !view || !maker || view.axis.max <= answer.to_ms) return undefined;
+        const label = `Forecast by ${modelName(maker.model)}`;
+        return { from: answer.to_ms, to: view.axis.max, label };
+    });
 
     function onChartClick(params: { componentType?: string; data?: unknown }) {
         const id = overlayRunId(params);
@@ -324,9 +345,12 @@
             <FanChart
                 id="service"
                 series={chart}
+                {stepMs}
                 name="measured"
                 unit={numberOf(number).unit}
-                height={320}
+                height={350}
+                named={future}
+                marks={future ? [{ at: future.from, label: 'now' }] : []}
                 {overlay}
                 overlayRows={2}
                 axis={view?.axis}
@@ -337,7 +361,18 @@
             />
         </div>
         {#if cut}<p class="dim" data-testid="service-cut">{cut}</p>{/if}
-        <ChartLegend id="service" items={legend} />
+        <div class="legends">
+            <div>
+                <h3>Measured</h3>
+                <ChartLegend id="service-measured" items={measuredLegend} />
+            </div>
+            {#each predicted as heading (heading)}
+                <div>
+                    <h3>{heading}</h3>
+                    <ChartLegend id="service-predicted" items={predictedLegend} />
+                </div>
+            {/each}
+        </div>
         {#if runs.length > 0}
             <p class="dim">Tests in this time, by how they ended. The line is the start:</p>
             <ChartLegend
@@ -345,15 +380,24 @@
                 items={[...outcomeLineLegend(tokens), groupLegend(tokens)]}
             />
         {/if}
-        <p>
+        <p data-testid="service-measured">
+            <SourceBadge model={null} />
             {numberOf(number).about}
-            <span data-testid="service-heading">{ahead}</span>
+            {answer ? lastText(number, answer) : ''}
         </p>
+        <p class="dim" data-testid="service-step">{stepText(stepMs)}</p>
+        {#if ahead && maker}
+            <p data-testid="service-predicted">
+                <SourceBadge model={maker.model} />
+                {ahead}
+                {fallback}
+                <a href={FORECAST_GUIDE_URL}>How Tumult predicts</a>
+            </p>
+        {/if}
         {#if tooLittle}<p data-testid="service-too-little">{tooLittle}</p>{/if}
         {#if forecastError}
             <State kind="error">There is no forecast now. {forecastError}</State>
         {/if}
-        {#if maker}<p class="dim" data-testid="service-model">{maker}</p>{/if}
         {#if compared && compared.runs.length > 0}
             <h3>What {service} did while a test ran</h3>
             <div class="table-frame ruled" data-scroll>
@@ -389,7 +433,12 @@
                                     {farthestText(number, run)}
                                 </td>
                                 <td class="num" data-label="Expected then">
-                                    {expectedText(number, run)}
+                                    <div>
+                                        {expectedText(number, run)}
+                                        {#if run.farthest && run.provenance}
+                                            <div><SourceBadge model={run.provenance.model} /></div>
+                                        {/if}
+                                    </div>
                                 </td>
                                 <td class="num" data-label="Readings outside">
                                     {outsideText(run)}
@@ -408,6 +457,7 @@
                     The tests that left the band are first, then the newest. {compared.more_runs}
                     more {compared.more_runs === 1 ? 'test is' : 'tests are'} not compared.
                 {/if}
+                {runFallback}
             </p>
         {/if}
     {/if}
@@ -448,6 +498,15 @@
     }
     .lead .btn {
         padding: var(--space-1) var(--space-3);
+        font-size: var(--font-size-sm);
+    }
+    .legends {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 var(--space-6);
+    }
+    .legends h3 {
+        margin: var(--space-2) 0 0;
         font-size: var(--font-size-sm);
     }
     h3 {

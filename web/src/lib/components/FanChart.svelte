@@ -3,11 +3,14 @@
     // quantile bands (the transparent-lower-series trick), with optional
     // fault windows (markArea), objective thresholds (horizontal markLine)
     // and moment marks (vertical markLine, e.g. peak and recovery). Bands
-    // are drawn widest first so narrower ones sit on top.
+    // are drawn widest first so narrower ones sit on top. With `stepMs` each
+    // value is level over the step it covers, from its own time on.
     import { onMount } from 'svelte';
     import type { EChartsCoreOption } from '#lib/echarts.js';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
-    import type { experimentOverlay } from '#lib/overlays.js';
+    import { fmtTs } from '#lib/api.js';
+    import type { groupedOverlay } from '#lib/overlays.js';
+    import { held, stepAt } from '#lib/steps.js';
     import { strong, swatch, tip, tipFormatter } from '#lib/tooltip.js';
     import EChart from './EChart.svelte';
 
@@ -27,7 +30,9 @@
 
     let {
         series,
+        stepMs,
         windows = [],
+        named,
         thresholds = [],
         marks = [],
         name = 'observed',
@@ -42,7 +47,11 @@
         label = 'Observed series with its forecast and quantile band',
     }: {
         series: FanSeries;
+        /** How long a value covers, when it is all that happened in that time. */
+        stepMs?: number;
         windows?: { from: number; to: number; color?: string }[];
+        /** A time that has a name of its own above the plot, on a light background. */
+        named?: { from: number; to: number; label: string };
         thresholds?: { value: number; label?: string }[];
         marks?: { at: number; label?: string }[];
         /** What the observed line is called in the tooltip. */
@@ -50,8 +59,8 @@
         unit?: string;
         height?: number;
         id?: string;
-        /** One more series over the chart, such as the runs of `experimentOverlay`. */
-        overlay?: ReturnType<typeof experimentOverlay>;
+        /** One more series over the chart, such as the runs of `groupedOverlay`. */
+        overlay?: ReturnType<typeof groupedOverlay>;
         /** How many rows of names the overlay has above the plot. */
         overlayRows?: number;
         /** The ends of the time axis, when they are not those of the series. */
@@ -73,14 +82,20 @@
     const MARK_LINE = 14;
     // The names of the runs of an overlay stand on one line of their own.
     const RUN_NAMES = 16;
+    /** The lines of the overlay, over which the marks have theirs. */
+    const overlayPx = $derived(overlay ? overlayRows * RUN_NAMES : 0);
 
     function pairs(values: (number | null)[]): [number, number | null][] {
+        if (stepMs) return held(series.ts, values, stepMs);
         return series.ts.map((x, i) => [x, values[i] ?? null]);
     }
+
+    const step = $derived(stepMs ? ('end' as const) : undefined);
 
     /** The observed line. A reading with a gap on both sides is no line, so it
         is a dot of its own. */
     function readings(values: (number | null)[]) {
+        if (stepMs) return pairs(values);
         const there = (i: number) => values[i] != null;
         return pairs(values).map((point, i) =>
             there(i) && !there(i - 1) && !there(i + 1)
@@ -92,6 +107,7 @@
     interface TipRow {
         color?: unknown;
         seriesName?: string;
+        axisValue?: unknown;
         axisValueLabel?: string;
         value?: unknown;
     }
@@ -118,6 +134,39 @@
         return tip(rows[0]?.axisValueLabel, ...lines);
     };
 
+    /** The values of the step under the pointer, and the time it covers. A point
+        may be the end of the step before, so they are read from the series. */
+    const stepTip = (params: unknown) => {
+        const rows = (Array.isArray(params) ? params : [params]) as TipRow[];
+        const i = stepAt(series.ts, Number(rows[0]?.axisValue));
+        const from = series.ts[i];
+        if (from === undefined || !stepMs) return pointTip(params);
+        const covered = `${fmtTs(from * 1e6)} to ${fmtTs((from + stepMs) * 1e6)}`;
+        const valueOf = (row: TipRow) =>
+            (row.seriesName === name ? series.observed : series.median)?.[i];
+        return pointTip(
+            rows.map((row) => ({ ...row, axisValueLabel: covered, value: valueOf(row) })),
+        );
+    };
+
+    /** The name ends where the time does, so it stays in the chart on a phone. */
+    const namedArea = ({ from, to, label }: { from: number; to: number; label: string }) => [
+        {
+            name: label,
+            xAxis: from,
+            // Thinned out as a colour: a label takes the opacity of its area over.
+            itemStyle: { color: `${t.accent}14` },
+            label: {
+                position: ['100%', -(5 + overlayPx + marks.length * MARK_LINE)],
+                align: 'right',
+                verticalAlign: 'bottom',
+                color: t.text,
+                fontSize: t.font.size.xs,
+            },
+        },
+        { xAxis: to },
+    ];
+
     const option: EChartsCoreOption = $derived.by(() => {
         const bands = [...(series.bands ?? [])].sort((a, b) => b.level - a.level);
         const bandSeries = bands.flatMap((b, i) => {
@@ -128,6 +177,7 @@
                     name: `q${b.level}-lower`,
                     type: 'line',
                     data: pairs(b.lower),
+                    step,
                     stack,
                     lineStyle: { opacity: 0 },
                     symbol: 'none',
@@ -137,11 +187,13 @@
                 {
                     name: `${Math.round(b.level * 100)} % band`,
                     type: 'line',
-                    data: series.ts.map((x, j) => {
-                        const lo = b.lower[j];
-                        const hi = b.upper[j];
-                        return [x, lo == null || hi == null ? null : hi - lo];
-                    }),
+                    data: pairs(
+                        b.upper.map((hi, j) => {
+                            const lo = b.lower[j];
+                            return lo == null || hi == null ? null : hi - lo;
+                        }),
+                    ),
+                    step,
                     stack,
                     lineStyle: { opacity: 0 },
                     symbol: 'none',
@@ -155,20 +207,24 @@
             name,
             type: 'line',
             data: readings(series.observed),
+            step,
             lineStyle: { color: t.text, width: 1.6 },
             itemStyle: { color: t.text },
             symbol: 'none',
             markArea:
-                windows.length > 0
+                windows.length > 0 || named
                     ? {
                           silent: true,
-                          data: windows.map((w) => [
-                              {
-                                  xAxis: w.from,
-                                  itemStyle: { color: w.color ?? t.warn, opacity: 0.12 },
-                              },
-                              { xAxis: w.to },
-                          ]),
+                          data: [
+                              ...windows.map((w) => [
+                                  {
+                                      xAxis: w.from,
+                                      itemStyle: { color: w.color ?? t.warn, opacity: 0.12 },
+                                  },
+                                  { xAxis: w.to },
+                              ]),
+                              ...(named ? [namedArea(named)] : []),
+                          ],
                       }
                     : undefined,
             markLine:
@@ -190,7 +246,7 @@
                               ...marks.map((m, i) => ({
                                   name: m.label ?? '',
                                   xAxis: m.at,
-                                  label: { distance: 5 + i * MARK_LINE },
+                                  label: { distance: 5 + overlayPx + i * MARK_LINE },
                                   lineStyle: { color: t.accent, type: 'dotted' },
                               })),
                           ],
@@ -203,13 +259,14 @@
                       name: 'forecast',
                       type: 'line',
                       data: pairs(series.median),
+                      step,
                       lineStyle: { color: t.accent, width: 1.6, type: 'dashed' },
                       itemStyle: { color: t.accent },
                       symbol: 'none',
                   },
               ]
             : [];
-        const names = marks.length * MARK_LINE + (overlay ? overlayRows * RUN_NAMES : 0);
+        const names = (marks.length + (named ? 1 : 0)) * MARK_LINE + overlayPx;
         return {
             // Room above the plot for the names, and for the unit over them.
             grid: {
@@ -218,7 +275,7 @@
                 top: 24 + names,
                 bottom: 28,
             },
-            tooltip: { trigger: 'axis', formatter: tipFormatter(pointTip) },
+            tooltip: { trigger: 'axis', formatter: tipFormatter(stepMs ? stepTip : pointTip) },
             xAxis: { type: 'time', axisLabel: { hideOverlap: true }, ...axis },
             yAxis: {
                 type: 'value',

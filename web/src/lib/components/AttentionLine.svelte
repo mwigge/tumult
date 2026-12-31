@@ -3,14 +3,18 @@
     // limit, with a link to the page that says more. Nothing when all is as
     // usual.
     import { api } from '#lib/api.js';
-    import { attentionText } from '#lib/odd.js';
+    import { attentionModel, attentionText } from '#lib/odd.js';
+    import type { OddBehaviour } from '#lib/types.js';
+    import SourceBadge from './SourceBadge.svelte';
 
-    let text = $state<string | null>(null);
+    let answer = $state<OddBehaviour | null>(null);
+    const text = $derived(answer ? attentionText(answer) : null);
+    const model = $derived(answer ? attentionModel(answer) : null);
     let error = $state<string | null>(null);
 
     $effect(() => {
         api.oddBehaviour()
-            .then((found) => (text = attentionText(found)))
+            .then((found) => (answer = found))
             .catch((e: unknown) => (error = e instanceof Error ? e.message : String(e)));
     });
 </script>
@@ -20,6 +24,7 @@
 {:else if text}
     <p class="attention" data-testid="attention">
         <span aria-hidden="true">!</span>
+        {#if model}<SourceBadge {model} />{/if}
         {text}
         <a href="/metrics">See Metrics</a>
     </p>
@@ -34,7 +39,7 @@
         font-size: var(--font-size-sm);
         overflow-wrap: anywhere;
     }
-    span {
+    .attention > span[aria-hidden] {
         margin-right: var(--space-1);
         font-weight: var(--font-weight-bold);
     }

@@ -127,6 +127,22 @@
       "display": "inline",
       "margin": "0px 4px 0px 0px"
     },
+    "div.shell > main[main].main > p[paragraph].attention > span.source": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "inline-block",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "999px",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > p[paragraph].attention > span.source > i.predicted": {
+      "display": "inline-block",
+      "border-top": "2px dashed rgb(94, 177, 239)",
+      "margin": "0px 4px 0px 0px"
+    },
     "div.shell > main[main].main > p[paragraph].attention > a[link] \"See Metrics\"": {
       "color": "rgb(94, 177, 239)",
       "display": "inline"

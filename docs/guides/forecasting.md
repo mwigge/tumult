@@ -145,6 +145,10 @@ A model knows only the range you chose. Does your traffic have a rhythm of
 day and night? Choose 7 or 14 days: the built-in model must see a pattern
 three times before it uses it.
 
+The line is made of level pieces. Each piece is one reading, over the time it
+covers. A test that begins within a piece changes the whole piece, so the line
+can rise a little before the mark of the test.
+
 How a test is compared:
 
 | Question | Answer |
@@ -153,6 +157,7 @@ How a test is compared:
 | Compared with what? | A band of its own, from the readings before the test began. It needs 20 of them |
 | When did the service leave the band? | When one reading was farther out than the band is wide, or when more than half of six or more were outside on one side |
 | And in a short test? | With fewer than six readings, most of them a little outside, the page says "too short to tell" |
+| And one failed request? | It is no problem. The band of the errors has room for at least one request more than usual in each step: with 50 requests in 10 seconds, that is 2 % |
 | Does the forecast learn from the time of a test? | No, unless fewer than eight readings would be left |
 | What does **Look closer** show? | The time around the test that left the band. Readings far away are cut off there, so that you see the band |
 | Was the test the cause? | The page cannot know. It says when another test ran at that time |
