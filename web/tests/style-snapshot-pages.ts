@@ -22,6 +22,7 @@ import type {
     Span,
     Webhook,
 } from '../src/lib/types';
+import { runBands, runWindows, SERVICES, withForecast } from './service-data';
 import { bodies, HOUR_NS, NOW_MS, NOW_NS } from './chart-theme-data';
 import {
     alertList,
@@ -720,7 +721,7 @@ export const PAGES: SnapshotPage[] = [
         name: 'overview',
         path: '/',
         heading: 'Overview',
-        api: charts('/api/overview'),
+        api: { ...charts('/api/overview'), '/api/odd-behaviour': ODD },
     },
     {
         name: 'resilience',
@@ -736,7 +737,7 @@ export const PAGES: SnapshotPage[] = [
         name: 'performance',
         path: '/performance?target=checkout&env=demo',
         heading: 'Performance',
-        api: { ...charts('/api/perf', '/api/perf/checkout'), '/api/odd-behaviour': ODD },
+        api: charts('/api/perf', '/api/perf/checkout'),
     },
     { name: 'scores', path: '/scores', heading: 'Scores', api: charts('/api/scores/tree') },
     {
@@ -968,7 +969,14 @@ export const PAGES: SnapshotPage[] = [
         name: 'metrics',
         path: '/metrics?name=requests',
         heading: 'Metrics',
-        api: charts('/api/metrics/catalog', '/api/metrics/query', '/api/experiments/windows'),
+        api: {
+            ...charts('/api/metrics/catalog', '/api/metrics/query'),
+            '/api/odd-behaviour': ODD,
+            '/api/metrics/services': SERVICES,
+            '/api/experiments/windows': runWindows(NOW_MS),
+            '/api/forecast': withForecast(NOW_MS),
+            '/api/forecast/runs': runBands(NOW_MS),
+        },
     },
     { name: 'starmap', path: '/starmap', heading: 'Star Map', api: { '/api/starmap': starmap } },
     { name: 'ask', path: '/ask', heading: 'Ask', api: {} },

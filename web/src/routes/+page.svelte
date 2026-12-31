@@ -7,6 +7,7 @@
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { LegendItem } from '#lib/legend.js';
     import { outcomeBarLegend, outcomeBars } from '#lib/overlays.js';
+    import AttentionLine from '#lib/components/AttentionLine.svelte';
     import ChartLegend from '#lib/components/ChartLegend.svelte';
     import KpiCard from '#lib/components/KpiCard.svelte';
     import RangeSwitch from '#lib/components/RangeSwitch.svelte';
@@ -151,6 +152,8 @@
         <RangeSwitch value={range} onchange={setRange} />
     </div>
 </PageHeader>
+
+<AttentionLine />
 
 {#if error}
     <State kind="error" panel>Failed to load overview: {error}</State>

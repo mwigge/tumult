@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
     aheadNumbers,
     aheadTitle,
+    attentionText,
     comparedText,
     hasMadeUp,
     missingText,
@@ -139,6 +140,22 @@ describe('what was compared', () => {
         expect(hasMadeUp(real)).toBe(false);
         expect(hasMadeUp({ ...real, ahead: [ahead(), ahead({ made_up: true })] })).toBe(true);
         expect(hasMadeUp({ ...real, odd: [odd({ made_up: true })] })).toBe(true);
+    });
+
+    test('has one line for the Overview, and none when all is as usual', () => {
+        const possible = ahead({ reach: { state: 'possible', day_ns: NOON } });
+        expect(attentionText(answer({ ahead: [possible] }))).toBeNull();
+        expect(attentionText(answer({ odd: [odd()], odd_total: 1 }))).toBe(
+            'checkout answered slower than usual.',
+        );
+        const past = ahead({ reach: { state: 'past', day_ns: null } });
+        expect(attentionText(answer({ ahead: [past], odd: [odd()], odd_total: 60 }))).toBe(
+            'checkout is past its limit of 475 ms, and 60 more.',
+        );
+        const madeUp = answer({ odd: [odd({ made_up: true })], odd_total: 1 });
+        expect(attentionText(madeUp)).toBe(
+            'checkout answered slower than usual. These numbers are made up for this demo.',
+        );
     });
 
     test('says how much is missing in days', () => {

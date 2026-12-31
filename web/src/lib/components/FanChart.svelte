@@ -7,6 +7,7 @@
     import { onMount } from 'svelte';
     import type { EChartsCoreOption } from '#lib/echarts.js';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
+    import type { experimentOverlay } from '#lib/overlays.js';
     import { strong, swatch, tip, tipFormatter } from '#lib/tooltip.js';
     import EChart from './EChart.svelte';
 
@@ -33,6 +34,9 @@
         unit = '',
         height = 260,
         id,
+        overlay = null,
+        axis,
+        onclick,
         label = 'Observed series with its forecast and quantile band',
     }: {
         series: FanSeries;
@@ -44,6 +48,11 @@
         unit?: string;
         height?: number;
         id?: string;
+        /** One more series over the chart, such as the runs of `experimentOverlay`. */
+        overlay?: ReturnType<typeof experimentOverlay>;
+        /** The ends of the time axis, when they are not those of the series. */
+        axis?: { min: number; max: number };
+        onclick?: (params: { componentType?: string; data?: unknown }) => void;
         /** Accessible name of the chart. */
         label?: string;
     } = $props();
@@ -56,9 +65,22 @@
     // Each mark has its name on a line of its own above the plot, and the unit
     // is above them all: on a phone they are too close to stand side by side.
     const MARK_LINE = 14;
+    // The names of the runs of an overlay stand on one line of their own.
+    const RUN_NAMES = 16;
 
     function pairs(values: (number | null)[]): [number, number | null][] {
         return series.ts.map((x, i) => [x, values[i] ?? null]);
+    }
+
+    /** The observed line. A reading with a gap on both sides is no line, so it
+        is a dot of its own. */
+    function readings(values: (number | null)[]) {
+        const there = (i: number) => values[i] != null;
+        return pairs(values).map((point, i) =>
+            there(i) && !there(i - 1) && !there(i + 1)
+                ? { value: point, symbol: 'circle', symbolSize: 4 }
+                : point,
+        );
     }
 
     interface TipRow {
@@ -126,7 +148,7 @@
             id: 'observed',
             name,
             type: 'line',
-            data: pairs(series.observed),
+            data: readings(series.observed),
             lineStyle: { color: t.text, width: 1.6 },
             itemStyle: { color: t.text },
             symbol: 'none',
@@ -181,19 +203,21 @@
                   },
               ]
             : [];
+        const top = 24 + marks.length * MARK_LINE;
         return {
-            grid: { left: 48, right: 16, top: 24 + marks.length * MARK_LINE, bottom: 28 },
+            // Room for the unit above the plot, and above it for the names of runs.
+            grid: { left: 48, right: 16, top: top + (overlay ? RUN_NAMES : 0), bottom: 28 },
             tooltip: { trigger: 'axis', formatter: tipFormatter(pointTip) },
-            xAxis: { type: 'time', axisLabel: { hideOverlap: true } },
+            xAxis: { type: 'time', axisLabel: { hideOverlap: true }, ...axis },
             yAxis: {
                 type: 'value',
                 name: unit,
                 nameGap: 10 + marks.length * MARK_LINE,
                 scale: true,
             },
-            series: [...bandSeries, observed, ...median],
+            series: [...bandSeries, observed, ...median, ...(overlay ? [overlay] : [])],
         };
     });
 </script>
 
-<EChart {option} {height} {id} {label} />
+<EChart {option} {height} {id} {label} {onclick} />

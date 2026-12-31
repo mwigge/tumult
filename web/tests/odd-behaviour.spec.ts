@@ -14,7 +14,7 @@ const me = (role: string) => ({
     env_scopes: [],
 });
 
-async function openPerformance(page: Page, answer: OddBehaviour | null) {
+async function openMetrics(page: Page, answer: OddBehaviour | null) {
     await page.route('**/api/**', async (route) => {
         const path = new URL(route.request().url()).pathname;
         if (path === '/api/odd-behaviour' && answer === null) {
@@ -24,18 +24,19 @@ async function openPerformance(page: Page, answer: OddBehaviour | null) {
         const bodies: Record<string, unknown> = {
             '/api/me': me('viewer'),
             '/api/odd-behaviour': answer,
-            '/api/perf': { targets: [], range: '30d', as_of_ns: 1 },
+            '/api/metrics/services': { range: '1h', services: [], notice: null },
+            '/api/metrics/catalog': { metrics: [] },
         };
         await route.fulfill({ json: bodies[path] ?? {} });
     });
-    await page.goto('/performance');
-    await expect(page.getByTestId('empty')).toBeVisible();
+    await page.goto('/metrics');
+    await expect(page.getByText('No service answered a request')).toBeVisible();
 }
 
 test('something odd is said in plain words, then in numbers, with the runs beside it', async ({
     page,
 }) => {
-    await openPerformance(page, ODD);
+    await openMetrics(page, ODD);
 
     const odd = page.getByTestId('odd-time');
     // The name of a service is text, whatever it holds.
@@ -51,7 +52,7 @@ test('something odd is said in plain words, then in numbers, with the runs besid
 });
 
 test('a service on its way to a limit has a day, a range and its SLO', async ({ page }) => {
-    await openPerformance(page, ODD);
+    await openMetrics(page, ODD);
 
     const limit = page.getByTestId('odd-limit');
     await expect(limit).toHaveCount(1);
@@ -69,7 +70,7 @@ test('a service on its way to a limit has a day, a range and its SLO', async ({ 
 test('a series with too little history says how many days are missing and no more', async ({
     page,
 }) => {
-    await openPerformance(page, { ...NOTHING_ODD, too_little: ODD.too_little });
+    await openMetrics(page, { ...NOTHING_ODD, too_little: ODD.too_little });
 
     await page.getByText('1 series has too little history: 3 weeks are needed').click();
     await expect(page.getByTestId('odd-missing')).toContainText(
@@ -79,11 +80,11 @@ test('a series with too little history says how many days are missing and no mor
 });
 
 test('with no connected tool there is no panel, and a failure is said', async ({ page }) => {
-    await openPerformance(page, NOTHING_ODD);
+    await openMetrics(page, NOTHING_ODD);
     await expect(page.getByTestId('odd')).toHaveCount(0);
 
     await page.unrouteAll();
-    await openPerformance(page, null);
+    await openMetrics(page, null);
     await expect(page.getByRole('alert')).toContainText('Failed to look for odd behaviour');
 });
 
@@ -199,12 +200,12 @@ test('a test that ran before the incident is there to run again', async ({ page 
 });
 
 test('made-up numbers of a demo are called so', async ({ page }) => {
-    await openPerformance(page, ODD);
+    await openMetrics(page, ODD);
     await expect(page.getByTestId('odd-made-up')).toHaveCount(0);
 
     await page.unrouteAll();
     const odd = ODD.odd.map((one) => ({ ...one, made_up: true }));
-    await openPerformance(page, { ...ODD, odd });
+    await openMetrics(page, { ...ODD, odd });
     await expect(page.getByTestId('odd-made-up')).toContainText(
         'The numbers of the services that begin with made-up are made up for this demo.',
     );

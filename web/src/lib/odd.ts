@@ -1,4 +1,4 @@
-// The panel of odd behaviour on the page Performance: how an odd time, a
+// The panel of odd behaviour on the page Metrics: how an odd time, a
 // forecast and a series with too little history read. Plain words come first,
 // then the numbers. A name comes from another tool and stays text.
 
@@ -111,4 +111,18 @@ export function comparedText(answer: OddBehaviour): string | null {
 export function missingText(row: OutsideSeries & { hours_missing: number }): string {
     const days = Math.ceil(row.hours_missing / HOURS_OF_A_DAY);
     return `${row.service}, ${seriesName(row.series)}: ${days} more day${days === 1 ? '' : 's'}`;
+}
+
+/** What needs attention, in one line: the first thing, and how many more there
+    are. `null` when all is as usual. */
+export function attentionText(answer: OddBehaviour): string | null {
+    const limits = urgent(answer.ahead);
+    const count = limits.length + answer.odd_total;
+    const [limit] = limits;
+    const [odd] = answer.odd;
+    const first = limit ? aheadTitle(limit) : odd ? oddTitle(odd) : null;
+    if (first === null) return null;
+    const rest = count > 1 ? `, and ${count - 1} more` : '';
+    const madeUp = [...limits, ...answer.odd].every((row) => row.made_up);
+    return `${first}${rest}.${madeUp ? ' These numbers are made up for this demo.' : ''}`;
 }

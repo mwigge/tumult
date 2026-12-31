@@ -13,8 +13,10 @@
     import type { EChartsCoreOption } from '#lib/echarts.js';
     import { experimentOverlay, labelGap, outcomeLineLegend, overlayRunId } from '#lib/overlays.js';
     import { RANGE_SECONDS, rangeAxis } from '#lib/ranges.js';
+    import OddBehaviour from '#lib/components/OddBehaviour.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
+    import ServiceNumbers from '#lib/components/ServiceNumbers.svelte';
     import State from '#lib/components/State.svelte';
 
     const INTERVALS = ['5m', '1h', '1d'];
@@ -174,11 +176,17 @@
     }
 </script>
 
-<PageHeader title="Metrics">
-    {#if selected}
-        <Badge tone="neutral" label={selected.types[0]} />
-    {/if}
+<PageHeader title="Metrics" />
+
+<OddBehaviour />
+
+<ServiceNumbers />
+
+<Panel title="All metrics" tag="section">
     <div class="controls">
+        {#if selected}
+            <Badge tone="neutral" label={selected.types[0]} />
+        {/if}
         <select
             aria-label="Metric"
             value={filters.name}
@@ -223,9 +231,6 @@
         </select>
         <RangeSwitch value={filters.range} onchange={(r) => setFilter('range', r)} />
     </div>
-</PageHeader>
-
-<Panel>
     {#if error}
         <State kind="error">Failed to load metric: {error}</State>
     {:else if catalog === null || (filters.name && result === null)}
@@ -267,9 +272,9 @@
         font-size: var(--font-size-xs);
     }
     .controls {
-        margin-left: auto;
         display: flex;
         gap: var(--space-2);
+        margin-bottom: var(--space-3);
         flex-wrap: wrap;
         align-items: center;
     }
