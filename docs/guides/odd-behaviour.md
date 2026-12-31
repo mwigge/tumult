@@ -64,6 +64,9 @@ The **Overview** has one line about it, with a link:
 
 ## How an hour is compared
 
+Nothing here is predicted. Tumult compares what was measured with what was
+measured before.
+
 | Word | Meaning |
 |---|---|
 | Usual | The median of the same hour of the same weekday in the four weeks before. Three of them must be there |
@@ -121,7 +124,8 @@ another noise than these, so your numbers will differ.
 ## The next seven days
 
 Tumult takes the slowest hour of each of the last 28 days and forecasts seven
-days with the [built-in model](forecasting.md#the-two-models), also when
+days. This part is predicted, always by the
+[built-in model](forecasting.md#the-two-models), also when
 [Timestral](turn-on-timestral.md) is on. 21 whole days must be there.
 Each value has a range that is made to hold 8 of 10 days.
 

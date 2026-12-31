@@ -58,8 +58,8 @@ In **Your services**, choose:
 | Time | **1h** |
 | **Show forecast** | On. It is on when you open the page |
 
-**You should see:** a line, and at its right end a dashed line in a shaded
-band.
+**You should see:** a solid line up to a line "now", and after it a dashed line
+in a shaded band. The solid line is **measured**. The rest is **predicted**.
 
 ![The panel Your services with demo-app: the measured line, the dashed line and the band](../images/3.2.0/screenshots/metrics-forecast-built-in.png)
 
@@ -67,13 +67,13 @@ band.
 
 | In the chart | It says |
 |---|---|
-| Solid line | What was measured. Each reading covers 10 seconds |
-| Dashed line | What is expected in the next 15 minutes |
-| Shaded band | Where 8 of 10 readings should be |
+| Solid line | Measured. Each reading covers 10 seconds |
+| Dashed line | Predicted: what is expected in the next 15 minutes |
+| Shaded band | Predicted: where 8 of 10 readings should be |
 
-**You should see:** a sentence under the chart that says the same in words,
-such as "It stays about the same: in 15 minutes about 117 ms is expected, and
-8 of 10 readings from 104 to 131 ms."
+**You should see** the same in words under the chart. First what was measured,
+such as a last reading of 112 ms. Then what is predicted, such as about 117 ms
+in 15 minutes, and 8 of 10 readings from 104 to 131 ms.
 
 `make demo` has run some tests already, so there may be a peak and a bold
 sentence about it. Your own test comes next.
@@ -113,14 +113,16 @@ The table under the chart has the same facts for up to five tests:
 |---|---|
 | How it did | **slower than expected**, **as expected**, or **too short to tell** |
 | Farthest reading | The reading that was farthest from the band |
-| Expected then | The band at that moment |
+| Expected then | The band at that moment. It is predicted, and a badge says by which model |
 | Readings outside | How many readings of the test were outside, of how many |
 
 It may add "2 other tests ran at that time". Then any of them can be the cause.
 
 ## 7. Read who made the forecast
 
-**You should see**, under the chart: "Forecast by the built-in model."
+**You should see** the badge **predicted by the built-in model** beside the
+prediction, and "Forecast by the built-in model" in the chart after the line
+"now".
 
 That is the default. To use the larger model, [turn on Timestral](turn-on-timestral.md).
 

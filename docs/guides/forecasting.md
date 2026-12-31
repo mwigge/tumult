@@ -12,7 +12,21 @@ A forecast says where a number of your service is heading, and how far off a
 reading may be. With it you see two things: what comes next, and when a test
 pushed the service out of what was expected.
 
-![The page Metrics: the measured line of demo-app goes on as dashes inside a shaded band, and a sentence says who made the forecast](../images/3.2.0/screenshots/metrics-forecast-built-in.png)
+Some numbers in Tumult are measured, and some are predicted by a model. A badge
+tells you which:
+
+| You see | Badge | Which model |
+|---|---|---|
+| The solid line on **Metrics**, left of the line "now" | measured | None |
+| The dashed line and its band, right of "now" | predicted by the built-in model, or predicted by Timestral | Timestral when you [turned it on](turn-on-timestral.md) and it answered. Else the built-in model |
+| "Expected then" and the band of a past test | The same two | The same rule, for each test on its own |
+| The usual range on [the page of a run](run-impact.md) | None. A line under the charts names the model | As for the dashed line |
+| "Will reach its limit", on **Metrics** and **Overview** | predicted by the built-in model | Always the built-in model |
+| "Usual at this hour", in **Odd behaviour and limits** | None. It is a comparison with the same hour of the four weeks before | None |
+
+Tumult names Timestral only where Timestral made the number.
+
+![The page Metrics: the measured line of demo-app ends at the line now, and goes on as predicted dashes inside a band](../images/3.2.0/screenshots/metrics-forecast-built-in.png)
 
 You need to set up nothing. Tumult has a model built in. A larger one, the
 forecast service with the model Timestral, is optional.
@@ -29,15 +43,16 @@ forecast service with the model Timestral, is optional.
 | In the chart | It says |
 |---|---|
 | Solid line | What was measured |
+| Line "now" | Here the measured part ends. What comes after it is predicted |
 | Dashed line | What is expected. Half of the readings should be above it, and half below |
 | Shaded band | Where 8 of 10 readings should be. It is called an 80 % band |
 
 An example, from the demo:
 
-```text
-The last reading is 112 ms. It stays about the same: in 15 minutes about
-117 ms is expected, and 8 of 10 readings from 104 to 131 ms.
-```
+| Part | In words |
+|---|---|
+| Measured | The last reading is 112 ms |
+| Predicted | In 15 minutes about 117 ms, and 8 of 10 readings from 104 to 131 ms |
 
 - A reading of 125 ms is as expected.
 - A reading of 135 ms is a little outside. That is nothing yet: 2 of 10
@@ -53,24 +68,24 @@ means that it was not, or that the forecast looks far ahead.
 ```mermaid
 flowchart TD
     accTitle: From a page to a forecast
-    accDescr: You open the page Metrics or the page of a run. Tumult reads the readings from the lake. When the forecast service is turned on and answers, Timestral makes the forecast. When it is off, or does not answer, the built-in model makes it. The page draws the band and says who made it.
+    accDescr: You open the page Metrics or the page of a run. Tumult reads the readings from the lake. When the forecast service is turned on and answers, Timestral makes the forecast. When it is off, or does not answer, the built-in model makes it. The page draws the band, and a badge says who made it.
     open[You open Metrics<br/>or the page of a run] --> read[Tumult reads the<br/>readings in the lake]
     read --> on{Is the forecast<br/>service turned on?}
     on -->|no| built[Built-in model]
     on -->|yes| answers{Does it answer?}
     answers -->|yes| timestral[Timestral]
     answers -->|no| built
-    built --> page[The band, and a sentence<br/>that says who made it]
+    built --> page[The band, and a badge<br/>that says who made it]
     timestral --> page
 ```
 
 So there is always a forecast, and the page always says who made it:
 
-| The page Metrics says | It means |
+| Badge on the page Metrics | It means |
 |---|---|
-| Forecast by the built-in model. | The forecast service is not turned on. This is the default |
-| Forecast by Timestral, the forecast service. | It is on, and it answered |
-| The forecast service did not answer, so the built-in model made this forecast. | It is on, and it is away or busy. See [what to do](turn-on-timestral.md#it-does-not-work) |
+| predicted by the built-in model | The forecast service is not turned on. This is the default |
+| predicted by Timestral | It is on, and it answered |
+| predicted by the built-in model, with the sentence "The forecast service did not answer, so the built-in model made this forecast." | It is on, and it is away or busy. See [what to do](turn-on-timestral.md#it-does-not-work) |
 
 ## The two models
 

@@ -110,8 +110,8 @@ there is a price: a small slowdown in a short test reads "too short to tell".
 Compare both models on your own service:
 
 1. [Turn on Timestral](turn-on-timestral.md). Open **Metrics**, choose the
-   service, and write down the sentence under the chart: the expected value,
-   and the range of 8 of 10 readings.
+   service, and write down what is predicted under the chart: the expected
+   value, and the range of 8 of 10 readings. The badge says by which model.
 2. Turn it off, load the page again, and write down the same.
 3. Wait until that time is over. Read on the chart what really came.
 4. Do it for a calm hour and for a busy one. One try says little: do ten or

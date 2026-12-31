@@ -62,9 +62,10 @@ docker exec tumult-kronika-tumultd curl -s http://forecastd:8700/healthz
 ```
 
 **You should see** `"status": "ok"` and `"model": "timestral"`. Now load
-**Metrics** again.
+**Metrics** again. The badge beside the prediction says **predicted by
+Timestral**.
 
-![The page Metrics with the sentence Forecast by Timestral, the forecast service](../images/3.2.0/screenshots/metrics-forecast-timestral.png)
+![The page Metrics with the badge predicted by Timestral](../images/3.2.0/screenshots/metrics-forecast-timestral.png)
 
 ### Turn it off
 
@@ -143,8 +144,8 @@ curl -s http://127.0.0.1:8700/forecast -H 'content-type: application/json' \
 ```
 
 **You should see** `quantiles` with two groups of three numbers: the lower
-edge, the expected value and the upper edge. Now load **Metrics** again. It
-says "Forecast by Timestral, the forecast service."
+edge, the expected value and the upper edge. Now load **Metrics** again. The
+badge beside the prediction says **predicted by Timestral**.
 
 ### Turn it off
 
@@ -251,7 +252,7 @@ the volume with the model too.
 
 ## It does not work
 
-Look at the sentence under the chart first, then at the log of the service:
+Look at the badge and the text under the chart first, then at the log of the service:
 
 | Where | Its log |
 |---|---|
@@ -263,9 +264,9 @@ Look at the sentence under the chart first, then at the log of the service:
 
 | You see | Why | Do this |
 |---|---|---|
-| "Forecast by the built-in model." | `tumultd` has no address of the service | Set `TUMULTD_FORECAST_URL` and start `tumultd` again |
+| The badge **predicted by the built-in model**, and no other sentence | `tumultd` has no address of the service | Set `TUMULTD_FORECAST_URL` and start `tumultd` again |
 | "The forecast service did not answer, so the built-in model made this forecast." | The service is still loading, is down, or the address is wrong | Do the check above. When it answers, wait 30 seconds and load the page again: `tumultd` leaves a service that failed alone for that long |
-| "Forecast by Timestral", but you stopped the service | You see a stored answer. On the range of 1 hour it can stay for a minute | Choose another range, or load the page again in a minute. See [stored answers](forecast-sidecar.md#stored-answers) |
+| The badge **predicted by Timestral**, but you stopped the service | You see a stored answer. On the range of 1 hour it can stay for a minute | Choose another range, or load the page again in a minute. See [stored answers](forecast-sidecar.md#stored-answers) |
 | `tumultd` does not start, and the error begins with `TUMULTD_FORECAST_URL:` | The address is not an `http` or `https` URL | Correct it, such as `http://127.0.0.1:8700` |
 | `startup.failed` in the log, and an error about a download | The container does not reach `huggingface.co` | Open the network for the first start, or [bring the files yourself](forecast-sidecar.md#a-host-without-internet) |
 | `startup.failed` with `hash to ..., not the pinned ...` | The files are not the ones that Tumult was tested with | Download them again, with the revision above. See [the fingerprint](forecast-sidecar.md#the-fingerprint-of-the-model-files) |
