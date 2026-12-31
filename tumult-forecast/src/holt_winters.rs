@@ -1,12 +1,18 @@
-//! The built-in provider: Holt's additive-trend exponential smoothing,
-//! upgraded to additive Holt-Winters when the context is long enough to
-//! show a season. Pure, closed-form, deterministic.
+//! The built-in provider: additive Holt-Winters when the context is long
+//! enough to show a season, and otherwise the best of a level, a straight
+//! line and Holt's additive trend. Pure, closed-form, deterministic.
 //!
 //! The smoothing parameters come from a small grid search that minimises
 //! the one-step-ahead squared error, so the same context always yields the
-//! same fit. The band is empirical: the quantiles of the one-step residuals,
-//! centred on the point forecast and widened with the square root of the
-//! lead time. Gaps (`NaN`) are linearly interpolated for the fit and do not
+//! same fit. Between the three without a season the lowest Akaike
+//! information criterion decides: Holt's trend follows the last few points,
+//! so on noise alone it runs off in some direction, and it has to explain
+//! more than the simpler two do. A climb that began a short while ago can
+//! read as a level for that reason.
+//!
+//! The band is empirical: the quantiles of the one-step residuals, centred
+//! on the point forecast and widened with the lead time as fast as the
+//! error of the fit grows. Gaps (`NaN`) are linearly interpolated for the fit and do not
 //! count towards the history or the band: a filled-in value has no noise.
 //! What lies before the first observed point is not part of the context.
 //!
@@ -100,12 +106,11 @@ impl ForecastProvider for HoltWinters {
         let first = request.context.iter().position(|v| v.is_finite());
         let context = &request.context[first.unwrap_or(0)..];
         let values = fill_gaps(context);
-        let mut fit = if context_points < self.min_history {
-            Fit::flat(&values)
+        let fit = if context_points < self.min_history {
+            Fit::flat(&values).without_gaps(context)
         } else {
-            best_fit(&values, self.period_for(&values))
+            best_fit(&values, context, self.period_for(&values))
         };
-        fit.forget_gaps(context);
         let mut forecast = Forecast {
             levels: request.levels.to_vec(),
             quantiles: fit.quantiles(request.horizon, request.levels),
@@ -132,6 +137,9 @@ struct Fit {
     /// Position of the first forecast step in the seasonal cycle.
     next_index: usize,
     residuals: Vec<f64>,
+    /// How much the variance of the error grows with each step ahead, as a
+    /// share of that of the first step: 1 is a random walk.
+    growth: f64,
 }
 
 impl Fit {
@@ -144,18 +152,28 @@ impl Fit {
             seasonal: Vec::new(),
             next_index: 0,
             residuals: values.iter().map(|v| v - mean).collect(),
+            growth: 1.0,
         }
     }
 
-    /// Drop the residuals of the gaps in `context`. The last residual is the
-    /// one of the last step.
-    fn forget_gaps(&mut self, context: &[f64]) {
+    /// The fit without the residuals of the gaps in `context`. The last
+    /// residual is the one of the last step.
+    fn without_gaps(mut self, context: &[f64]) -> Self {
         let first = context.len().saturating_sub(self.residuals.len());
         let read = context[first..].iter().map(|v| v.is_finite());
         let of_readings = self.residuals.iter().zip(read);
         self.residuals = of_readings
             .filter_map(|(residual, is_read)| is_read.then_some(*residual))
             .collect();
+        self
+    }
+
+    /// The Akaike information criterion of a fit with `parameters` of them,
+    /// for a series of the size `scale`. An error below float noise is none.
+    fn criterion(&self, parameters: usize, scale: f64) -> f64 {
+        let count = lead(self.residuals.len());
+        let noise = (scale * band::NOISE_FRACTION).powi(2);
+        count * (self.sse() / count + noise).ln() + 2.0 * lead(parameters)
     }
 
     fn sse(&self) -> f64 {
@@ -172,7 +190,7 @@ impl Fit {
     }
 
     /// `quantiles[step][level]`: the point forecast plus the residual
-    /// quantile offsets, widened by `sqrt(h)`.
+    /// quantile offsets, widened as the error grows.
     fn quantiles(&self, horizon: usize, levels: &[f64]) -> Vec<Vec<f64>> {
         let centre = stats::quantile(&self.residuals, 0.5);
         let offsets: Vec<f64> = levels
@@ -182,7 +200,7 @@ impl Fit {
         (1..=horizon)
             .map(|h| {
                 let point = self.point(h);
-                let widen = lead(h).sqrt();
+                let widen = (1.0 + lead(h - 1) * self.growth).sqrt();
                 offsets.iter().map(|o| point + o * widen).collect()
             })
             .collect()
@@ -259,29 +277,86 @@ fn detect_period(values: &[f64]) -> Option<usize> {
     best.map(|(lag, _)| lag)
 }
 
-/// Grid search over the smoothing parameters; the lowest one-step SSE wins.
-/// Ties keep the first (grid order), so the search is deterministic.
-fn best_fit(values: &[f64], period: Option<usize>) -> Fit {
-    let mut best: Option<Fit> = None;
-    let mut consider = |candidate: Fit| {
-        let better = best.as_ref().is_none_or(|b| candidate.sse() < b.sse());
-        if better {
-            best = Some(candidate);
-        }
-    };
-    for alpha in ALPHAS {
-        for beta in BETAS {
-            match period {
-                Some(m) => {
-                    for gamma in GAMMAS {
-                        consider(fit_seasonal(values, m, alpha, beta, gamma));
-                    }
-                }
-                None => consider(fit_trend(values, alpha, beta)),
-            }
-        }
+/// The first of `fits` with the lowest one-step SSE, so that the search is
+/// deterministic.
+fn closest(fits: impl Iterator<Item = Fit>) -> Option<Fit> {
+    fits.reduce(|best, fit| if fit.sse() < best.sse() { fit } else { best })
+}
+
+/// The best fit of `values`, the `context` with its gaps filled in. The gaps
+/// have no say in it.
+fn best_fit(values: &[f64], context: &[f64], period: Option<usize>) -> Fit {
+    let smoothing = || ALPHAS.into_iter().flat_map(|a| BETAS.map(|b| (a, b)));
+    if let Some(m) = period {
+        let fits = smoothing().flat_map(|(alpha, beta)| {
+            GAMMAS.map(|gamma| fit_seasonal(values, m, alpha, beta, gamma).without_gaps(context))
+        });
+        return closest(fits).unwrap_or_else(|| Fit::flat(values));
     }
-    best.unwrap_or_else(|| Fit::flat(values))
+    let level = ALPHAS.map(|alpha| fit_level(values, alpha).without_gaps(context));
+    let trend = smoothing().map(|(alpha, beta)| fit_trend(values, alpha, beta));
+    // The parameters of each: its smoothing, and what it starts from.
+    let candidates = [
+        (closest(level.into_iter()), 2),
+        (fit_line(context), 2),
+        (closest(trend.map(|fit| fit.without_gaps(context))), 4),
+    ];
+    let scale = stats::mean(&values.iter().map(|v| v.abs()).collect::<Vec<f64>>());
+    candidates
+        .into_iter()
+        .filter_map(|(fit, parameters)| {
+            let fit = fit?;
+            Some((fit.criterion(parameters, scale), fit))
+        })
+        .reduce(|best, next| if next.0 < best.0 { next } else { best })
+        .map_or_else(|| Fit::flat(values), |(_, fit)| fit)
+}
+
+/// Simple exponential smoothing: a level and no trend.
+fn fit_level(y: &[f64], alpha: f64) -> Fit {
+    let mut level = y[0];
+    let mut residuals = Vec::with_capacity(y.len());
+    for &obs in &y[1..] {
+        residuals.push(obs - level);
+        level += alpha * (obs - level);
+    }
+    Fit {
+        level,
+        trend: 0.0,
+        seasonal: Vec::new(),
+        next_index: 0,
+        residuals,
+        growth: alpha * alpha,
+    }
+}
+
+/// The straight line of least squares through the observed points. `None`
+/// for fewer than two of them.
+fn fit_line(context: &[f64]) -> Option<Fit> {
+    let read: Vec<(f64, f64)> = context
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.is_finite())
+        .map(|(i, v)| (lead(i), *v))
+        .collect();
+    let count = lead(read.len());
+    let middle = read.iter().map(|(x, _)| x).sum::<f64>() / count;
+    let mean = read.iter().map(|(_, v)| v).sum::<f64>() / count;
+    let spread: f64 = read.iter().map(|(x, _)| (x - middle).powi(2)).sum();
+    if spread <= 0.0 {
+        return None;
+    }
+    let together: f64 = read.iter().map(|(x, v)| (x - middle) * (v - mean)).sum();
+    let trend = together / spread;
+    let at = |x: f64| mean + trend * (x - middle);
+    Some(Fit {
+        level: at(lead(context.len() - 1)),
+        trend,
+        seasonal: Vec::new(),
+        next_index: 0,
+        residuals: read.iter().map(|(x, v)| v - at(*x)).collect(),
+        growth: count.recip(),
+    })
 }
 
 /// Holt's linear (additive trend) smoothing.
@@ -305,6 +380,7 @@ fn fit_trend(y: &[f64], alpha: f64, beta: f64) -> Fit {
         seasonal: Vec::new(),
         next_index: 0,
         residuals,
+        growth: 1.0,
     }
 }
 
@@ -331,6 +407,7 @@ fn fit_seasonal(y: &[f64], m: usize, alpha: f64, beta: f64, gamma: f64) -> Fit {
         seasonal,
         next_index: y.len() % m,
         residuals,
+        growth: 1.0,
     }
 }
 
@@ -460,7 +537,11 @@ mod tests {
 
     /// Readings around 100 that move by up to 7 each way, with no season.
     fn noisy(count: usize) -> Vec<f64> {
-        let mut state: u64 = 7;
+        noise_of(7, count)
+    }
+
+    fn noise_of(seed: u64, count: usize) -> Vec<f64> {
+        let mut state = seed;
         (0..count)
             .map(|_| {
                 state = state
@@ -504,6 +585,63 @@ mod tests {
             width(&gapped),
             width(&whole)
         );
+    }
+
+    /// The answer time of a calm service has noise and no direction. A line
+    /// drawn through its last few readings ends far away.
+    #[test]
+    fn a_series_with_no_direction_stays_where_it_is() {
+        for seed in 1..=40 {
+            let last = run(&noise_of(seed, 150), 90).median()[89];
+            assert!(close(last, 100.0, 8.0), "seed {seed}: {last}");
+        }
+    }
+
+    #[test]
+    fn a_series_that_climbs_through_its_noise_goes_on_climbing() {
+        for seed in 1..=40 {
+            let context: Vec<f64> = noise_of(seed, 150)
+                .iter()
+                .enumerate()
+                .map(|(i, v)| v + 0.5 * lead(i))
+                .collect();
+            let last = run(&context, 90).median()[89];
+            assert!(
+                close(last, 100.0 + 0.5 * 239.0, 12.0),
+                "seed {seed}: {last}"
+            );
+        }
+    }
+
+    /// The new level is the one that counts, not a line from the old to it.
+    #[test]
+    fn a_step_to_another_level_is_not_a_climb() {
+        for seed in 1..=40 {
+            let context: Vec<f64> = noise_of(seed, 150)
+                .iter()
+                .enumerate()
+                .map(|(i, v)| if i < 100 { *v } else { v + 60.0 })
+                .collect();
+            let last = run(&context, 90).median()[89];
+            assert!(close(last, 160.0, 12.0), "seed {seed}: {last}");
+        }
+    }
+
+    /// The band is said to hold eight of ten readings, also far ahead.
+    #[test]
+    fn the_band_of_a_calm_series_holds_about_eight_of_ten_readings() {
+        let (mut inside, mut all) = (0.0, 0.0);
+        for seed in 1..=40 {
+            let whole = noise_of(seed, 240);
+            let f = run(&whole[..150], 90);
+            let (lower, upper) = f.band(0.1, 0.9).unwrap();
+            for (i, v) in whole[150..].iter().enumerate() {
+                all += 1.0;
+                inside += f64::from(u8::from((lower[i]..=upper[i]).contains(v)));
+            }
+        }
+        let share = inside / all;
+        assert!((0.75..=0.93).contains(&share), "{share}");
     }
 
     #[test]
