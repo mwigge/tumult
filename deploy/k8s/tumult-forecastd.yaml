@@ -6,11 +6,12 @@
 #
 #   - { name: TUMULTD_FORECAST_URL, value: "http://tumult-forecastd:8700" }
 #
-# The image bundles no model weights (they carry Mistral's modified MIT
-# licence). Fetch them yourself, load them into the `tumult-forecastd-weights`
-# volume (a snapshot directory as written by `huggingface-cli download
-# mistralai/Timestral-5M --revision bdd20cfc15a3fea0e4cb5ccef37f8d3ca7aa335f
-# --local-dir ...`), and the pod starts with no egress. The service hashes
+# The image bundles no model weights. They carry Mistral's modified MIT
+# licence, which gives no rights to a company whose worldwide revenue was
+# above 20 million US dollars in the month before. Fetch config.json and
+# model.safetensors yourself and put them at the top of the
+# `tumult-forecastd-weights` volume (steps: docs/guides/turn-on-timestral.md),
+# and the pod starts with no egress. The service hashes
 # config.json and model.safetensors before loading them and refuses to start
 # unless the digest is FORECASTD_WEIGHTS_SHA256 below; /healthz reports that
 # digest, which the daemon repeats as `provenance.weights_hash` in every

@@ -159,8 +159,9 @@ docker compose -f forecast.yml down
 
 ## On Kubernetes
 
-The pod has no way out to the internet, so you put the model in its volume
-yourself. You need a registry of your own for the image.
+`tumultd` runs there already, as in
+[Production deployment](production-deployment.md). The pod of the service has
+no way out to the internet, so you put the model in its volume yourself. You need a registry of your own for the image.
 
 ### Turn it on
 
