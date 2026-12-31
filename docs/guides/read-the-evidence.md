@@ -23,7 +23,8 @@ its data comes from.
 | Which change asks for a test, and how does CI hold a release until it runs? | [Re-test after a change](retest-after-change.md) |
 | Was each target tested for DR in time, and when is the next test due? | [Disaster recovery](disaster-recovery.md#the-dr-page) |
 | Is the new build slower than the last one? | [Performance verdicts](performance-regression.md) |
-| How far did a run push the system, and how fast did it recover? | [Forecasting and run impact](forecasting.md) |
+| How far did a run push the system, and how fast did it recover? | [The impact of a run](run-impact.md) |
+| Where is my service heading, and did a test push it out of what was expected? | [Forecasting](forecasting.md), or [seven steps in the demo](see-where-a-service-is-heading.md) |
 | Anything else about my runs, in SQL | [SQL analytics](analytics-guide.md) |
 | What did my experiments touch, and where do I inject next? | [ChaosGraph and topology](chaosgraph.md) |
 
@@ -36,10 +37,13 @@ its data comes from.
 | Star Map | `spans`, `run_roots`, `graph_nodes`, `entities_current`, `org.yaml` | [Star Map](../reference/kronika-evidence.md#star-map) | `GET /api/starmap` |
 | DR register | The view `dr_tests`, `manual_exercise_plans` | [Disaster recovery](../reference/kronika-recovery.md#disaster-recovery) | `GET /api/dr` |
 | Performance verdict | `load_results`, `probe_samples`, `service_version_sightings`, `perf_verdicts` | [Performance](../reference/kronika-evidence.md#performance) | `GET /api/perf/{target}` |
-| Run impact | `probe_samples`, and the forecast of the sidecar | [Run detail](../reference/kronika-runs.md#run-detail) | `GET /api/runs/{id}/impact` |
+| Forecast | `spans`, `forecasts` | [Metrics](../reference/kronika-telemetry.md#metrics) | `GET /api/forecast` |
+| Run impact | `probe_samples`, and a [forecast](forecasting.md#the-two-models) | [Run detail](../reference/kronika-runs.md#run-detail) | `GET /api/runs/{id}/impact` |
 | Your own question | The tables of runs and telemetry | [Ask](../reference/kronika-telemetry.md#ask) | `POST /api/ask` |
 
 Each table is described in [What the lake holds](../operate/lake-tables.md).
+
+![A test that pushed the shop out of the expected band, on the page Metrics](../images/3.2.0/screenshots/metrics-left-the-band.png)
 
 ## Try it on the demo
 

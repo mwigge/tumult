@@ -43,6 +43,10 @@ and open **Metrics**. You see three made-up services at once:
 | `made-up-search` | It is expected to reach its limit of 500 ms within days |
 | `made-up-mail` | Nothing. It is as usual, and only in the table of all series |
 
+The **Overview** has one line about it, with a link:
+
+![The line at the top of the Overview: a service is expected to reach its limit, and a link to Metrics](../images/3.2.0/screenshots/overview-attention.png)
+
 - `tumultd` writes these numbers. No tool sent them, and the page says so.
 - They count back from today, so they are the same on each day of the demo.
 - The numbers of your own tools never mix with them.
@@ -117,7 +121,8 @@ another noise than these, so your numbers will differ.
 ## The next seven days
 
 Tumult takes the slowest hour of each of the last 28 days and forecasts seven
-days with the [built-in model](forecasting.md). 21 whole days must be there.
+days with the [built-in model](forecasting.md#the-two-models), also when
+[Timestral](turn-on-timestral.md) is on. 21 whole days must be there.
 Each value has a range that is made to hold 8 of 10 days.
 
 | The page says | It means |
@@ -163,6 +168,8 @@ Words can mislead: a proposal is a question, and you answer it.
 
 ## Next
 
+- [See where a service is heading](see-where-a-service-is-heading.md): the same page
+  shows a forecast of the next minutes to days, and what a test did to it
 - [Connect Tumult to your tools](../operate/connect-your-tools.md)
 - [From an alert to a test](alert-to-test.md): the same table of symptoms
 - [Incident rows](dora-incidents.md): import an incident
