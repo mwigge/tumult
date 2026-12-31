@@ -129,15 +129,15 @@ chrono = { version = "0.4", features = ["serde"] }
 
 # Analytics (Phase 2) — Arrow columnar format + Parquet + DuckDB
 # NOTE: arrow/parquet track the arrow major that duckdb-rs pins (arrow 60 for
-# 1.20000) for its appender-arrow/vtab-arrow interop; mixing RecordBatch types
+# 1.20001) for its appender-arrow/vtab-arrow interop; mixing RecordBatch types
 # from two arrow majors does not compile. Bump the three together.
 arrow = { version = "60", features = ["json", "ipc", "ffi"] }
 parquet = { version = "60", features = ["arrow", "snap", "zstd"] }
 # Schema/query JSON and Parquet archives must work without extension downloads.
-# The second part of the version names the engine: 1.20000 is DuckDB 2.0.0.
+# The second part of the version names the engine: 1.20001 is DuckDB 2.0.1.
 # The tilde allows only duckdb-rs patches for that engine. A new engine can
 # bring a new storage format, so it moves in a change of its own.
-duckdb = { version = "~1.20000.2", features = ["bundled", "appender-arrow", "vtab-arrow", "json", "parquet"] }
+duckdb = { version = "~1.20001.0", features = ["bundled", "appender-arrow", "vtab-arrow", "json", "parquet"] }
 # The query builder of the readers whose filters and sort a request chooses
 # (tumult_lake::query). Only its Postgres builder: DuckDB reads its quoted
 # names and its `$n` placeholders. No value types beyond the plain ones.
