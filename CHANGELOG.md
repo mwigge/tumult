@@ -4,6 +4,9 @@ All notable changes to the Tumult project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+From 3.2.0 on, the middle number brings features and the last number only fixes.
+[SECURITY.md](SECURITY.md#what-a-version-number-means) has the rule.
+
 ## [Unreleased]
 
 ### Changed
