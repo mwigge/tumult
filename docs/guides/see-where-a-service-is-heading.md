@@ -101,7 +101,7 @@ Wait one minute after the run is over, as the chart shows whole minutes only.
 Then load **Metrics** again.
 
 **You should see:** a bold sentence above the chart, such as "demo-app
-answered in 776 ms during the test ... 98.2 to 134 ms was expected."
+answered in 748 ms during the test ... 96.6 to 133 ms was expected."
 
 One high peak makes the band look like a thin line. Select **Look closer**.
 
