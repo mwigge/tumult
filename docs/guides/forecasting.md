@@ -44,6 +44,9 @@ spans to Tumult:
 | Requests | `service_requests_per_second` | The requests the service answered each second |
 | Errors | `service_error_share` | How many of 100 requests ended in an error |
 
+- A solid line is measured. Dashes and a band are predicted, and a small sign
+  names the model: "predicted by Timestral" or "predicted by the built-in model".
+  The line "now" is where the measured part ends.
 - The spans of Tumult itself do not count.
 - The forecast does not learn from the time of a run, unless fewer than eight
   readings would be left.
@@ -52,6 +55,12 @@ spans to Tumult:
   It needs 20 of them.
 - The service left the band when one reading was farther out than the band is
   wide, or when more than half of six or more were outside on one side.
+- One failed request is no problem. The band of the errors has room for at
+  least one request more than usual in each step: with 50 requests in 10
+  seconds, that is 2 %.
+- Each level piece of the line is one reading, over the time it covers: 10
+  seconds in the last hour, an hour in the last 14 days. A test that begins
+  within a piece changes the whole piece.
 - Two of ten readings are always outside a band of 80 %. When a run has fewer
   than six readings and most are a little outside, the page says "too short to
   tell".

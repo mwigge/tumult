@@ -305,6 +305,43 @@ async fn a_run_in_which_the_service_answered_nothing_says_so() {
     assert_eq!(body["runs"][0]["went"], "no_readings", "{body}");
 }
 
+/// Ten requests in each step of ten seconds, and none failed before the runs.
+#[tokio::test]
+async fn one_failed_request_in_a_run_is_no_problem_and_half_of_them_is() {
+    let failed = |ago_s: i64| ago_s == 495 || (290..300).contains(&ago_s) && ago_s % 2 == 0;
+    let mut spans: Vec<SpanRow> = (90..1_500)
+        .map(|ago_s| {
+            let mut asked = request("shop", "GET /orders", Some("demo"), ago_s, 40);
+            if failed(ago_s) {
+                asked.status_code = "Error".into();
+            }
+            asked
+        })
+        .collect();
+    spans.push(run("one", "demo", 500, 10));
+    spans.push(run("half", "demo", 300, 10));
+    let srv = server_with(spans).await;
+
+    let path = "/api/forecast/runs?metric=service_error_share&range=1h&service=shop";
+    let body = ok(&srv, path).await;
+
+    let [half, one] = [&body["runs"][0], &body["runs"][1]];
+    assert_eq!(
+        (&half["id"], &half["went"]),
+        (&"half".into(), &"above".into())
+    );
+    assert_eq!(
+        (&one["id"], &one["went"]),
+        (&"one".into(), &"stayed".into())
+    );
+    assert_eq!(one["outside"], 0, "{one}");
+    // What the page says was expected: none, or one of the ten.
+    let far = &one["farthest"];
+    assert_eq!((&far["value"], &far["lower"]), (&0.1.into(), &0.0.into()));
+    let upper = far["upper"].as_f64().unwrap();
+    assert!((upper - 0.1).abs() < 1e-6, "{far}");
+}
+
 #[tokio::test]
 async fn five_runs_are_compared_and_the_one_that_left_the_band_is_first() {
     // The oldest of the seven runs, with another one on at the same time.
