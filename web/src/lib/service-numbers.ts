@@ -77,19 +77,22 @@ export const numberNamed = (name: string | null): NumberName =>
 
 export const numberOf = (name: NumberName): NumberOfAService => OF[name];
 
-/** `value` of the API in the unit of a person. */
-export function numberText(name: NumberName, value: number): string {
-    const { size, unit } = OF[name];
-    const exact = value / size;
+const DIGITS = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 3 });
+
+/** `value` of the API in the unit of the chart, without the unit. */
+function digits(name: NumberName, value: number): string {
+    const exact = value / OF[name].size;
     // A band of no width is a hair wide: nobody reads 1e-7 %.
-    const shown = Math.abs(exact) < SMALLEST_SHOWN ? 0 : exact;
-    if (name === 'time' && shown >= 1_000) return `${Number((shown / 1_000).toPrecision(3))} s`;
-    return `${Number(shown.toPrecision(3))} ${unit}`;
+    return DIGITS.format(Math.abs(exact) < SMALLEST_SHOWN ? 0 : exact);
 }
 
+/** `value` of the API with the unit of the chart, so that two of them compare. */
+export const numberText = (name: NumberName, value: number): string =>
+    `${digits(name, value)} ${OF[name].unit}`;
+
 function rangeText(name: NumberName, lower: number, upper: number): string {
-    const [from, to] = [numberText(name, lower), numberText(name, upper)];
-    return from === to ? from : `${from} to ${to}`;
+    const [from, to] = [digits(name, lower), numberText(name, upper)];
+    return to.startsWith(`${from} `) ? to : `${from} to ${to}`;
 }
 
 /** A length of time in words: `10 seconds`, `1 hour`, `7.5 days`. */
@@ -178,7 +181,8 @@ export function headingText(name: NumberName, answer: ServiceSeries): string | n
 }
 
 const CALM: StateLook = { word: 'as expected', sign: '✓', color: BAND.good, filled: true };
-const NO_BAND: Record<'no_readings' | 'too_little_history', string> = {
+const NOT_JUDGED: Record<'too_short' | 'no_readings' | 'too_little_history', string> = {
+    too_short: 'too short to tell',
     no_readings: 'answered no request',
     too_little_history: 'too little history before it',
 };
@@ -187,7 +191,7 @@ const NO_BAND: Record<'no_readings' | 'too_little_history', string> = {
 export function runLook(name: NumberName, went: RunWent): StateLook {
     if (went === 'above' || went === 'below') return OF[name][went];
     if (went === 'stayed') return CALM;
-    return { word: NO_BAND[went], sign: '?', color: 'var(--text-dim)', filled: false };
+    return { word: NOT_JUDGED[went], sign: '?', color: 'var(--text-dim)', filled: false };
 }
 
 export const runName = (run: RunBand): string => run.name ?? run.id;
@@ -202,21 +206,53 @@ export const farthestText = (name: NumberName, { farthest }: RunBand): string =>
 export const expectedText = (name: NumberName, { farthest }: RunBand): string =>
     farthest ? rangeText(name, farthest.lower, farthest.upper) : '–';
 
-/** The run in whose time the number left the band, in a sentence: the newest
-    one that hurt, or else the newest that left it on the other side. */
-export function leftText(
+/**
+ * The run that the page leads with: the newest one in whose time the number
+ * left the band on the side that hurts, or else on the other side. Runs that
+ * share the farthest reading are told apart by how many readings they have
+ * outside, and then by which began first: a harmless run that starts right
+ * after a harmful one touches its last readings.
+ */
+export function leftRun(name: NumberName, runs: readonly RunBand[]): RunBand | null {
+    const { hurts } = OF[name];
+    const hurt = runs.filter(({ went }) => went === hurts);
+    const left = hurt.length > 0 ? hurt : runs.filter(({ went }) => LEFT.has(went));
+    const [newest] = left;
+    if (!newest) return null;
+    const sharing = left.filter(({ farthest }) => farthest?.ts_ms === newest.farthest?.ts_ms);
+    return sharing.reduce((best, run) => {
+        const more = run.outside - best.outside || best.start_ms - run.start_ms;
+        return more > 0 ? run : best;
+    });
+}
+
+const LEFT: ReadonlySet<RunWent> = new Set(['above', 'below']);
+
+/** How many tests were on at the farthest reading of a run that left the band,
+    besides it: any of them can be the cause. `null` when it was alone. */
+export function othersText({ went, farthest }: RunBand): string | null {
+    const count = LEFT.has(went) ? (farthest?.other_runs ?? 0) : 0;
+    return count === 0 ? null : `${count} other ${count === 1 ? 'test' : 'tests'} ran at that time`;
+}
+
+/** What the service did during `run`, as the words around the name of the test. */
+export function leftWords(
     name: NumberName,
     service: string,
-    runs: readonly RunBand[],
-): string | null {
-    const run =
-        runs.find(({ went }) => went === OF[name].hurts) ??
-        runs.find(({ went }) => went === 'above' || went === 'below');
-    if (!run?.farthest) return null;
-    return (
-        `${service} left the expected band while the test ${runName(run)} ran: ` +
-        `${farthestText(name, run)}, where ${expectedText(name, run)} was expected.`
-    );
+    run: RunBand,
+): { before: string; after: string } {
+    const value = farthestText(name, run);
+    const did: Record<NumberName, string> = {
+        time: `${service} answered in ${value}`,
+        requests: `${service} answered ${value.replace(' ', ' requests ')}`,
+        errors: `${value} of the requests to ${service} failed`,
+    };
+    const others = othersText(run);
+    const cause = others ? ` ${others} and can be the cause.` : '';
+    return {
+        before: `${did[name]} during the test `,
+        after: `. ${expectedText(name, run)} was expected.${cause}`,
+    };
 }
 
 export interface ChartSeries {
@@ -261,4 +297,63 @@ export function chartOf(
         });
     }
     return { ts, observed: line, median: middle, bands: [{ level: 0.8, lower, upper }] };
+}
+
+/** How many steps a closer look has before a run and after it. */
+const LOOK = { before: 30, after: 15 };
+/** How many times the width of the band a closer look has on each side of it. */
+const ROOM = 2;
+
+export interface CloseUp {
+    axis: { min: number; max: number };
+    /** Where the chart is cut off, in its own unit. */
+    limits: { min?: number; max?: number };
+}
+
+const known = (values: readonly (number | null)[] = []): number[] =>
+    values.filter((value) => value !== null);
+
+/**
+ * A closer look at `run` in `chart`, which has a reading each `stepMs`: the
+ * time around it, and no reading so far out that the band becomes a line.
+ */
+export function closeUp(chart: ChartSeries, run: RunBand, stepMs: number): CloseUp {
+    const [first, last] = [chart.ts[0] ?? 0, chart.ts.at(-1) ?? 0];
+    const axis = {
+        min: Math.max(first, run.start_ms - LOOK.before * stepMs),
+        max: Math.min(last, run.end_ms + LOOK.after * stepMs),
+    };
+    const seen = (values: readonly (number | null)[] = []) =>
+        known(
+            values.filter(
+                (_, i) => (chart.ts[i] ?? 0) >= axis.min && (chart.ts[i] ?? 0) <= axis.max,
+            ),
+        );
+    const band = chart.bands?.[0];
+    const [lower, upper] = [Math.min(...seen(band?.lower)), Math.max(...seen(band?.upper))];
+    const width = upper - lower;
+    if (!(width > SMALLEST_SHOWN)) return { axis, limits: {} };
+    const readings = seen(chart.observed);
+    const [bottom, top] = [Math.max(0, lower - ROOM * width), upper + ROOM * width];
+    // A round number, so that the axis reads well.
+    const round = 10 ** Math.floor(Math.log10(width));
+    const neat = (value: number) => Number((value * round).toPrecision(6));
+    return {
+        axis,
+        limits: {
+            ...(Math.min(...readings) < bottom ? { min: neat(Math.floor(bottom / round)) } : {}),
+            ...(Math.max(...readings) > top ? { max: neat(Math.ceil(top / round)) } : {}),
+        },
+    };
+}
+
+/** What a closer look leaves out, or `null` when it is nothing. */
+export function cutText(name: NumberName, { min, max }: CloseUp['limits']): string | null {
+    const { size } = OF[name];
+    const cut = [
+        ...(max === undefined ? [] : [`above ${numberText(name, max * size)}`]),
+        ...(min === undefined ? [] : [`below ${numberText(name, min * size)}`]),
+    ];
+    if (cut.length === 0) return null;
+    return `Readings ${cut.join(' and ')} are cut off here, so that the band is seen.`;
 }

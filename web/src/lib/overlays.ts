@@ -257,6 +257,124 @@ export function experimentOverlay(
     } as Series;
 }
 
+/** The width in which runs are counted as one group, in pixels. */
+const GROUP_PX = 80;
+/** The row of names over the row of counts, in pixels above the plot. */
+const NAME_ROW = 21;
+/** Under the lines and the bands of a chart, which have the layer 2. */
+const UNDER = 1;
+
+/** `runs` in groups that each begin within `gap` ms, the oldest first. */
+function closeTogether(runs: ExperimentWindow[], gap: number): ExperimentWindow[][] {
+    const groups: ExperimentWindow[][] = [];
+    for (const run of runs.toSorted((a, b) => a.start_ns - b.start_ns)) {
+        const group = groups.at(-1);
+        const [first] = group ?? [];
+        if (group && first && (run.start_ns - first.start_ns) / 1e6 < gap) group.push(run);
+        else groups.push([run]);
+    }
+    return groups;
+}
+
+/** The legend of the plain line of `groupedOverlay`. */
+export const groupLegend = (t: OverlayTokens): LegendItem => ({
+    label: 'several tests, counted above',
+    color: t.text,
+    mark: 'line',
+});
+
+/**
+ * The runs over a chart whose lines matter more than they do: a thin line at
+ * the start of each, under everything else. Runs close together have one line
+ * and their count. Only the run `named` has a name, on a row over the counts,
+ * and its time is shaded. `plotPx` is the width of the plot.
+ */
+export function groupedOverlay(
+    runs: ExperimentWindow[],
+    t: OverlayTokens,
+    axis: TimeAxis,
+    plotPx: number,
+    named?: string,
+): Series | null {
+    const startOf = (run: ExperimentWindow) => run.start_ns / 1e6;
+    const inside = runs.filter((run) => startOf(run) >= axis.min && startOf(run) <= axis.max);
+    if (inside.length === 0) return null;
+    const msPerPx = (axis.max - axis.min) / Math.max(plotPx, 1);
+    const lineAt = (run: ExperimentWindow, labelPx: number) => {
+        const x = startOf(run);
+        const align = edgeAlign(x, labelPx * msPerPx, axis);
+        return { xAxis: x, label: { show: true, ...(align ? { align } : {}) } };
+    };
+    // The colour is thinned out, not the line: a label takes its opacity over.
+    const thin = (color: string) => ({ color: `${color}99`, width: 1 });
+    const others = closeTogether(
+        inside.filter((run) => run.id !== named),
+        GROUP_PX * msPerPx,
+    ).flatMap((group) => {
+        const [first] = group;
+        if (!first) return [];
+        const color = outcomeColor(first.outcome, t);
+        if (group.length === 1) {
+            const name = `${shortName(first)} — ${first.outcome ?? NOT_ENDED}`;
+            const lineStyle = { ...thin(color), type: lineOf(first.outcome).type };
+            const at = { ...lineAt(first, GROUP_PX), label: { show: false } };
+            return [{ ...at, name, runId: first.id, lineStyle }];
+        }
+        const lineStyle = { ...thin(t.text), type: 'solid' as const };
+        return [
+            { ...lineAt(first, GROUP_PX), name: `${group.length} tests`, runId: null, lineStyle },
+        ];
+    });
+    const spoken = inside.filter((run) => run.id === named);
+    const names = spoken.map((run) => {
+        const at = lineAt(run, LABEL_PX);
+        return {
+            ...at,
+            label: { ...at.label, distance: NAME_ROW },
+            name: shortName(run),
+            runId: run.id,
+            lineStyle: {
+                color: outcomeColor(run.outcome, t),
+                type: lineOf(run.outcome).type,
+                width: 1.5,
+            },
+        };
+    });
+    return {
+        type: 'line',
+        data: [],
+        silent: false,
+        z: UNDER,
+        markArea: {
+            z: UNDER,
+            silent: false,
+            data: spoken.map((run) => [
+                {
+                    xAxis: startOf(run),
+                    runId: run.id,
+                    itemStyle: { color: `${outcomeColor(run.outcome, t)}1a` },
+                },
+                { xAxis: run.end_ns / 1e6 },
+            ]),
+        },
+        markLine: {
+            z: UNDER,
+            silent: false,
+            symbol: 'none',
+            label: {
+                show: true,
+                position: 'end',
+                fontSize: t.font.size.xs,
+                color: t.text,
+                width: LABEL_PX,
+                overflow: 'truncate',
+                formatter: (p: { name?: string }) => p.name ?? '',
+            },
+            data: [...others, ...names],
+        },
+    } as Series;
+}
+
 /** Extract the experiment id from an ECharts click on a markArea/markLine. */
 export function overlayRunId(params: { componentType?: string; data?: unknown }): string | null {
     if (params.componentType !== 'markArea' && params.componentType !== 'markLine') return null;

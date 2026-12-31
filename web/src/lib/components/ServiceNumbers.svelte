@@ -3,32 +3,38 @@
     // and how many fail, with where each is heading. The readings come first
     // and alone, so a slow forecast service does not keep the chart waiting.
     // Then the line goes on as dashes with a band, and each run in the chart
-    // gets the band that was expected from the readings before it.
+    // gets the band that was expected from the readings before it. A closer look
+    // at the run that left its band cuts off what makes the band a thin line.
     import { page } from '$app/state';
     import { goto } from '$app/navigation';
     import { onMount } from 'svelte';
     import { ApiError, api, fmtTs } from '#lib/api.js';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { LegendItem } from '#lib/legend.js';
-    import { experimentOverlay, labelGap, outcomeLineLegend, overlayRunId } from '#lib/overlays.js';
+    import { groupLegend, groupedOverlay, outcomeLineLegend, overlayRunId } from '#lib/overlays.js';
     import {
         NUMBERS,
         SEND_GUIDE_URL,
         SERVICE_RANGES,
         chartOf,
+        closeUp,
+        cutText,
         expectedText,
         farthestText,
         headingText,
-        leftText,
+        leftRun,
+        leftWords,
         lengthText,
         madeBy,
         numberNamed,
         numberOf,
+        othersText,
         outsideText,
         rangeWords,
         runLook,
         runName,
         tooLittleText,
+        type CloseUp,
     } from '#lib/service-numbers.js';
     import type { ExperimentWindow, RunBands, ServiceList, ServiceSeries } from '#lib/types.js';
     import ChartLegend from './ChartLegend.svelte';
@@ -157,6 +163,8 @@
     function choose(changes: Record<string, string>) {
         // eslint-disable-next-line svelte/prefer-svelte-reactivity -- Local calculation; no retained reactive state.
         const params = new URLSearchParams(asked.toString());
+        // A closer look is at one run of one number: another choice ends it.
+        params.delete('look');
         for (const [key, value] of Object.entries(changes)) {
             if (value) params.set(key, value);
             else params.delete(key);
@@ -165,19 +173,18 @@
     }
 
     const chart = $derived(answer ? chartOf(number, answer, compared) : null);
-    const axis = $derived(
-        answer ? { min: answer.from_ms, max: answer.series.ts.at(-1) ?? answer.to_ms } : undefined,
-    );
+    const left = $derived(compared ? leftRun(number, compared.runs) : null);
+    const leftSentence = $derived(left ? leftWords(number, service, left) : null);
+    const isClose = $derived(left !== null && asked.get('look') === 'closer');
+    const view = $derived.by((): CloseUp | null => {
+        if (!answer || !chart) return null;
+        if (left && isClose) return closeUp(chart, left, answer.step_ns / 1e6);
+        const max = answer.series.ts.at(-1) ?? answer.to_ms;
+        return { axis: { min: answer.from_ms, max }, limits: {} };
+    });
+    const cut = $derived(view ? cutText(number, view.limits) : null);
     const overlay = $derived(
-        axis
-            ? experimentOverlay(
-                  runs,
-                  tokens,
-                  undefined,
-                  labelGap(axis, Math.max(width - BESIDE, 1)),
-                  axis,
-              )
-            : null,
+        view ? groupedOverlay(runs, tokens, view.axis, width - BESIDE, left?.id) : null,
     );
     const legend = $derived.by((): LegendItem[] => [
         { label: 'measured', color: tokens.text, mark: 'line' },
@@ -192,7 +199,6 @@
             : []),
     ]);
 
-    const left = $derived(compared ? leftText(number, service, compared.runs) : null);
     const ahead = $derived(answer ? headingText(number, answer) : null);
     const tooLittle = $derived(forecast ? tooLittleText(forecast) : null);
     const maker = $derived(
@@ -298,7 +304,22 @@
     {:else if !answer || !chart}
         <State kind="loading" height={320} />
     {:else}
-        {#if left}<p class="lead" data-testid="service-left">{left}</p>{/if}
+        {#if left && leftSentence}
+            <div class="lead">
+                <p data-testid="service-left">
+                    {leftSentence.before}<a href={`/experiments/${encodeURIComponent(left.id)}`}>
+                        “{runName(left)}”
+                    </a>{leftSentence.after}
+                </p>
+                <button
+                    type="button"
+                    class="btn"
+                    onclick={() => choose({ look: isClose ? '' : 'closer' })}
+                >
+                    {isClose ? `Show the ${rangeWords(time)}` : 'Look closer'}
+                </button>
+            </div>
+        {/if}
         <div bind:clientWidth={width}>
             <FanChart
                 id="service"
@@ -307,16 +328,22 @@
                 unit={numberOf(number).unit}
                 height={320}
                 {overlay}
-                {axis}
+                overlayRows={2}
+                axis={view?.axis}
+                limits={view?.limits}
                 onclick={onChartClick}
                 label="{service}: {numberOf(number)
                     .about} The sentences and the table below say the same."
             />
         </div>
+        {#if cut}<p class="dim" data-testid="service-cut">{cut}</p>{/if}
         <ChartLegend id="service" items={legend} />
         {#if runs.length > 0}
-            <p class="dim">Runs in this time, by how they ended. The line is the start:</p>
-            <ChartLegend id="service-runs" items={outcomeLineLegend(tokens)} />
+            <p class="dim">Tests in this time, by how they ended. The line is the start:</p>
+            <ChartLegend
+                id="service-runs"
+                items={[...outcomeLineLegend(tokens), groupLegend(tokens)]}
+            />
         {/if}
         <p>
             {numberOf(number).about}
@@ -349,11 +376,24 @@
                                         {runName(run)}
                                     </a>
                                 </th>
-                                <td>{fmtTs(run.start_ms * 1e6)}</td>
-                                <td><StateMark look={runLook(number, run.went)} /></td>
-                                <td class="num">{farthestText(number, run)}</td>
-                                <td class="num">{expectedText(number, run)}</td>
-                                <td class="num">{outsideText(run)}</td>
+                                <td data-label="Start">{fmtTs(run.start_ms * 1e6)}</td>
+                                <td data-label="How it did">
+                                    <div>
+                                        <StateMark look={runLook(number, run.went)} />
+                                        {#if othersText(run)}
+                                            <div class="dim">{othersText(run)}</div>
+                                        {/if}
+                                    </div>
+                                </td>
+                                <td class="num" data-label="Farthest reading">
+                                    {farthestText(number, run)}
+                                </td>
+                                <td class="num" data-label="Expected then">
+                                    {expectedText(number, run)}
+                                </td>
+                                <td class="num" data-label="Readings outside">
+                                    {outsideText(run)}
+                                </td>
                             </tr>
                         {/each}
                     </tbody>
@@ -362,11 +402,11 @@
             <p class="dim">
                 What was expected comes from the readings before each test, one for each {lengthText(
                     compared.step_ns / 1e6,
-                )}. One or two readings outside are usual. Something else in the same time can be
-                the cause.
+                )}. A few readings a little outside are usual, so a short test counts only when one
+                is far outside. Something else in the same time can be the cause.
                 {#if compared.more_runs > 0}
-                    {compared.more_runs} older {compared.more_runs === 1 ? 'test is' : 'tests are'}
-                    not compared.
+                    The tests that left the band are first, then the newest. {compared.more_runs}
+                    more {compared.more_runs === 1 ? 'test is' : 'tests are'} not compared.
                 {/if}
             </p>
         {/if}
@@ -396,8 +436,19 @@
         overflow-wrap: anywhere;
     }
     .lead {
-        margin: 0 0 var(--space-3);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-2) var(--space-3);
+        margin-bottom: var(--space-3);
+    }
+    .lead p {
+        margin: 0;
         font-weight: var(--font-weight-bold);
+    }
+    .lead .btn {
+        padding: var(--space-1) var(--space-3);
+        font-size: var(--font-size-sm);
     }
     h3 {
         margin: var(--space-4) 0 var(--space-2);
@@ -410,5 +461,30 @@
     .dim {
         color: var(--text-dim);
         font-size: var(--font-size-xs);
+    }
+    /* On a phone each test is a block of rows: the name of a value, and the value. */
+    @media (max-width: 800px) {
+        table,
+        tbody,
+        tr {
+            display: block;
+        }
+        thead {
+            display: none;
+        }
+        tbody tr + tr {
+            border-top: var(--border-width-sm) solid var(--border-input);
+        }
+        .table-frame.ruled table.data tbody tr > :is(th, td) {
+            display: flex;
+            justify-content: space-between;
+            gap: var(--space-3);
+            border: none;
+            padding: var(--space-1) var(--space-2);
+        }
+        td::before {
+            content: attr(data-label);
+            color: var(--text-dim);
+        }
     }
 </style>

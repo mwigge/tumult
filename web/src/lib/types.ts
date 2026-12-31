@@ -1475,7 +1475,8 @@ export interface ServiceSeries {
 }
 
 /** What the readings in the time of a run did against the band from before it. */
-export type RunWent = 'above' | 'below' | 'stayed' | 'no_readings' | 'too_little_history';
+export type RunWent =
+    'above' | 'below' | 'stayed' | 'too_short' | 'no_readings' | 'too_little_history';
 
 /** One run of `GET /api/forecast/runs`. */
 export interface RunBand {
@@ -1486,8 +1487,15 @@ export interface RunBand {
     went: RunWent;
     readings: number;
     outside: number;
-    /** The reading farthest from the band, or the highest when none left it. */
-    farthest: { ts_ms: number; value: number; lower: number; upper: number } | null;
+    /** The reading farthest from the band, or the highest when none left it.
+        `other_runs`: how many more runs were on at that time. */
+    farthest: {
+        ts_ms: number;
+        value: number;
+        lower: number;
+        upper: number;
+        other_runs: number;
+    } | null;
     band: {
         ts: number[];
         median: (number | null)[];
@@ -1497,7 +1505,8 @@ export interface RunBand {
     provenance: ForecastProvenance | null;
 }
 
-/** `GET /api/forecast/runs`: the newest runs over a number of a service. */
+/** `GET /api/forecast/runs`: the runs in whose time a number of a service left
+    its band, then the newest. */
 export interface RunBands {
     step_ns: number;
     runs: RunBand[];

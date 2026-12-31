@@ -80,6 +80,19 @@ async function drawn(page: Page) {
     });
 }
 
+/** The marks of the runs in the chart: their names, and whether they are shown. */
+const marks = (page: Page) =>
+    page.evaluate(() => {
+        const charts = (window as Window & { __tumultCharts?: Record<string, unknown> })
+            .__tumultCharts;
+        interface Marked {
+            markLine?: { data?: { name: string; label: { show: boolean } }[] };
+        }
+        const option = charts?.['service'] as { series?: Marked[] } | undefined;
+        const data = option?.series?.find((s) => s.markLine)?.markLine?.data ?? [];
+        return data.map(({ name, label }) => ({ name, shown: label.show }));
+    });
+
 const panel = (page: Page) => page.getByTestId('service-numbers');
 
 test('a new user sees how fast a service answers, where it is heading and which test hurt it', async ({
@@ -96,11 +109,13 @@ test('a new user sees how fast a service answers, where it is heading and which 
             expected: 112,
             band: 112,
             line: 'dashed',
-            runs: ['run-slow', 'run-calm'],
+            runs: ['run-calm', 'run-slow'],
         });
-    await expect(page.getByTestId('service-left')).toHaveText(
-        'demo-app left the expected band while the test Slow the database<b> ran: 180 ms, where 37 ms to 49 ms was expected.',
+    const left = page.getByTestId('service-left');
+    await expect(left).toHaveText(
+        'demo-app answered in 180 ms during the test “Slow the database<b>”. 37 to 49 ms was expected.',
     );
+    await expect(left.getByRole('link')).toHaveAttribute('href', '/experiments/run-slow');
     await expect(page.getByTestId('service-heading')).toContainText(
         'It stays about the same: in 15 minutes about 43 ms is expected, and 8 of 10 readings from',
     );
@@ -115,7 +130,7 @@ test('a new user sees how fast a service answers, where it is heading and which 
     const slowed = rows.getByRole('row', { name: /Slow the database/ });
     await expect(slowed).toContainText('slower than expected');
     await expect(slowed).toContainText('180 ms');
-    await expect(slowed).toContainText('37 ms to 49 ms');
+    await expect(slowed).toContainText('37 to 49 ms');
     await expect(slowed).toContainText('6 of 6');
     await expect(slowed.getByRole('link')).toHaveAttribute('href', '/experiments/run-slow');
     await expect(rows.getByRole('row', { name: /Stop the cache/ })).toContainText('as expected');
@@ -162,7 +177,7 @@ test('without the forecast there are the readings and the runs, and no model is 
     expect(await drawn(page)).toMatchObject({
         expected: 0,
         band: 0,
-        runs: ['run-slow', 'run-calm'],
+        runs: ['run-calm', 'run-slow'],
     });
     await expect(page.locator('[data-legend="service"]')).toHaveText('measured');
     await expect(page.getByTestId('service-heading')).toHaveText(
@@ -251,6 +266,100 @@ test('a forecast that fails leaves the readings on the page and says so', async 
     await expect(panel(page).getByRole('alert')).toContainText('Failed to read the services');
 });
 
+test('a wall of tests is counted, and only the one that hurt has a name', async ({ page }) => {
+    const { runs } = runWindows(NOW_MS);
+    const [slowed] = runs;
+    if (!slowed) throw new Error('no run');
+    const crowd = Array.from({ length: 14 }, (_, i) => ({
+        ...slowed,
+        id: `crowd-${i}`,
+        name: `harmless ${i}`,
+        start_ns: slowed.start_ns - (15 - i) * 12e9,
+        end_ns: slowed.start_ns - (15 - i) * 12e9 + 5e9,
+        outcome: 'completed',
+    }));
+    await open(page, '/metrics', {
+        '/api/experiments/windows': { count: 15, runs: [...crowd, slowed] },
+    });
+
+    await expect
+        .poll(() => marks(page))
+        .toEqual([
+            { name: '14 tests', shown: true },
+            { name: 'Slow the database<b>', shown: true },
+        ]);
+});
+
+test('a test that shares the reading with another one says so', async ({ page }) => {
+    const both = runBands(NOW_MS);
+    const [slowed] = both.runs;
+    if (!slowed?.farthest) throw new Error('no run');
+    const farthest = { ...slowed.farthest, other_runs: 1 };
+    // It began in the last seconds of the one that did the harm.
+    const next = {
+        ...slowed,
+        id: 'run-next',
+        name: 'Harmless',
+        start_ms: slowed.end_ms - 1_000,
+        readings: 1,
+        outside: 1,
+        farthest,
+    };
+    await open(page, '/metrics', {
+        '/api/forecast/runs': { ...both, runs: [next, { ...slowed, farthest }] },
+    });
+
+    const left = page.getByTestId('service-left');
+    await expect(left).toContainText('during the test “Slow the database<b>”.');
+    await expect(left).toContainText('1 other test ran at that time and can be the cause.');
+    const harmless = panel(page).getByRole('row', { name: /Harmless/ });
+    await expect(harmless).toContainText('1 other test ran at that time');
+});
+
+test('a closer look shows the time of the test, with the band to be seen', async ({ page }) => {
+    const spike = readings(NOW_MS);
+    const observed = spike.series.observed.map((value) => (value === 180e6 ? 2_000e6 : value));
+    const series = { ...spike.series, observed };
+    const ahead = withForecast(NOW_MS);
+    await open(page, '/metrics', {
+        readings: { ...spike, series },
+        '/api/forecast': {
+            ...ahead,
+            series: {
+                ...ahead.series,
+                observed: [...observed, ...ahead.series.observed.slice(observed.length)],
+            },
+        },
+    });
+    const axes = () =>
+        page.evaluate(() => {
+            const charts = (window as Window & { __tumultCharts?: Record<string, unknown> })
+                .__tumultCharts;
+            const option = charts?.['service'] as
+                { xAxis: { min: number; max: number }[]; yAxis: { max?: number }[] } | undefined;
+            const [x, y] = [option?.xAxis[0], option?.yAxis[0]];
+            return { minutes: ((x?.max ?? 0) - (x?.min ?? 0)) / 60_000, top: y?.max ?? null };
+        });
+    await expect.poll(async () => (await axes()).top).toBeNull();
+
+    await panel(page).getByRole('button', { name: 'Look closer' }).click();
+
+    await expect.poll(async () => (await axes()).top).toBe(80);
+    // Five minutes before the test, its minute, and two and a half after it.
+    expect((await axes()).minutes).toBeCloseTo(8.5, 1);
+    await expect(page.getByTestId('service-cut')).toHaveText(
+        'Readings above 80 ms are cut off here, so that the band is seen.',
+    );
+    await expect(page).toHaveURL(/look=closer/);
+
+    await panel(page).getByRole('button', { name: 'Show the last hour' }).click();
+    await expect.poll(async () => (await axes()).top).toBeNull();
+    // Another number has another test to look at.
+    await panel(page).getByRole('button', { name: 'Look closer' }).click();
+    await panel(page).getByRole('button', { name: 'Errors' }).click();
+    await expect(page).not.toHaveURL(/look=/);
+});
+
 test('on a phone, in the dark, nothing is wider than the page', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: 'dark' });
@@ -262,6 +371,20 @@ test('on a phone, in the dark, nothing is wider than the page', async ({ page })
         return [root.scrollWidth, root.clientWidth];
     });
     expect(scroll).toBeLessThanOrEqual(client);
+
+    // Each value of a test stands beside its name, and none is cut off.
+    const table = page.getByRole('table', { name: 'What the service did while a test ran' });
+    await expect(table.getByText('slower than expected')).toBeVisible();
+    const cutOff = await table.evaluate((el) => {
+        const frame = el.parentElement ?? el;
+        return frame.scrollWidth - frame.clientWidth;
+    });
+    expect(cutOff).toBeLessThanOrEqual(0);
+    const label = await table
+        .locator('td')
+        .first()
+        .evaluate((cell) => getComputedStyle(cell, '::before').content);
+    expect(label).toBe('"Start"');
 });
 
 test('the Overview has one line when something needs attention, and none when not', async ({

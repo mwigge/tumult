@@ -47,10 +47,18 @@ spans to Tumult:
 - The spans of Tumult itself do not count.
 - The forecast does not learn from the time of a run, unless fewer than eight
   readings would be left.
-- Each run gets a band of its own, from the readings before it began. The
-  service left the band when more than half of the readings were outside it,
-  or when one was farther out than the band is wide.
-- A run and a slow service in the same time is no proof of a cause.
+- Five runs are compared: those in whose time the service left the band, then
+  the newest. Each gets a band of its own, from the readings before it began.
+  It needs 20 of them.
+- The service left the band when one reading was farther out than the band is
+  wide, or when more than half of six or more were outside on one side.
+- Two of ten readings are always outside a band of 80 %. When a run has fewer
+  than six readings and most are a little outside, the page says "too short to
+  tell".
+- **Look closer** shows the time around the run that left the band. Readings
+  far away are cut off there, so that you see the band.
+- A run and a slow service in the same time is no proof of a cause. The page
+  says when another test ran at that time.
 
 The numbers are defined in the files `service_*.yaml` of the metrics folder.
 When you upgrade a server that has a metrics folder of its own, copy them there.

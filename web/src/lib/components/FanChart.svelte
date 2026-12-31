@@ -35,7 +35,9 @@
         height = 260,
         id,
         overlay = null,
+        overlayRows = 1,
         axis,
+        limits = {},
         onclick,
         label = 'Observed series with its forecast and quantile band',
     }: {
@@ -50,8 +52,12 @@
         id?: string;
         /** One more series over the chart, such as the runs of `experimentOverlay`. */
         overlay?: ReturnType<typeof experimentOverlay>;
+        /** How many rows of names the overlay has above the plot. */
+        overlayRows?: number;
         /** The ends of the time axis, when they are not those of the series. */
         axis?: { min: number; max: number };
+        /** Where the chart is cut off: a line leaves it there. */
+        limits?: { min?: number; max?: number };
         onclick?: (params: { componentType?: string; data?: unknown }) => void;
         /** Accessible name of the chart. */
         label?: string;
@@ -203,17 +209,23 @@
                   },
               ]
             : [];
-        const top = 24 + marks.length * MARK_LINE;
+        const names = marks.length * MARK_LINE + (overlay ? overlayRows * RUN_NAMES : 0);
         return {
-            // Room for the unit above the plot, and above it for the names of runs.
-            grid: { left: 48, right: 16, top: top + (overlay ? RUN_NAMES : 0), bottom: 28 },
+            // Room above the plot for the names, and for the unit over them.
+            grid: {
+                left: 48,
+                right: 16,
+                top: 24 + names,
+                bottom: 28,
+            },
             tooltip: { trigger: 'axis', formatter: tipFormatter(pointTip) },
             xAxis: { type: 'time', axisLabel: { hideOverlap: true }, ...axis },
             yAxis: {
                 type: 'value',
                 name: unit,
-                nameGap: 10 + marks.length * MARK_LINE,
+                nameGap: 10 + names,
                 scale: true,
+                ...limits,
             },
             series: [...bandSeries, observed, ...median, ...(overlay ? [overlay] : [])],
         };

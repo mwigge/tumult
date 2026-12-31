@@ -112,7 +112,7 @@ export function runBands(nowMs: number, provenance = made()): RunBands {
         went: 'above',
         outside: 6,
         ...bandOf(nowMs, SLOWED, provenance),
-        farthest: { ts_ms: 0, value: 180 * MS, lower: 37 * MS, upper: 49 * MS },
+        farthest: { ts_ms: 0, value: 180 * MS, lower: 37 * MS, upper: 49 * MS, other_runs: 0 },
     };
     const calm: RunBand = {
         id: 'run-calm',
@@ -120,7 +120,7 @@ export function runBands(nowMs: number, provenance = made()): RunBands {
         went: 'stayed',
         outside: 0,
         ...bandOf(nowMs, CALM, provenance),
-        farthest: { ts_ms: 0, value: 46 * MS, lower: 37 * MS, upper: 49 * MS },
+        farthest: { ts_ms: 0, value: 46 * MS, lower: 37 * MS, upper: 49 * MS, other_runs: 0 },
     };
     return { step_ns: STEP_MS * 1e6, runs: [slowed, calm], more_runs: 0 };
 }

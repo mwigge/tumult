@@ -312,10 +312,30 @@
       "display": "block",
       "margin": "3px 3px 3px 4px"
     },
-    "div.shell > main[main].main > section.panel #2 > p[paragraph].lead": {
+    "div.shell > main[main].main > section.panel #2 > div.lead": {
+      "display": "flex",
+      "margin": "0px 0px 12px",
+      "gap": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.lead > p[paragraph]": {
       "font-weight": "700",
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.lead > p[paragraph] > a[link] \"“Slow the database<b>”\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.lead > button[button].btn \"Look closer\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
       "display": "block",
-      "margin": "0px 0px 12px"
+      "background-color": "rgb(28, 36, 44)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "6px",
+      "padding": "4px 12px"
     },
     "div.shell > main[main].main > section.panel #2 > div": {
       "display": "block"
@@ -405,6 +425,14 @@
       "border-top": "2px dotted rgb(139, 152, 165)",
       "margin": "0px 4px 0px 0px"
     },
+    "div.shell > main[main].main > section.panel #2 > div.legend #2 > span.item #4": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.legend #2 > span.item #4 > i.swatch.line": {
+      "display": "inline-block",
+      "border-top": "2px solid rgb(139, 152, 165)",
+      "margin": "0px 4px 0px 0px"
+    },
     "div.shell > main[main].main > section.panel #2 > p[paragraph]": {
       "display": "block",
       "margin": "8px 0px 0px"
@@ -432,95 +460,43 @@
       "border-radius": "6px"
     },
     "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\"": {
-      "display": "table"
-    },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > thead[rowgroup]": {
-      "display": "table-header-group"
-    },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > thead[rowgroup] > tr[row]": {
-      "display": "table-row"
-    },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > thead[rowgroup] > tr[row] > th[columnheader] \"Test\"": {
-      "font-size": "11px",
-      "font-weight": "600",
-      "display": "table-cell",
-      "background-color": "rgb(21, 27, 33)",
-      "border-right": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
-    },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > thead[rowgroup] > tr[row] > th[columnheader] \"Start\"": {
-      "font-size": "11px",
-      "font-weight": "600",
-      "display": "table-cell",
-      "background-color": "rgb(21, 27, 33)",
-      "padding": "8px"
-    },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > thead[rowgroup] > tr[row] > th[columnheader] \"How it did\"": {
-      "font-size": "11px",
-      "font-weight": "600",
-      "display": "table-cell",
-      "background-color": "rgb(21, 27, 33)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
-    },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > thead[rowgroup] > tr[row] > th[columnheader].num \"Farthest reading\"": {
-      "font-size": "11px",
-      "font-weight": "600",
-      "display": "table-cell",
-      "background-color": "rgb(21, 27, 33)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
-    },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > thead[rowgroup] > tr[row] > th[columnheader].num \"Expected then\"": {
-      "font-size": "11px",
-      "font-weight": "600",
-      "display": "table-cell",
-      "background-color": "rgb(21, 27, 33)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
-    },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > thead[rowgroup] > tr[row] > th[columnheader].num \"Readings outside\"": {
-      "font-size": "11px",
-      "font-weight": "600",
-      "display": "table-cell",
-      "background-color": "rgb(21, 27, 33)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+      "display": "block"
     },
     "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tbody": {
-      "display": "table-row-group"
+      "display": "block"
     },
     "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row]": {
-      "display": "table-row"
+      "display": "block"
     },
     "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > th[rowheader] \"Slow the database<b>\"": {
       "font-weight": "600",
-      "display": "table-cell",
+      "display": "flex",
       "background-color": "rgb(21, 27, 33)",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "border-right": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+      "padding": "4px 8px",
+      "gap": "12px"
     },
     "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > th[rowheader] \"Slow the database<b>\" > a[link] \"Slow the database<b>\"": {
       "color": "rgb(94, 177, 239)",
-      "display": "inline"
+      "display": "block"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell] \"Nov 14, 11:45:00 AM\"": {
-      "display": "table-cell",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell] \"Start Nov 14, 11:45:00 AM\"": {
+      "display": "flex",
+      "padding": "4px 8px",
+      "gap": "12px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell] \"slower than expected\"": {
-      "display": "table-cell",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell] \"How it did slower than expected\"": {
+      "display": "flex",
+      "padding": "4px 8px",
+      "gap": "12px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell] \"slower than expected\" > span.state-mark": {
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell] \"How it did slower than expected\" > div": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell] \"How it did slower than expected\" > span.state-mark": {
       "display": "inline-flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell] \"slower than expected\" > span.state-mark > span.sign.filled": {
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell] \"How it did slower than expected\" > span.state-mark > span.sign.filled": {
       "color": "rgb(11, 14, 17)",
       "font-size": "11px",
       "font-weight": "700",
@@ -533,55 +509,54 @@
       "border-left": "1px solid rgb(213, 94, 0)",
       "border-radius": "2px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"180 ms\"": {
-      "display": "table-cell",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"Farthest reading 180 ms\"": {
+      "display": "flex",
+      "padding": "4px 8px",
+      "gap": "12px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"37 ms to 49 ms\"": {
-      "display": "table-cell",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"Expected then 37 to 49 ms\"": {
+      "display": "flex",
+      "padding": "4px 8px",
+      "gap": "12px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"6 of 6\"": {
-      "display": "table-cell",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] > td[cell].num \"Readings outside 6 of 6\"": {
+      "display": "flex",
+      "padding": "4px 8px",
+      "gap": "12px"
     },
     "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2": {
-      "display": "table-row"
+      "display": "block",
+      "border-top": "1px solid rgb(97, 109, 121)"
     },
     "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > th[rowheader] \"Stop the cache\"": {
       "font-weight": "600",
-      "display": "table-cell",
+      "display": "flex",
       "background-color": "rgb(21, 27, 33)",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "border-right": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+      "padding": "4px 8px",
+      "gap": "12px"
     },
     "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > th[rowheader] \"Stop the cache\" > a[link] \"Stop the cache\"": {
       "color": "rgb(94, 177, 239)",
-      "display": "inline"
+      "display": "block"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell] \"Nov 14, 11:25:00 AM\"": {
-      "display": "table-cell",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell] \"Start Nov 14, 11:25:00 AM\"": {
+      "display": "flex",
+      "padding": "4px 8px",
+      "gap": "12px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell] \"as expected\"": {
-      "display": "table-cell",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell] \"How it did as expected\"": {
+      "display": "flex",
+      "padding": "4px 8px",
+      "gap": "12px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell] \"as expected\" > span.state-mark": {
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell] \"How it did as expected\" > div": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell] \"How it did as expected\" > span.state-mark": {
       "display": "inline-flex",
       "gap": "4px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell] \"as expected\" > span.state-mark > span.sign.filled": {
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell] \"How it did as expected\" > span.state-mark > span.sign.filled": {
       "color": "rgb(11, 14, 17)",
       "font-size": "11px",
       "font-weight": "700",
@@ -594,23 +569,20 @@
       "border-left": "1px solid rgb(0, 158, 115)",
       "border-radius": "2px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"46 ms\"": {
-      "display": "table-cell",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"Farthest reading 46 ms\"": {
+      "display": "flex",
+      "padding": "4px 8px",
+      "gap": "12px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"37 ms to 49 ms\"": {
-      "display": "table-cell",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"Expected then 37 to 49 ms\"": {
+      "display": "flex",
+      "padding": "4px 8px",
+      "gap": "12px"
     },
-    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"0 of 6\"": {
-      "display": "table-cell",
-      "border-top": "1px solid rgb(97, 109, 121)",
-      "border-left": "1px solid rgb(97, 109, 121)",
-      "padding": "8px"
+    "div.shell > main[main].main > section.panel #2 > div.table-frame.ruled > table[table].data \"What the service did while a test ran\" > tr[row] #2 > td[cell].num \"Readings outside 0 of 6\"": {
+      "display": "flex",
+      "padding": "4px 8px",
+      "gap": "12px"
     },
     "div.shell > main[main].main > section.panel #2 > p[paragraph].dim #3": {
       "color": "rgb(139, 152, 165)",

@@ -4,6 +4,7 @@ import { BAND } from '#lib/chart-theme.js';
 import { chartTokens } from '#lib/echarts.js';
 import {
     experimentOverlay,
+    groupedOverlay,
     labelGap,
     outcomeBarLegend,
     outcomeBars,
@@ -307,5 +308,70 @@ describe('the line at the start of a run', () => {
             { label: 'deviated, failed, halted', color: BAND.poor, mark: 'dashed' },
             { label: 'aborted, interrupted, not ended', color: DARK.text, mark: 'dotted' },
         ]);
+    });
+});
+
+// Nineteen runs in four minutes were a wall of lines over the band.
+describe('groupedOverlay', () => {
+    const MINUTE = 60_000;
+    const at = (id: string, minute: number, outcome = 'completed'): ExperimentWindow => ({
+        id,
+        name: `the test ${id}`,
+        start_ns: minute * MINUTE * 1e6,
+        end_ns: (minute * MINUTE + 5_000) * 1e6,
+        outcome,
+    });
+    // 600 px for an hour: eight minutes are the 80 px of one group.
+    const axis = { min: 0, max: 60 * MINUTE };
+    interface Mark extends Omit<Marker, 'label'> {
+        label: { show: boolean; align?: string; distance?: number };
+        lineStyle: { color: string; type: string; width: number };
+    }
+    const marksOf = (runs: ExperimentWindow[], named?: string) => {
+        const series = groupedOverlay(runs, DARK, axis, 600, named) as unknown as {
+            z: number;
+            markLine: { z: number; data: Mark[] };
+            markArea: { z: number; data: { runId?: string }[][] };
+        };
+        return series;
+    };
+
+    it('counts the runs that are close together, and draws one line for them', () => {
+        const runs = [at('a', 40), at('b', 41, 'failed'), at('c', 47), at('d', 49)];
+        const { data } = marksOf(runs).markLine;
+        expect(
+            data.map((mark) => [Number(mark.xAxis) / MINUTE, mark.name, mark.label.show]),
+        ).toEqual([
+            [40, '3 tests', true],
+            [49, 'the test d — completed', false],
+        ]);
+        expect(data.map((mark) => mark.runId)).toEqual([null, 'd']);
+    });
+
+    it('names the run that the page speaks of, on a line of its own over the counts', () => {
+        const runs = [at('a', 40), at('lock', 41, 'halted'), at('c', 42)];
+        const { markLine, markArea } = marksOf(runs, 'lock');
+        const [group, lock] = markLine.data;
+        expect(group?.name).toBe('2 tests');
+        expect(lock).toMatchObject({ runId: 'lock', name: 'the test lock' });
+        expect(lock?.label.show).toBe(true);
+        expect(lock?.label.distance).toBeGreaterThan(16);
+        expect(lock?.lineStyle.width).toBeGreaterThan(group?.lineStyle.width ?? 9);
+        // Only its time is shaded.
+        expect(markArea.data.map(([from]) => from?.runId)).toEqual(['lock']);
+    });
+
+    it('is under the line and the band', () => {
+        const { z, markLine, markArea } = marksOf([at('a', 1)], 'a');
+        expect([z, markLine.z, markArea.z].every((layer) => layer < 2)).toBe(true);
+    });
+
+    it('leaves out the runs that began before or after the axis', () => {
+        expect(groupedOverlay([at('a', -1), at('b', 61)], DARK, axis, 600)).toBeNull();
+    });
+
+    it('keeps a name at the end of the axis inside the chart', () => {
+        expect(marksOf([at('a', 59)], 'a').markLine.data[0]?.label.align).toBe('right');
+        expect(marksOf([at('a', 1)], 'a').markLine.data[0]?.label.align).toBe('left');
     });
 });
