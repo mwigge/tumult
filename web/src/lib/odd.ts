@@ -51,7 +51,7 @@ export function oddTitle(odd: OddHours): string {
 export function oddNumbers(odd: OddHours): string {
     const value = (of: number) => seriesValue(odd.series, of);
     const spread = Math.round(odd.spread * 100);
-    return `${value(odd.value)}, where ${value(odd.usual)} is usual at this hour of the week. A typical hour is about ${spread} % off.`;
+    return `${value(odd.value)}, where ${value(odd.usual)} was usual at this hour in the weeks before. A typical hour is about ${spread} % off.`;
 }
 
 /** A day as a person writes it. The day of a forecast is one of UTC. */
@@ -111,6 +111,17 @@ export function comparedText(answer: OddBehaviour): string | null {
 export function missingText(row: OutsideSeries & { hours_missing: number }): string {
     const days = Math.ceil(row.hours_missing / HOURS_OF_A_DAY);
     return `${row.service}, ${seriesName(row.series)}: ${days} more day${days === 1 ? '' : 's'}`;
+}
+
+/** The model that predicted what a limit says, or `null` when the last day is
+    past it already: that was measured. */
+export const limitModel = ({ model, reach }: SeriesAhead): string | null =>
+    reach?.state === 'past' ? null : model;
+
+/** The model that predicted what `attentionText` begins with, or `null`. */
+export function attentionModel(answer: OddBehaviour): string | null {
+    const [limit] = urgent(answer.ahead);
+    return limit ? limitModel(limit) : null;
 }
 
 /** What needs attention, in one line: the first thing, and how many more there

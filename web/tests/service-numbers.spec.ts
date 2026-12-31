@@ -75,7 +75,7 @@ async function drawn(page: Page) {
             expected: values('forecast'),
             band: values('80 % band'),
             line: series.find((s) => s.name === 'forecast')?.lineStyle?.type,
-            runs: (series.find((s) => s.markLine)?.markLine?.data ?? []).map((m) => m.runId),
+            runs: (series.findLast((s) => s.markLine)?.markLine?.data ?? []).map((m) => m.runId),
         };
     });
 }
@@ -89,8 +89,32 @@ const marks = (page: Page) =>
             markLine?: { data?: { name: string; label: { show: boolean } }[] };
         }
         const option = charts?.['service'] as { series?: Marked[] } | undefined;
-        const data = option?.series?.find((s) => s.markLine)?.markLine?.data ?? [];
+        const data = option?.series?.findLast((s) => s.markLine)?.markLine?.data ?? [];
         return data.map(({ name, label }) => ({ name, shown: label.show }));
+    });
+
+/** The line where the measured part ends, and the time after it by its name. */
+const future = (page: Page) =>
+    page.evaluate(() => {
+        const charts = (window as Window & { __tumultCharts?: Record<string, unknown> })
+            .__tumultCharts;
+        interface Observed {
+            id?: string;
+            markLine?: { data?: { name: string; xAxis: number }[] };
+            markArea?: { data?: { name: string; xAxis: number }[][] };
+        }
+        const option = charts?.['service'] as { series?: Observed[] } | undefined;
+        const observed = option?.series?.find((s) => s.id === 'observed');
+        return {
+            now: (observed?.markLine?.data ?? [])
+                .filter(({ name }) => name === 'now')
+                .map(({ xAxis }) => xAxis),
+            areas: (observed?.markArea?.data ?? []).map(([from, to]) => ({
+                name: from?.name,
+                from: from?.xAxis,
+                to: to?.xAxis,
+            })),
+        };
     });
 
 const panel = (page: Page) => page.getByTestId('service-numbers');
@@ -117,13 +141,24 @@ test('a new user sees how fast a service answers, where it is heading and which 
         'demo-app answered in 180 ms during the test “Slow the database<b>”. 37 to 49 ms was expected.',
     );
     await expect(left.getByRole('link')).toHaveAttribute('href', '/experiments/run-slow');
-    await expect(page.getByTestId('service-heading')).toContainText(
+    // First what was measured, then what is predicted, and never both in one.
+    const measured = page.getByTestId('service-measured');
+    await expect(measured).toHaveText(
+        /^\s*measured\s+95 of 100 requests were answered within this time\.\s+The last reading is [\d.]+ ms\.\s*$/,
+    );
+    const predicted = page.getByTestId('service-predicted');
+    await expect(predicted.getByTestId('source')).toHaveText('predicted by the built-in model');
+    await expect(predicted).toContainText(
         'It stays about the same: in 15 minutes about 43 ms is expected, and 8 of 10 readings from',
     );
-    await expect(page.getByTestId('service-model')).toHaveText('Forecast by the built-in model.');
-    const legend = page.locator('[data-legend="service"]');
-    await expect(legend).toContainText('measured');
-    await expect(legend).toContainText('expected band: 8 of 10 readings are in it (80 %)');
+    await expect(predicted.getByRole('link')).toHaveAttribute('href', /guides\/forecasting/);
+    await expect(panel(page).getByRole('heading', { name: 'Measured', exact: true })).toBeVisible();
+    await expect(
+        panel(page).getByRole('heading', { name: 'Predicted by the built-in model', exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('[data-legend="service-predicted"]')).toContainText(
+        'expected band: 8 of 10 readings are in it (80 %)',
+    );
     await expect(page.locator('[data-legend="service-runs"]')).toContainText('completed');
 
     // The table has the same facts for a reader who does not see the chart.
@@ -133,6 +168,7 @@ test('a new user sees how fast a service answers, where it is heading and which 
     await expect(slowed).toContainText('180 ms');
     await expect(slowed).toContainText('37 to 49 ms');
     await expect(slowed).toContainText('6 of 6');
+    await expect(slowed.getByTestId('source')).toHaveText('predicted by the built-in model');
     await expect(slowed.getByRole('link')).toHaveAttribute('href', '/experiments/run-slow');
     await expect(rows.getByRole('row', { name: /Stop the cache/ })).toContainText('as expected');
 
@@ -237,11 +273,11 @@ test('without the forecast there are the readings and the runs, and no model is 
         band: 0,
         runs: ['run-calm', 'run-slow'],
     });
-    await expect(page.locator('[data-legend="service"]')).toHaveText('measured');
-    await expect(page.getByTestId('service-heading')).toHaveText(
-        /^The last reading is [\d.]+ ms\.$/,
-    );
-    await expect(page.getByTestId('service-model')).toHaveCount(0);
+    await expect(page.getByTestId('service-measured')).toContainText('The last reading is');
+    // Nothing that is predicted is left, in the chart or under it.
+    await expect(page.locator('[data-legend="service-predicted"]')).toHaveCount(0);
+    await expect(panel(page)).not.toContainText(/predicted by|expected/i);
+    expect(await future(page)).toEqual({ now: [], areas: [] });
     const horizons = asked
         .filter((url) => url.pathname.startsWith('/api/forecast'))
         .map((url) => url.searchParams.get('horizon'));
@@ -253,24 +289,58 @@ test('without the forecast there are the readings and the runs, and no model is 
     await expect.poll(async () => (await drawn(page)).expected).toBe(115);
 });
 
-test('one sentence says who made the forecast, and never a code', async ({ page }) => {
+test('the chart says where the measured part ends and who predicted the rest', async ({ page }) => {
+    const { to_ms } = readings(NOW_MS);
     await open(page, '/metrics', {
         '/api/forecast': withForecast(NOW_MS, made('timestral')),
         '/api/forecast/runs': runBands(NOW_MS, made('timestral')),
     });
-    const model = page.getByTestId('service-model');
-    await expect(model).toHaveText('Forecast by Timestral, the forecast service.');
+
+    await expect
+        .poll(() => future(page))
+        .toEqual({
+            now: [to_ms],
+            areas: [{ name: 'Forecast by Timestral', from: to_ms, to: to_ms + 900_000 }],
+        });
+    const headings = panel(page).getByRole('heading', { name: /^Predicted by/ });
+    await expect(headings).toHaveText(['Predicted by Timestral']);
+    await expect(page.getByTestId('service-numbers')).not.toContainText('built-in');
+});
+
+test('a model is named only for the numbers it made', async ({ page }) => {
+    const fallback = made('holt-winters', 'circuit_open');
+    await open(page, '/metrics', {
+        '/api/forecast': withForecast(NOW_MS, made('timestral')),
+        '/api/forecast/runs': runBands(NOW_MS, fallback),
+    });
+    const headings = panel(page).getByRole('heading', { name: /^Predicted by/ });
+    await expect(headings).toHaveText([
+        'Predicted by Timestral: the forecast',
+        'Predicted by the built-in model: the bands of 2 tests',
+    ]);
+    await expect(page.getByTestId('service-predicted').getByTestId('source')).toHaveText(
+        'predicted by Timestral',
+    );
+    const table = panel(page).getByRole('table');
+    await expect(table.getByTestId('source')).toHaveText([
+        'predicted by the built-in model',
+        'predicted by the built-in model',
+    ]);
+    await expect(panel(page)).toContainText(
+        'The forecast service did not answer, so the built-in model made what was expected in some of these tests.',
+    );
 
     await page.unrouteAll();
-    const fallback = made('holt-winters', 'circuit_open');
     await open(page, '/metrics', {
         '/api/forecast': withForecast(NOW_MS, fallback),
         '/api/forecast/runs': runBands(NOW_MS, fallback),
     });
-    await expect(model).toHaveText(
+    const predicted = page.getByTestId('service-predicted');
+    await expect(predicted).toContainText('predicted by the built-in model');
+    await expect(predicted).toContainText(
         'The forecast service did not answer, so the built-in model made this forecast.',
     );
-    await expect(page.locator('main')).not.toContainText('circuit_open');
+    await expect(page.locator('main')).not.toContainText(/circuit_open|Timestral/);
 });
 
 test('too little history, no service and an unknown one each say what to do', async ({ page }) => {
@@ -285,7 +355,8 @@ test('too little history, no service and an unknown one each say what to do', as
     await expect(page.getByTestId('service-too-little')).toContainText(
         'it needs 8 readings, and there are 3.',
     );
-    await expect(page.getByTestId('service-model')).toHaveCount(0);
+    await expect(page.getByTestId('service-predicted')).toHaveCount(0);
+    expect(await future(page)).toEqual({ now: [], areas: [] });
     expect((await drawn(page)).band).toBe(0);
 
     await page.unrouteAll();
@@ -452,6 +523,7 @@ test('the Overview has one line when something needs attention, and none when no
     const line = page.getByTestId('attention');
     await expect(line).toContainText('orders is expected to reach its limit of 475 ms around');
     await expect(line).toContainText(', and 1 more.');
+    await expect(line.getByTestId('source')).toHaveText('predicted by the built-in model');
     await expect(line.getByRole('link', { name: 'See Metrics' })).toHaveAttribute(
         'href',
         '/metrics',

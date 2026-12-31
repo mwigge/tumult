@@ -32,6 +32,7 @@
         series,
         stepMs,
         windows = [],
+        named,
         thresholds = [],
         marks = [],
         name = 'observed',
@@ -49,6 +50,8 @@
         /** How long a value covers, when it is all that happened in that time. */
         stepMs?: number;
         windows?: { from: number; to: number; color?: string }[];
+        /** A time that has a name of its own above the plot, on a light background. */
+        named?: { from: number; to: number; label: string };
         thresholds?: { value: number; label?: string }[];
         marks?: { at: number; label?: string }[];
         /** What the observed line is called in the tooltip. */
@@ -79,6 +82,8 @@
     const MARK_LINE = 14;
     // The names of the runs of an overlay stand on one line of their own.
     const RUN_NAMES = 16;
+    /** The lines of the overlay, over which the marks have theirs. */
+    const overlayPx = $derived(overlay ? overlayRows * RUN_NAMES : 0);
 
     function pairs(values: (number | null)[]): [number, number | null][] {
         if (stepMs) return held(series.ts, values, stepMs);
@@ -144,6 +149,24 @@
         );
     };
 
+    /** The name ends where the time does, so it stays in the chart on a phone. */
+    const namedArea = ({ from, to, label }: { from: number; to: number; label: string }) => [
+        {
+            name: label,
+            xAxis: from,
+            // Thinned out as a colour: a label takes the opacity of its area over.
+            itemStyle: { color: `${t.accent}14` },
+            label: {
+                position: ['100%', -(5 + overlayPx + marks.length * MARK_LINE)],
+                align: 'right',
+                verticalAlign: 'bottom',
+                color: t.text,
+                fontSize: t.font.size.xs,
+            },
+        },
+        { xAxis: to },
+    ];
+
     const option: EChartsCoreOption = $derived.by(() => {
         const bands = [...(series.bands ?? [])].sort((a, b) => b.level - a.level);
         const bandSeries = bands.flatMap((b, i) => {
@@ -189,16 +212,19 @@
             itemStyle: { color: t.text },
             symbol: 'none',
             markArea:
-                windows.length > 0
+                windows.length > 0 || named
                     ? {
                           silent: true,
-                          data: windows.map((w) => [
-                              {
-                                  xAxis: w.from,
-                                  itemStyle: { color: w.color ?? t.warn, opacity: 0.12 },
-                              },
-                              { xAxis: w.to },
-                          ]),
+                          data: [
+                              ...windows.map((w) => [
+                                  {
+                                      xAxis: w.from,
+                                      itemStyle: { color: w.color ?? t.warn, opacity: 0.12 },
+                                  },
+                                  { xAxis: w.to },
+                              ]),
+                              ...(named ? [namedArea(named)] : []),
+                          ],
                       }
                     : undefined,
             markLine:
@@ -220,7 +246,7 @@
                               ...marks.map((m, i) => ({
                                   name: m.label ?? '',
                                   xAxis: m.at,
-                                  label: { distance: 5 + i * MARK_LINE },
+                                  label: { distance: 5 + overlayPx + i * MARK_LINE },
                                   lineStyle: { color: t.accent, type: 'dotted' },
                               })),
                           ],
@@ -240,7 +266,7 @@
                   },
               ]
             : [];
-        const names = marks.length * MARK_LINE + (overlay ? overlayRows * RUN_NAMES : 0);
+        const names = (marks.length + (named ? 1 : 0)) * MARK_LINE + overlayPx;
         return {
             // Room above the plot for the names, and for the unit over them.
             grid: {

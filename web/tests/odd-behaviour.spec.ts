@@ -41,8 +41,12 @@ test('something odd is said in plain words, then in numbers, with the runs besid
     const odd = page.getByTestId('odd-time');
     // The name of a service is text, whatever it holds.
     await expect(odd.locator('strong')).toHaveText('checkout<b> answered slower than usual');
-    await expect(odd).toContainText('340 ms, where 120 ms is usual at this hour of the week.');
+    await expect(odd).toContainText(
+        '340 ms, where 120 ms was usual at this hour in the weeks before.',
+    );
     await expect(odd).toContainText('staging, from signoz-team');
+    // It is compared with the past: no model predicted it.
+    await expect(odd.getByTestId('source')).toHaveText('measured');
     const runs = page.getByTestId('odd-runs');
     await expect(runs).toHaveText(
         'Tumult ran in the same time, which does not say that it was the cause: Stop the cache on cache and 2 more.',
@@ -58,6 +62,7 @@ test('a service on its way to a limit has a day, a range and its SLO', async ({ 
     await expect(limit).toHaveCount(1);
     await expect(limit).toContainText('orders is expected to reach its limit of 475 ms around');
     await expect(limit).toContainText('480 ms expected, from 450 ms to 510 ms');
+    await expect(limit.getByTestId('source')).toHaveText('predicted by the built-in model');
     await expect(limit.getByRole('link')).toHaveAttribute('href', '/slos/orders-fast');
 
     await page.getByText('The next 7 days of 2 series').click();
@@ -206,6 +211,8 @@ test('made-up numbers of a demo are called so', async ({ page }) => {
     await page.unrouteAll();
     const odd = ODD.odd.map((one) => ({ ...one, made_up: true }));
     await openMetrics(page, { ...ODD, odd });
+    // Numbers that nobody measured are not called measured.
+    await expect(page.getByTestId('odd-time').getByTestId('source')).toHaveCount(0);
     await expect(page.getByTestId('odd-made-up')).toContainText(
         'The numbers of the services that begin with made-up are made up for this demo.',
     );
