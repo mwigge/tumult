@@ -8,7 +8,7 @@
 #
 # timestral itself is not on PyPI; the Dockerfile builds it from its pinned
 # git commit with --no-deps, against the packages locked here.
-numpy==2.5.4
+numpy==2.5.5
 fastapi==0.162.6
 uvicorn==0.54.0
 # CPU-only build from the PyTorch wheel index.
