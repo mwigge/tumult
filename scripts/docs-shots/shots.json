@@ -89,6 +89,11 @@
    "name": "story",
    "stack": "demo",
    "data": "The demo with its incident stand-ins: the test that the open incident leads to, approved by admin and run on demo-postgres."
+  },
+  {
+   "name": "forecast",
+   "stack": "demo",
+   "data": "The demo with the forecast service on, as docs/guides/turn-on-timestral.md says, after an hour of traffic. For metrics-forecast-built-in the service is off, and for metrics-service-away it was stopped a moment ago."
   }
  ],
  "shots": [
@@ -4193,6 +4198,61 @@
    ],
    "shows": [
     "h3:text-is(\"Seen by\")"
+   ]
+  },
+  {
+   "name": "metrics-forecast-timestral",
+   "file_in_docs": "docs/images/3.2.0/screenshots/metrics-forecast-timestral.png",
+   "group": "forecast",
+   "route": "/metrics?service=demo-app&time=1h",
+   "crop": "[data-testid=service-numbers]",
+   "shows": [
+    "[data-testid=service-predicted]"
+   ]
+  },
+  {
+   "name": "metrics-forecast-built-in",
+   "file_in_docs": "docs/images/3.2.0/screenshots/metrics-forecast-built-in.png",
+   "group": "forecast",
+   "route": "/metrics?service=demo-app&time=1h",
+   "crop": "[data-testid=service-numbers]",
+   "shows": [
+    "[data-testid=service-predicted]"
+   ]
+  },
+  {
+   "name": "metrics-left-the-band",
+   "file_in_docs": "docs/images/3.2.0/screenshots/metrics-left-the-band.png",
+   "group": "forecast",
+   "route": "/metrics?service=demo-app&time=1h",
+   "crop": "[data-testid=service-numbers]",
+   "steps": [
+    {
+     "click": "button:text-is(\"Look closer\")"
+    }
+   ],
+   "shows": [
+    "[data-testid=service-left]"
+   ]
+  },
+  {
+   "name": "metrics-service-away",
+   "file_in_docs": "docs/images/3.2.0/screenshots/metrics-service-away.png",
+   "group": "forecast",
+   "route": "/metrics?service=demo-app&time=1h",
+   "crop": "[data-testid=service-numbers]",
+   "shows": [
+    "[data-testid=service-predicted]"
+   ]
+  },
+  {
+   "name": "overview-attention",
+   "file_in_docs": "docs/images/3.2.0/screenshots/overview-attention.png",
+   "group": "forecast",
+   "route": "/",
+   "crop": "[data-testid=attention]",
+   "shows": [
+    "[data-testid=attention]"
    ]
   }
  ]

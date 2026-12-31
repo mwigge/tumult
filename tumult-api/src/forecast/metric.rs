@@ -545,7 +545,7 @@ pub(crate) async fn forecast(
     let window = asked.window(now_ns());
     let skip_reason = sidecar_skip_reason(&state);
     let key = series_key(&asked);
-    let cache = (asked.horizon > 0).then(|| CacheQuery {
+    let cache = (asked.horizon != 0).then(|| CacheQuery {
         key: key.clone(),
         model: cache_filter(state.forecast_client().is_some() && skip_reason.is_none()),
         horizon: asked.horizon,

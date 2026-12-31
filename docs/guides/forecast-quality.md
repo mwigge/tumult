@@ -15,7 +15,7 @@ This rests on **less than five hours of one small shop**. It is a first look, no
 proof. The recording goes on until 2027-01-29, and the numbers of all four
 weeks come after that.
 
-![The same readings with the forecast of both models: two dashed lines, each in its band](../images/3.2.0/screenshots/forecast-two-models.png)
+![The same readings with the forecast of both models: two dashed lines, each in its band](../images/3.2.0/forecast-two-models.png)
 
 The upper row is a usual forecast: half of the 35 were better, and half were
 worse. The lower row is the worst one we saw. The report had just jumped, and
