@@ -166,7 +166,7 @@ so.
 | Workflow scan | `.github/workflows/security.yml` | zizmor over the workflows and the Dependabot settings | A finding that `.github/zizmor.yml` does not accept |
 | Lab Python | `.github/workflows/labs.yml` | bandit over each lab package | Medium severity or more |
 | Images | `.github/workflows/release.yml` | trivy over each image before its tag, for each platform | A known flaw of high or critical severity that has a fix |
-| Distributions | `.github/workflows/release.yml`, `.github/workflows/security.yml` | `scripts/check-distributions.py` reads the base of each image, before a release builds and each week | A Debian or Alpine that is not the newest stable one, a pinned image whose tag has newer patches, or a version that gets no security fixes |
+| Distributions | `.github/workflows/release.yml`, `.github/workflows/security.yml` | `scripts/check-distributions.py` reads the base of each image, before a release builds, which it stops, and each week, as a warning | A Debian or Alpine that is not the newest stable one, a pinned image whose tag has newer patches, or a version that gets no security fixes |
 | Published images | `.github/workflows/security.yml` | trivy over the newest images, each week and on demand | The same |
 
 CodeQL and not Semgrep: one tool follows data through the calls of all
@@ -187,6 +187,8 @@ alerts stay in the Security tab of the repository.
 - Dependabot proposes updates in bundles, once a quarter. It waits seven days
   after a release first. A fix for a known vulnerability is not held for the
   bundle, and each release checks its base images again.
+  [SECURITY.md](https://github.com/mwigge/tumult/blob/main/SECURITY.md#dependency-management)
+  says how fast such a fix comes.
 
 ## What the code does
 

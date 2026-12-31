@@ -10,6 +10,19 @@ Only the latest 3.1.x release gets security fixes.
 | older 3.1.x  | :x:                |
 | < 3.1        | :x:                |
 
+## What a version number means
+
+| Number | Example | What it brings |
+|---|---|---|
+| First | 4.0.0 | A big change that may need work from you |
+| Middle | 3.2.0 | New features |
+| Last | 3.1.5 | Fixes only, for bugs or security. Safe to take at once |
+
+A release that closes a serious flaw says **Security release** in its title.
+Its notes begin with what was at risk and who should update. This rule holds
+from 3.2.0 on, and for a fix to 3.1.4. Until 3.1.4 the last number could bring
+features too.
+
 ## How we check
 
 Every release gets a security pass, and CI checks every change. The
@@ -90,6 +103,19 @@ Please use [GitHub's private vulnerability reporting](https://github.com/mwigge/
 - Full security assessment: [docs/security-assessment.md](docs/security-assessment.md)
 
 ## Dependency Management
+
+Ordinary updates come in one bundle a quarter. A security fix does not wait for
+it. It gets a pull request of its own, with nothing else in it.
+
+| A flaw in a package we use | We aim to merge the fix | It reaches you |
+|---|---|---|
+| Critical or high, and Tumult uses the part with the flaw | The same day | In a release of its own, with a new last number |
+| Critical or high, but Tumult does not use that part | Within a week | With the next release |
+| Medium or low | Within two weeks | With the next release |
+
+The days count from the day a fix exists. For a flaw that you report to us, see
+the [response timeline](#response-timeline).
+
 
 Tumult tracks the [RustSec Advisory Database](https://rustsec.org/) via
 `cargo deny check advisories`, which runs in CI. Exceptions to specific
