@@ -444,6 +444,25 @@ fn a_series_that_grows_reaches_its_limit_within_a_day_of_when_it_will() {
 }
 
 #[test]
+fn a_jump_in_the_last_days_does_not_say_that_a_limit_will_be_reached() {
+    for since in [25, 26, 27] {
+        let jumped = days_ahead(|day| {
+            let usual = 100.0 + as_f64(day * 5 % 7);
+            if day < since {
+                usual
+            } else {
+                usual + 200.0
+            }
+        });
+        let reach = jumped.reach(1.1 * jumped.last);
+        assert!(
+            !matches!(reach, Reach::Expected { .. }),
+            "since day {since}: {reach:?}, {jumped:?}"
+        );
+    }
+}
+
+#[test]
 fn a_limit_that_only_the_range_reaches_is_possible_and_not_expected() {
     let uneven = days_ahead(|day| if day % 2 == 0 { 100.0 } else { 110.0 });
     let top = uneven.days.iter().map(|day| day.high).fold(0.0, f64::max);
