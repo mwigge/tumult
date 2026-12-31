@@ -1033,6 +1033,28 @@ mod tests {
     }
 
     #[test]
+    fn the_band_of_a_share_takes_no_width_from_the_run_itself() {
+        let mut values = vec![0.5; 30];
+        values[24] = 0.9;
+        let during = FaultWindow { start: 24, end: 26 };
+        let compared = until_after(&values, during, &[]).unwrap();
+        let plan = impact::plan(&compared, during).unwrap();
+        let forecast = HoltWinters::new().forecast(&plan.request()).unwrap();
+        let of_a_thousand = [0.001; 30];
+        let samples = laid_over(
+            &plan,
+            forecast,
+            &compared,
+            Some(Unit::Ratio),
+            &of_a_thousand,
+        )
+        .unwrap();
+        for s in samples {
+            assert!(s.lower > 0.48 && s.upper < 0.52, "{s:?}");
+        }
+    }
+
+    #[test]
     fn the_runs_that_left_the_band_are_compared_before_the_newest() {
         let mut values: Vec<f64> = (0..200).map(|i| f64::from(100 + i * 7 % 11)).collect();
         values[60] = 900.0;
@@ -1059,12 +1081,14 @@ mod tests {
         let mut values = vec![0.0; 200];
         values[60] = 0.1;
         values[90] = 0.5;
-        let runs = [190, 180, 90, 60].map(|start| FaultWindow {
+        let runs = [190, 180, 90, 59].map(|start| FaultWindow {
             start,
-            end: start + 1,
+            end: start + 2,
         });
-        let of_ten = vec![0.1; 200];
-        assert_eq!(worth_comparing(&values, &of_ten, &runs), [2, 0, 1, 3]);
+        // Ten requests in the step of the one that failed, and 100 in the others.
+        let mut of_all = vec![0.01; 200];
+        of_all[60] = 0.1;
+        assert_eq!(worth_comparing(&values, &of_all, &runs), [2, 0, 1, 3]);
         assert_eq!(worth_comparing(&values, &[], &runs), [2, 3, 0, 1]);
     }
 
