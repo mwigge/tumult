@@ -3,19 +3,22 @@ version: 2
 # Every update waits seven days after a release before Dependabot proposes
 # it (cooldown), so a release that is pulled for a flaw in its first days
 # never reaches a pull request. A security update does not wait.
+#
+# Updates come once a quarter, with one pull request for each entry below. A
+# person joins them in one branch, so one round of checks covers them all. The
+# base images are also checked before each release (check-distributions.py).
 
 updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: monthly
-      day: monday
+      interval: quarterly
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
     labels:
       - dependencies
-    # duckdb is in no group, so a move of the DuckDB engine comes as a pull
+    # duckdb is not in the group, so a move of the DuckDB engine comes as a pull
     # request of its own. Cargo.toml pins it with a tilde: only a duckdb-rs
     # patch for the same engine can come as a change of Cargo.lock alone.
     # arrow and parquet keep the arrow major that duckdb-rs builds on. A new
@@ -26,14 +29,11 @@ updates:
       - dependency-name: "parquet"
         update-types: ["version-update:semver-major"]
     groups:
-      opentelemetry:
+      all:
         patterns:
-          - "opentelemetry*"
-          - "tracing-opentelemetry"
-      arrow-parquet:
-        patterns:
-          - "arrow"
-          - "parquet"
+          - "*"
+        exclude-patterns:
+          - "duckdb"
 
   # The demo crates are cargo workspaces of their own, each with its own
   # Cargo.lock.
@@ -42,40 +42,31 @@ updates:
       - /demo/app
       - /demo/traffic
     schedule:
-      interval: monthly
-      day: monday
+      interval: quarterly
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
     labels:
       - dependencies
     groups:
-      opentelemetry:
+      all:
         patterns:
-          - "opentelemetry*"
-          - "tracing-opentelemetry"
-      arrow-parquet:
-        patterns:
-          - "arrow"
-          - "parquet"
+          - "*"
 
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
-      day: monday
+      interval: quarterly
     cooldown:
       default-days: 7
     open-pull-requests-limit: 3
     labels:
       - dependencies
       - ci
-    # Every step of a workflow that uses CodeQL must run the same version,
-    # so its parts are bumped in one pull request.
     groups:
-      codeql:
+      all:
         patterns:
-          - "github/codeql-action*"
+          - "*"
 
   # The web UI, the pages of the labs, the diagram tools of the docs and the
   # conformance suite of the MCP standard.
@@ -86,8 +77,7 @@ updates:
       - /scripts/diagrams
       - /scripts/mcp-conformance
     schedule:
-      interval: weekly
-      day: monday
+      interval: quarterly
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
@@ -102,26 +92,9 @@ updates:
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
     groups:
-      svelte:
+      all:
         patterns:
-          - "svelte"
-          - "svelte-check"
-          - "@sveltejs/*"
-          - "prettier-plugin-svelte"
-          - "eslint-plugin-svelte"
-      lint:
-        patterns:
-          - "eslint"
-          - "eslint-*"
-          - "@eslint/*"
-          - "typescript-eslint"
-          - "prettier"
-          - "globals"
-      test:
-        patterns:
-          - "@playwright/*"
-          - "vitest"
-          - "@vitest/*"
+          - "*"
 
   # The Python of the labs, the services and the checks of CI. The lock of
   # forecastd is made by pip-compile with hashes, which Dependabot can not
@@ -134,8 +107,7 @@ updates:
       - /dr-lab/targets/orders
       - /examples/otel/python-app
     schedule:
-      interval: weekly
-      day: monday
+      interval: quarterly
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
@@ -146,31 +118,9 @@ updates:
       - dependency-name: "sqlfluff"
         versions: ["4.6.0"]
     groups:
-      web-stack:
+      all:
         patterns:
-          - "fastapi"
-          - "starlette"
-          - "uvicorn"
-          - "pydantic*"
-          - "httpx"
-          - "httpcore"
-          - "anyio"
-          - "h11"
-      check-tools:
-        patterns:
-          - "pytest*"
-          - "black"
-          - "ruff"
-          - "mypy"
-          - "bandit"
-          - "pip-audit"
-          - "sqlfluff"
-      opentelemetry:
-        patterns:
-          - "opentelemetry*"
-      psycopg:
-        patterns:
-          - "psycopg*"
+          - "*"
 
   # The base images of the images Tumult builds and of the labs.
   - package-ecosystem: docker
@@ -186,8 +136,7 @@ updates:
       - /labs/engine
       - /perf-lab/targets/shop
     schedule:
-      interval: weekly
-      day: monday
+      interval: quarterly
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
@@ -208,11 +157,6 @@ updates:
       - dependency-name: "clickhouse/clickhouse-server"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
-      python:
+      all:
         patterns:
-          - "python"
-      rust-and-debian:
-        patterns:
-          - "rust"
-          - "debian"
-          - "node"
+          - "*"
