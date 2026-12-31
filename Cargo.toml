@@ -153,7 +153,7 @@ indexmap = { version = "2", features = ["serde"] }
 # rsa feature disabled: RUSTSEC-2023-0071 (Marvin Attack) has no fix; RSA keys not used in tumult-ssh
 # Since 0.66 each algorithm is a feature. These are the ones 0.65 always had: without them an
 # encrypted key, an ECDSA key or a server without Curve25519 and ChaCha20 no longer works.
-russh = { version = "0.66", default-features = false, features = [
+russh = { version = "0.67", default-features = false, features = [
     "flate2",
     "aws-lc-rs",
     "cipher-aes-cbc",
@@ -169,7 +169,7 @@ russh = { version = "0.66", default-features = false, features = [
 async-trait = "0.1"
 
 # Kubernetes
-kube = { version = "4.2", features = ["client", "runtime", "derive"] }
+kube = { version = "5.3", features = ["client", "runtime", "derive"] }
 k8s-openapi = { version = "0.28", features = ["v1_32"] }
 
 # MCP (Model Context Protocol): the official SDK. No default features:
@@ -230,7 +230,7 @@ ciborium = "0.2"
 # builds hostile IPC messages in tests and the proof probe (same versions as
 # arrow-ipc).
 zstd = "0.14"
-flatbuffers = "25.12"
+flatbuffers = "26.12"
 
 # Analytics reports, manual import, embedded web UI
 serde_yaml = "0.9"
@@ -250,7 +250,7 @@ roxmltree = "0.21"
 # Checks the DORA catalogue exports against their JSON Schemas, in tests.
 # No default features: no HTTP or file resolver, so a check never reaches
 # the network.
-jsonschema = { version = "=0.65.0", default-features = false }
+jsonschema = { version = "=0.67.0", default-features = false }
 
 # Speed up dev builds for heavy C/C++ dependencies (DuckDB, Arrow, Parquet).
 # Only affects dependencies, not workspace crates (those stay at -O0 for fast
