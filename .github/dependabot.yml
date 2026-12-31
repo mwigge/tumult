@@ -142,13 +142,15 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - dependencies
-    # Rust and Node move by hand, in one change with CI, the release and the
-    # docs, so the images are built with the versions CI tests.
+    # Rust, Node and Python move by hand, in one change with CI, the release
+    # and the docs, so the images are built with the versions CI tests.
     ignore:
       - dependency-name: "rust"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # The DR lab teaches PostgreSQL 16: its lessons, client and tests name it.
       - dependency-name: "postgres"
         update-types: ["version-update:semver-major"]
