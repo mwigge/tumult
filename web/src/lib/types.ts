@@ -702,6 +702,13 @@ export interface StarBlast {
     map_env: string | null;
 }
 
+/** How the services of a map were seen in the last `days` days, by node id. */
+export interface StarLayers {
+    /** The days of the coverage by layer, whatever range the map shows. */
+    days: number;
+    nodes: Record<string, ServiceLayers>;
+}
+
 export interface StarMap {
     as_of_ns: number;
     range: string;
@@ -728,6 +735,8 @@ export interface StarMap {
         gaps: number;
     };
     nodes: StarNode[];
+    /** Absent from a daemon before 3.2.0. */
+    layers?: StarLayers;
     edges: StarEdge[];
     clusters: StarCluster[];
     /**

@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chartTokens } from '../echarts.js';
 import type { ChartTheme } from '../echarts.js';
-import type { StarDetail, StarEdge, StarNode, StarSlo } from '../types.js';
+import type {
+    PlaceState,
+    ServiceLayers,
+    StarDetail,
+    StarEdge,
+    StarNode,
+    StarSlo,
+} from '../types.js';
 import {
     KINDS,
     KIND_COLOR,
@@ -818,5 +825,50 @@ describe('flags and roll-ups', () => {
         expect(html).toContain('agreed form');
         expect(html).toContain('&lt;b&gt;');
         expect(html).toContain('5 of 6 systems untested');
+    });
+});
+
+describe('the lens Layers', () => {
+    const queue = node({ kind: 'service', label: 'orders' });
+    const seen = (...states: PlaceState[]): ServiceLayers => ({
+        target: 'orders',
+        environment: 'demo',
+        places: (['black', 'grey', 'white'] as const).map((layer, i) => ({
+            layer,
+            state: states[i],
+            checked_ns: null,
+            recorded_ns: null,
+        })),
+        gaps: [],
+    });
+    const gap = seen('gap', 'checked', 'none');
+    const fine = seen('checked', 'none', 'recorded');
+
+    it('puts the letters of a service before its name, and none before another node', () => {
+        expect(caption(queue, 'layers', 16, gap)).toBe('O×T orders');
+        expect(caption(queue, 'layers', 16, fine)).toBe('OI orders');
+        expect(caption(queue, 'layers', 16)).toBe('orders');
+        expect(caption(queue, 'evidence', 16, gap)).toBe('orders');
+    });
+
+    it('rings a gap only', () => {
+        expect(statusOf(queue, 'layers', gap)).toBe('fail');
+        expect(statusOf(queue, 'layers', seen('none', 'gap', 'none'))).toBe('fail');
+        expect(statusOf(queue, 'layers', fine)).toBeNull();
+        expect(statusOf(queue, 'layers', seen('not_said', 'not_recorded', 'stale'))).toBeNull();
+        expect(statusOf(queue, 'layers')).toBeNull();
+        const ringOf = (layers: ServiceLayers) =>
+            toItem(queue, [0, 0], ctx({ lens: 'layers', layers: { [queue.id]: layers } })).itemStyle
+                .borderColor;
+        expect(ringOf(gap)).toBe(t.fail);
+        expect(ringOf(fine)).toBe(t.axis);
+    });
+
+    it('says each place in words in the tooltip, in this lens only', () => {
+        const layers = { [queue.id]: gap };
+        const words = 'Outside gap · Told checked · Inside none';
+        expect(tooltipHtml(queue, ctx({ lens: 'layers', layers })).html).toContain(words);
+        expect(tooltipHtml(queue, ctx({ layers })).html).not.toContain(words);
+        expect(tooltipHtml(queue, ctx({ lens: 'layers' })).html).not.toContain('Outside');
     });
 });

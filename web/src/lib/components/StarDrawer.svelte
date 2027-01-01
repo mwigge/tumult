@@ -13,9 +13,11 @@
         ManualExperiment,
         NfrCell,
         Risk,
+        ServiceLayers,
         StarNode,
     } from '#lib/types.js';
     import { disciplineLabel } from '#lib/coverage.js';
+    import { layerWord } from '#lib/layer.js';
     import { experimentDurationNs } from '#lib/duration.js';
     import { verdictNumbers } from '#lib/evidence.js';
     import { COMPLIANCE_SCORE, COMPLIANCE_SCORE_LINE } from '#lib/score-names.js';
@@ -36,11 +38,16 @@
     import { budgetText, percent, sloHref } from '#lib/slos.js';
     import Badge from './Badge.svelte';
     import Drawer from './Drawer.svelte';
+    import LayerGaps from './LayerGaps.svelte';
+    import LayerLegend from './LayerLegend.svelte';
+    import LayerState from './LayerState.svelte';
     import State from './State.svelte';
 
     let {
         node,
         same = [],
+        seen,
+        days = 0,
         range,
         onclose,
         onfocus,
@@ -48,6 +55,9 @@
         node: StarNode;
         /** The nodes that may be one thing with this one, from the map. */
         same?: SameLine[];
+        /** How the service was seen in the last `days` days; absent on any other node. */
+        seen?: ServiceLayers;
+        days?: number;
         range: string;
         onclose: () => void;
         onfocus: (id: string) => void;
@@ -295,6 +305,25 @@
             {/if}
         </div>
     </section>
+
+    {#if seen}
+        <section>
+            <h3>How we see it</h3>
+            <dl>
+                {#each seen.places as place (place.layer)}
+                    <dt>{layerWord(place.layer)}</dt>
+                    <dd><LayerState {place} /></dd>
+                {/each}
+            </dl>
+            <p class="note">
+                {seen.environment ? `In ${seen.environment}, in` : 'In'} the last {days} days, whatever
+                range the map shows. <b>Checked</b>: a check of a test read it. <b>Recorded</b>: the
+                service sends it, and no check read it.
+            </p>
+            <LayerGaps gaps={seen.gaps} />
+            <LayerLegend />
+        </section>
+    {/if}
 
     {#each detailGroups(node.details ?? []) as group (group.source)}
         <section>

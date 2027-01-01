@@ -8,6 +8,7 @@
 import { STARMAP } from '../chart-theme.js';
 import type { chartTokens } from '../echarts.js';
 import type {
+    ServiceLayers,
     StarDeclaredBy,
     StarDetail,
     StarDetailKey,
@@ -20,13 +21,14 @@ import type {
     StarSeenBy,
 } from '../types.js';
 import type { Point } from './layout.js';
+import { layerLetters, layerWords } from '../layer.js';
 import { percent } from '../slos.js';
 import { fmtAgo, fmtDuration } from '../api.js';
 import { strong, tip } from '../tooltip';
 import type { Tip, TipLine } from '../tooltip';
 
-export type Lens = 'evidence' | 'risk' | 'conformance';
-export const LENSES: Lens[] = ['evidence', 'risk', 'conformance'];
+export type Lens = 'evidence' | 'risk' | 'conformance' | 'layers';
+export const LENSES: Lens[] = ['evidence', 'risk', 'conformance', 'layers'];
 
 export type Tokens = ReturnType<typeof chartTokens>;
 
@@ -38,6 +40,8 @@ export interface StyleContext {
     /** Current zoom factor of the graph, for level-of-detail labels. */
     zoom: number;
     nowNs: number;
+    /** How each service was seen, by node id. */
+    layers?: Record<string, ServiceLayers>;
 }
 
 /** Categories of the graph series, in ring order. */
@@ -256,8 +260,10 @@ function evidenceStatus(n: StarNode): Status | null {
     return null;
 }
 
-/** What the lens says about a node, or null when it says nothing. */
-export function statusOf(n: StarNode, lens: Lens): Status | null {
+/** What the lens says about a node, or null when it says nothing. `seen` is
+    how the node was seen, for the lens of the layers: only a gap is marked. */
+export function statusOf(n: StarNode, lens: Lens, seen?: ServiceLayers): Status | null {
+    if (lens === 'layers') return seen?.places.some((p) => p.state === 'gap') ? 'fail' : null;
     if (lens === 'risk') return riskStatus(n);
     if (lens === 'conformance') return conformanceStatus(n);
     return evidenceStatus(n);
@@ -267,19 +273,27 @@ export function statusOf(n: StarNode, lens: Lens): Status | null {
 export const STATUS_MARK: Record<Status, string> = { ok: '\u2713', warn: '!', fail: '\u2715' };
 const RING: Record<Status, number> = { ok: 2.5, warn: 3.5, fail: 4.5 };
 
-/**
- * The caption under a node: the mark of its status under the lens, then
- * its name, cut to `limit` characters. The full name is in the tooltip.
- */
-export function caption(n: StarNode, lens: Lens, limit = CAPTION): string {
+/** What the lens writes before a name: the mark of the status, or the
+    letters of the places a service was seen from. */
+export function markOf(n: StarNode, lens: Lens, seen?: ServiceLayers): string {
+    if (lens === 'layers') return seen ? layerLetters(seen.places) : '';
     const status = statusOf(n, lens);
+    return status ? STATUS_MARK[status] : '';
+}
+
+/**
+ * The caption under a node: the mark of the lens, then its name, cut to
+ * `limit` characters. The full name is in the tooltip.
+ */
+export function caption(n: StarNode, lens: Lens, limit = CAPTION, seen?: ServiceLayers): string {
+    const mark = markOf(n, lens, seen);
     const name = n.label.length > limit ? `${n.label.slice(0, limit - 1)}\u2026` : n.label;
     const text = labelText({ ...n, label: name });
-    return status ? `${STATUS_MARK[status]} ${text}` : text;
+    return mark ? `${mark} ${text}` : text;
 }
 
 function ring(n: StarNode, c: StyleContext): Partial<ItemStyle> {
-    const status = statusOf(n, c.lens);
+    const status = statusOf(n, c.lens, c.layers?.[n.id]);
     if (!status) return { borderColor: c.tokens.axis, borderWidth: 1 };
     return { borderColor: c.tokens[status], borderWidth: RING[status] };
 }
@@ -638,6 +652,8 @@ export function tooltipHtml(n: StarNode, c: StyleContext): Tip {
     if (c.lens === 'conformance' && n.kind === 'service') {
         lines.push(`conformance: ${n.conformance ?? 'unknown'}`);
     }
+    const seen = c.layers?.[n.id];
+    if (c.lens === 'layers' && seen) lines.push(layerWords(seen.places));
     lines.push(evidenceLine(n), ...gapLines(n), riskLine(n), suppressionLine(n));
     return tip(...lines);
 }

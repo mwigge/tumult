@@ -3,17 +3,15 @@
     // and a column for each place. Each cell says its state in a word and a
     // sign, so the table reads without its colours. Below it, what to do
     // about each gap.
-    import { fmtAgo, fmtTs } from '#lib/api.js';
     import { coverageLabels } from '#lib/coverage.js';
     import { layerWord, PLACE_STATES } from '#lib/layer.js';
-    import { seenAt } from '#lib/layer-table.js';
     import type { LayerCoverage } from '#lib/types.js';
     import LayerGaps from './LayerGaps.svelte';
     import LayerLegend from './LayerLegend.svelte';
+    import LayerState from './LayerState.svelte';
     import MoreRows, { FIRST_ROWS, isLong } from './MoreRows.svelte';
     import State from './State.svelte';
     import StateLegend from './StateLegend.svelte';
-    import StateMark from './StateMark.svelte';
 
     let { coverage }: { coverage: LayerCoverage } = $props();
 
@@ -73,13 +71,7 @@
                     <tr>
                         <th scope="row" class="mono">{row.label}</th>
                         {#each row.places as place (place.layer)}
-                            {const at = $derived(seenAt(place))}
-                            <td>
-                                <StateMark look={PLACE_STATES[place.state]} />
-                                {#if at}
-                                    <span class="when" title={fmtTs(at)}>{fmtAgo(at)}</span>
-                                {/if}
-                            </td>
+                            <td><LayerState {place} /></td>
                         {/each}
                     </tr>
                 {/each}
@@ -93,12 +85,6 @@
 {/if}
 
 <style>
-    .when {
-        display: block;
-        color: var(--text-dim);
-        font-size: var(--font-size-xs);
-        white-space: nowrap;
-    }
     /* A phone shows every place at once: a long state takes two lines. */
     @media (max-width: 800px) {
         .table-frame.ruled table.data tr > :not(:first-child) {

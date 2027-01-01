@@ -178,6 +178,12 @@ describe('nameLimit', () => {
         expect(nameLimit(0.55)).toBe(9);
         expect(nameLimit(0.1)).toBe(6);
     });
+
+    it('leaves the room that longer letters before the name take', () => {
+        expect(nameLimit(0.8, 1)).toBe(15);
+        expect(nameLimit(0.8, 6)).toBe(10);
+        expect(nameLimit(0.1, 6)).toBe(6);
+    });
 });
 
 describe('fitScale', () => {
@@ -543,6 +549,9 @@ describe('statusKey', () => {
         ]);
         expect(statusKey('risk').map((k) => k.status)).toEqual(['warn', 'fail']);
         expect(statusKey('conformance').map((k) => k.status)).toEqual(['ok', 'warn', 'fail']);
+        expect(statusKey('layers')).toEqual([
+            { status: 'fail', mark: '×', text: 'a gap in how it was seen' },
+        ]);
     });
 });
 

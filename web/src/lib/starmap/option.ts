@@ -8,6 +8,7 @@
 import type { StarEdge, StarKind, StarNode } from '../types.js';
 import type { Point } from './layout.js';
 import { SPACING } from './force.js';
+import { PLACE_STATES } from '../layer.js';
 import {
     CAPTION,
     KINDS,
@@ -16,6 +17,7 @@ import {
     REL_KEYS,
     STATUS_MARK,
     caption,
+    markOf,
     relName,
     relStroke,
     thingWord,
@@ -469,6 +471,7 @@ const STATUS_TEXT: Record<Lens, Partial<Record<Status, string>>> = {
     evidence: { ok: 'runs passed', fail: 'a run failed' },
     risk: { warn: 'open risk', fail: 'high or critical risk' },
     conformance: { ok: 'full telemetry', warn: 'partial telemetry', fail: 'no telemetry tags' },
+    layers: { fail: 'a gap in how it was seen' },
 };
 
 /** What each ring means under a lens, for the legend. */
@@ -477,7 +480,8 @@ export function statusKey(lens: Lens): StatusKey[] {
     const keys: StatusKey[] = [];
     for (const status of order) {
         const text = STATUS_TEXT[lens][status];
-        if (text) keys.push({ status, mark: STATUS_MARK[status], text });
+        const mark = lens === 'layers' ? PLACE_STATES.gap.sign : STATUS_MARK[status];
+        if (text) keys.push({ status, mark, text });
     }
     return keys;
 }
@@ -676,10 +680,12 @@ interface LabelParams {
 
 /**
  * The characters of a name that fit between two nodes side by side when
- * the map is drawn at `scale` pixels per layout unit.
+ * the map is drawn at `scale` pixels per layout unit, after `marks`
+ * characters of the lens before the name.
  */
-export function nameLimit(scale: number): number {
-    const room = SPACING * scale * NAME_SHARE - 2 * NAME_GAP - NAME_MARK;
+export function nameLimit(scale: number, marks = 1): number {
+    const before = NAME_MARK + (marks - 1) * 2 * NAME_CHAR;
+    const room = SPACING * scale * NAME_SHARE - 2 * NAME_GAP - before;
     const fit = Math.floor(room / (2 * NAME_CHAR));
     return Math.min(CAPTION, Math.max(NAME_MIN, fit));
 }
@@ -700,11 +706,14 @@ export function starSeries(raw: StarView) {
     });
     const same = twins(shown, links);
     const scale = fitScale(view.positions, view.canvas) * Math.max(view.context.zoom, MIN_ZOOM);
-    const limit = nameLimit(scale);
     // Captions above the nodes need their room at the top.
     const lift = view.blast?.above ? ABOVE_ROOM : 0;
     const nameOf = (n: StarNode): string => {
-        const name = caption(n, view.context.lens, limit);
+        const { lens, layers } = view.context;
+        const seen = layers?.[n.id];
+        // A name without a mark leaves the room of one.
+        const marks = Math.max(1, markOf(n, lens, seen).length);
+        const name = caption(n, lens, nameLimit(scale, marks), seen);
         const note = view.blast?.notes.get(n.id);
         if (note) return `${name}\n{kind|${note}}`;
         return same.has(n.id) ? `${name}\n{kind|${thingWord(n) ?? KIND_NAME[n.kind]}}` : name;

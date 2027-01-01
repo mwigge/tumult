@@ -2,7 +2,7 @@
 // use the name of the box.
 import { BAND, UNSCORED } from './chart-theme';
 import type { StateLook } from './state-look';
-import type { Layer, PlaceState } from './types.js';
+import type { Layer, LayerPlace, PlaceState } from './types.js';
 
 /** How a step says where it looks from, when Tumult can not know. */
 export const LAYER_GUIDE_URL =
@@ -29,6 +29,22 @@ export const PLACE_STATES: Readonly<Record<PlaceState, StateLook>> = {
 
 /** The plain word of a layer. */
 export const layerWord = (layer: Layer): string => WORDS[layer];
+
+/** The first letter of each place a service was seen from, for a name on the
+    map: with the sign of its state when nothing of these days is there and it
+    is not plain "none". `–` when every place is "none". */
+export function layerLetters(places: LayerPlace[]): string {
+    const letters = places.map(({ layer, state }) => {
+        if (state === 'none') return '';
+        const seen = state === 'checked' || state === 'recorded';
+        return layerWord(layer)[0] + (seen ? '' : PLACE_STATES[state].sign);
+    });
+    return letters.join('') || PLACE_STATES.none.sign;
+}
+
+/** The same in words, each place with its state. */
+export const layerWords = (places: LayerPlace[]): string =>
+    places.map(({ layer, state }) => `${layerWord(layer)} ${PLACE_STATES[state].word}`).join(' · ');
 
 /** The cell of a probe: its layer as a word, or the rule when the layer
     changes with its arguments. A plugin that says neither is "not said". */
