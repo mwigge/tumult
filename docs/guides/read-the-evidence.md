@@ -78,8 +78,9 @@ Tumult counts what it recorded when you open the page: spans, log lines and
 metric points that carry the name of the target of the test, as
 `service.name` or `resilience.target.system`, from the start to the end of the
 run. What Tumult itself sends does not count. Nothing found, and you do send
-telemetry? Then the target in the test has another name than the service. Many
-services send metrics once a minute, so a run of some seconds can have none.
+telemetry? The target in the test may have another name or another environment
+than the service. And many services send metrics once a minute, so a run of some
+seconds can have none.
 
 `tumult run` and the [HTML report](cli-reference.md#tumult-report) say where
 the checks looked from too. They do not read the lake, so they do not know

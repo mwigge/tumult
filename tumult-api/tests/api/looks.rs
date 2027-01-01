@@ -260,6 +260,45 @@ async fn a_viewer_counts_only_the_signals_of_an_environment_he_sees() {
     assert!(page.get("looks").is_none(), "{page}");
 }
 
+/// A run that sent its trace and no journal: the time of its root is the time
+/// of the run, and what its checks looked at is not known.
+#[tokio::test]
+async fn a_run_without_a_journal_counts_the_signals_in_the_time_of_its_root() {
+    let srv = spawn_server().await;
+    let started_ns = now_ns() - 600 * NS;
+    exec_write(&srv, move |w| {
+        let root = SpanRow {
+            span_name: "resilience.experiment".into(),
+            duration_ns: 30 * NS,
+            experiment_id: Some("traced".into()),
+            experiment_name: Some("traced".into()),
+            target_system: Some(TARGET.into()),
+            target_environment: Some("staging".into()),
+            ..action_span("root", None, started_ns, 0)
+        };
+        w.insert_spans(&[root]).map_err(|e| e.to_string())?;
+        for sent in of_the_target_and_of_others() {
+            write(w, started_ns, &sent);
+        }
+        Ok(())
+    })
+    .await;
+
+    let looks = looks_of(&srv, "traced").await;
+
+    assert_eq!(
+        looks,
+        json!({
+            "checks": null,
+            "load": false,
+            "signals": {
+                "target": TARGET, "environment": "staging", "spans": 3, "logs": 3, "metrics": 9
+            },
+            "acts_on": [],
+        })
+    );
+}
+
 fn action(name: &str, status: ActivityStatus) -> ActivityResult {
     ActivityResult {
         name: name.into(),
