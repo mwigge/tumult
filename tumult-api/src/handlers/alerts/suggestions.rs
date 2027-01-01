@@ -196,19 +196,19 @@ async fn with_reads(
     state: &ApiState,
     suggested: impl Iterator<Item = &AlertSuggestion>,
 ) -> Result<Vec<Value>, ApiError> {
-    let suggested: Vec<_> = suggested.take(MAX_SUGGESTIONS).collect();
-    let draft = |one: &&AlertSuggestion| match &one.came_of_it {
-        FromAlerts::Suggested(candidate) => candidate.draft.clone(),
-        _ => String::new(),
-    };
-    let drafts = suggested.iter().map(draft).collect();
+    let mut told: Vec<Value> = Vec::new();
+    let mut drafts = Vec::new();
+    for one in suggested.take(MAX_SUGGESTIONS) {
+        if let FromAlerts::Suggested(candidate) = &one.came_of_it {
+            told.push(shown(one));
+            drafts.push(candidate.draft.clone());
+        }
+    }
     let reads = crate::runs::secrets_read(state, drafts).await?;
-    let told = suggested.into_iter().zip(reads).map(|(one, reads)| {
-        let mut told = shown(one);
-        told["test"]["reads"] = reads;
-        told
-    });
-    Ok(told.collect())
+    for (one, reads) in told.iter_mut().zip(reads) {
+        one["test"]["reads"] = reads;
+    }
+    Ok(told)
 }
 
 #[derive(Debug, Deserialize)]

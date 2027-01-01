@@ -20,13 +20,13 @@ pub(crate) async fn secrets_read(
         let policy = sources();
         let policy = policy.as_deref();
         let read = |toon: &String| {
-            let experiment = tumult_core::engine::parse_experiment(toon).ok();
-            let of_it = experiment.iter().flat_map(|one| reads_of(one, policy));
-            Value::Array(of_it.collect())
+            let experiment = tumult_core::engine::parse_experiment(toon)?;
+            Ok(Value::Array(reads_of(&experiment, policy)))
         };
-        tests.iter().map(read).collect()
+        tests.iter().map(read).collect::<Result<Vec<_>, _>>()
     })
-    .await
+    .await?
+    .map_err(|error: tumult_core::engine::EngineError| crate::sql_util::internal(error.to_string()))
 }
 
 /// The sentences that say what a person does before the start, of `reads`.

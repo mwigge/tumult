@@ -474,7 +474,7 @@ fn users_of(experiment: &Experiment) -> BTreeMap<String, String> {
 }
 
 /// Each candidate of each shipped file runs to its end as the user that the
-/// file names, and holds no password of the file.
+/// file names, and holds no password: only the name of a declared secret.
 #[test]
 fn each_candidate_of_the_shipped_files_reaches_its_target_as_the_file_does() {
     let table = FitTable::bundled().unwrap();
@@ -492,7 +492,12 @@ fn each_candidate_of_the_shipped_files_reaches_its_target_as_the_file_does() {
         std::thread::scope(|threads| {
             for candidate in &candidates {
                 threads.spawn(|| {
-                    assert!(!candidate.draft.contains("password"), "{file}");
+                    // The name of a secret, and never a value.
+                    let of_one = |line: &&str| line.contains("password");
+                    for line in candidate.draft.lines().filter(of_one) {
+                        let is_a_name = line.trim() == "password:" || line.contains("${secrets.");
+                        assert!(is_a_name, "{file}: {line}");
+                    }
                     let journal = run(&candidate.draft, &up(true, &users));
                     let before = journal.steady_state_before.iter();
                     let said: Vec<_> = before

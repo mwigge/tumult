@@ -141,11 +141,17 @@ struct Story {
 
 impl Story {
     fn new() -> Self {
-        Self::after(&[])
+        Self::knowing(&[], &[])
     }
 
     /// The same daemon, whose lake has the alerts `alerts`.
     fn after(alerts: &[AlertNotice]) -> Self {
+        Self::knowing(alerts, &[])
+    }
+
+    /// The same daemon, whose lake has the alerts `alerts` and the definitions
+    /// `more` too.
+    fn knowing(alerts: &[AlertNotice], more: &[RegisteredDefinition]) -> Self {
         let setup = Setup::new();
         let store = Store::open(&setup.outside.join("daemon.duckdb")).expect("a lake");
         let writer = store.writer().expect("a writer");
@@ -154,9 +160,11 @@ impl Story {
             redis("cache", "prod", "cache.prod"),
             redis("cache", "qa", "cache.unlisted"),
             redis("${secrets.db.password}", "lab", "cache.lab"),
-            with_a_password(),
-        ] {
-            writer.register_definition(&definition).expect("a row");
+        ]
+        .iter()
+        .chain(more)
+        {
+            writer.register_definition(definition).expect("a row");
         }
         writer
             .register_definition(&cart())
@@ -744,7 +752,7 @@ fn text_from_outside_and_values_of_a_caller_stay_data() {
 /// before it asks for anything.
 #[test]
 fn an_agent_is_told_which_secret_a_test_reads_and_how_an_admin_allows_it() {
-    let story = Story::new();
+    let story = Story::knowing(&[], &[with_a_password()]);
     let server = story.server();
     let olga = server.session(Some(&story.daemon.operator));
 
