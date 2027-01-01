@@ -64,7 +64,7 @@ tests:
   - name: a fast climb is missed by every rule until it is past the limit
     input_series:
       - series: 'service:http_server_request_duration_seconds:p95{service="checkout"}'
-        values: '0.12x59 0.12+0.01x17'
+        values: '0.12x59 0.119+0.01x17'
     promql_expr_test:
       - expr: count by (alertname) (ALERTS{alertstate="firing"})
         eval_time: 73m

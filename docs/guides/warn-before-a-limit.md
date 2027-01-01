@@ -27,7 +27,7 @@ flowchart LR
 ## 1. Choose a rule
 
 **Begin with the early line**, next to the rule for the limit. It is easy to
-understand, and on a calm service it warned in time and never wrongly. Add the
+understand, and in [our small test](#how-good-is-this) it did well on a calm service. Add the
 prediction later, if you miss something.
 
 | Rule | Good at | Misses, or gets wrong | How early |
