@@ -31,6 +31,7 @@ import type {
     GameDayScoreboard,
     ExperimentRow,
     ExperimentWindow,
+    ExpectedLimits,
     LogEntry,
     MadeDraft,
     LoginResponse,
@@ -407,6 +408,13 @@ export const api = {
 
     /** How far each connector is with the tool it reads. */
     connectors: () => get<ConnectorList>('/api/connectors'),
+
+    /** The services that are expected to pass their limit in seven days. */
+    expectedLimits: (query: { service: string; environment: string }) => {
+        const given = Object.entries(query).filter(([, value]) => value);
+        const q = new URLSearchParams(given).toString();
+        return get<ExpectedLimits>(`/api/alerts/expected${q ? `?${q}` : ''}`);
+    },
 
     alertSuggestions: () => get<AlertSuggestions>('/api/alerts/suggestions'),
 

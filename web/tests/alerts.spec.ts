@@ -13,6 +13,7 @@ import {
     SIGNOZ,
 } from './alerts-data';
 import { NOW_MS } from './chart-theme-data';
+import { NOTHING_EXPECTED } from './odd-data';
 
 // The route of the alerts is mocked as the API gives it. The API tests of
 // the daemon prove the filters, the scopes and what a Viewer reads.
@@ -37,6 +38,7 @@ async function serve(
             body = list;
         }
         if (url.pathname === '/api/connectors') body = connectors;
+        if (url.pathname === '/api/alerts/expected') body = NOTHING_EXPECTED;
         if (url.pathname === `/api/experiments/${RUN}`)
             body = {
                 experiment: { id: RUN, name: 'pg-failover', started_ns: 1, status: 'completed' },

@@ -1524,6 +1524,26 @@ export interface OddBehaviour {
     too_little: (OutsideSeries & { hours: number; hours_missing: number })[];
 }
 
+/** The test to run before a service passes its limit, or why there is none.
+    With `run_again` a run did it already, so its experiment is there. */
+export type ExpectedTest =
+    | { can_make: true; candidate: string; summary: TestSummary }
+    | { can_make: false; why_not: string; what_to_do: string; run_again?: true };
+
+/** `GET /api/alerts/expected`: the services that are expected to pass their
+    limit in seven days, the soonest first. */
+export interface ExpectedLimits {
+    as_of_ns: number;
+    expected: (SeriesAhead & { test: ExpectedTest })[];
+    /** How many services have a forecast and a limit, a forecast only, and are
+        past their limit already. */
+    with_limit: number;
+    without_limit: number;
+    past: number;
+    /** Whether a tool sent hourly numbers at all. */
+    has_hours: boolean;
+}
+
 /** A symptom that a text about an incident may speak of. */
 export interface CauseProposal {
     symptom: string;

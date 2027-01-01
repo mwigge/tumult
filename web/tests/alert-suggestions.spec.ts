@@ -12,6 +12,7 @@ import {
     suggestionList,
 } from './alerts-data';
 import { NOW_MS } from './chart-theme-data';
+import { NOTHING_EXPECTED } from './odd-data';
 import { targetOf } from './keyboard';
 
 // The suggested tests from alerts: on the page Resilience, and from the
@@ -43,6 +44,7 @@ async function serve(page: Page, served: Served): Promise<Record<string, unknown
             };
         if (pathname === '/api/alerts') body = alertList(served.alerts ?? [OPEN]);
         if (pathname === '/api/alerts/suggestions') body = list;
+        if (pathname === '/api/alerts/expected') body = NOTHING_EXPECTED;
         if (request.method() === 'POST') sent[pathname] = request.postDataJSON();
         if (pathname.endsWith('/put-away')) {
             list = suggestionList([], { put_away: [PUT_AWAY] });
