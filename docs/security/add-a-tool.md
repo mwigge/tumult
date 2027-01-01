@@ -76,6 +76,7 @@ probes[1]:
   - name: spool-count
     script: probes/spool-count.sh
     description: Count the entries of the spool folder
+    layer: grey
     programs[2]: ls,wc
     arguments[1]:
       - name: spool
@@ -194,7 +195,7 @@ the folder and the digest of its files:
 
 ```console
 $ tumult tools allow-plugin /srv/tumult/plugins/acme-spool --reason "acme mailer spool checks"
-The tool policy ~/.tumult/tools.toon now allows the plugin 'acme-spool' in /srv/tumult/plugins/acme-spool with the tree 5773c434ac92fe816199f8c98ff1a8a2fc0d9e4f6acc1b5e1c1d09359e1e857f.
+The tool policy ~/.tumult/tools.toon now allows the plugin 'acme-spool' in /srv/tumult/plugins/acme-spool with the tree 966948b68c4474645ab0a5d02dcef6768efec6a4ae0b8b501b78fe6a0b5f6f59.
 It is for the runs you start with tumult. A server (tumultd, tumult-mcp) does not read this file: for its runs, run this command again with --policy <the file of the server>.
 ```
 
@@ -212,13 +213,20 @@ error: the plugin tree /srv/tumult/plugins/acme-spool may be changed by other us
 
 ```console
 $ tumult discover --plugin acme-spool
-Plugin: acme-spool (script; admin folder /srv/tumult/plugins/acme-spool, tree 5773c434ac92fe816199f8c98ff1a8a2fc0d9e4f6acc1b5e1c1d09359e1e857f)
+Plugin: acme-spool (script; admin folder /srv/tumult/plugins/acme-spool, tree 966948b68c4474645ab0a5d02dcef6768efec6a4ae0b8b501b78fe6a0b5f6f59)
 
 Actions:
   - write-marker: Write a label and the time into a marker file (takes: marker, label)
 
 Probes:
-  - spool-count: Count the entries of the spool folder (takes: spool)
+  - spool-count [Told]: Count the entries of the spool folder (takes: spool)
+
+Where a probe looks from:
+  Outside (black box): it uses the service as a user or a neighbour does
+  Told (grey box): it reads what the service, or the platform below it, says about itself
+  Inside (white box): it sees the work inside the code, through traces
+  Nothing: it does not look at the service
+  Not said: the author did not say it. A step can, with the line layer: black, grey or white
 ```
 
 ![The Author page of Krönika with the action of a plugin of an admin folder in the catalog](../images/3.1.2/screenshots/author-admin-plugin.png)
@@ -265,14 +273,14 @@ that were there and the marker. The journal names the plugin:
 tool_policy:
   admin_steps[2]: "step 'mark-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin","step 'count-the-spool' runs under an allow_plugins entry of the tool policy, added by ops-admin"
   plugins[1]{name,origin,tree_sha256}:
-    acme-spool,admin folder /srv/tumult/plugins/acme-spool,5773c434ac92fe816199f8c98ff1a8a2fc0d9e4f6acc1b5e1c1d09359e1e857f
+    acme-spool,admin folder /srv/tumult/plugins/acme-spool,966948b68c4474645ab0a5d02dcef6768efec6a4ae0b8b501b78fe6a0b5f6f59
 ```
 
 ## What a run refuses
 
 | You do | `tumult validate` says |
 |---|---|
-| Change a file of the plugin | `the plugin 'acme-spool' in the admin folder /srv/tumult/plugins/acme-spool changed: the tool policy lists the tree 5773c4..., the folder now has aa674c.... An admin allows the new tree with: tumult tools allow-plugin /srv/tumult/plugins/acme-spool` |
+| Change a file of the plugin | `the plugin 'acme-spool' in the admin folder /srv/tumult/plugins/acme-spool changed: the tool policy lists the tree 966948..., the folder now has aa674c.... An admin allows the new tree with: tumult tools allow-plugin /srv/tumult/plugins/acme-spool` |
 | Give a path out of the folder for files | ``argument `spool`: it must name a file inside the folder for files. The operator sets that folder in TUMULT_FILES_DIR (default: ~/.tumult/files)`` |
 | Give a text the pattern refuses | ``argument `label`: it must match [a-z][a-z0-9-]{0,30}`` |
 | Give an argument the manifest does not declare | ``argument `program`: acme-spool::write-marker has no such argument. It takes: label, marker`` |
