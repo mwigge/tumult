@@ -128,13 +128,10 @@ jobs:
     # The 10,000 tests of 3.1.2 were cut off at 150 min on a slow runner.
     timeout-minutes: 240
     env:
-      # Linking the big test binaries (duckdb/parquet static libs) with full
-      # debuginfo nearly fills the runner disk and ld dies with SIGBUS —
-      # same fix as the Coverage job: line tables suffice.
-      CARGO_PROFILE_TEST_DEBUG: line-tables-only
-      # About a hundred test executables each link the bundled DuckDB. Its
-      # C++ debug data in every one of them filled the disk again in 3.0;
-      # the tests need Rust line tables only.
+      # About a hundred test executables each link the bundled DuckDB. With
+      # line tables they filled the disk of the runner in January 2027. A
+      # failed test still names its file and line without debug data.
+      CARGO_PROFILE_TEST_DEBUG: "0"
       CXXFLAGS: -g0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

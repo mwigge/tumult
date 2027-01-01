@@ -535,7 +535,7 @@ async fn a_draft_of_an_agent_names_the_client_as_it_named_itself() {
     let answer = reqwest::Client::new()
         .post(format!("{base}/api/drafts"))
         .bearer_auth(token["token"].as_str().unwrap())
-        .header("tumult-agent-client", "claude-code\u{202e}")
+        .header("tumult-agent-client", "claude-code\u{202e}".as_bytes())
         .json(&json!({ "candidate": candidate }))
         .send()
         .await
