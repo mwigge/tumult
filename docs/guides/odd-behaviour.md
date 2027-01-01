@@ -142,6 +142,8 @@ Each value has a range that is made to hold 8 of 10 days.
 Each service that **is expected to reach** its limit is also on the page
 **Alerts**, in the panel **Expected in the next 7 days**, the soonest first.
 
+<!-- Screenshot to come: docs/images/3.2.0/screenshots/alerts-expected.png, the panel Expected in the next 7 days on the page Alerts: which service is expected to reach its limit, when, and which test to run before that. -->
+
 | The service | What the row offers |
 |---|---|
 | A registered experiment has it as its target | The test that an alert about [slow answers](alert-to-test.md#symptoms-and-tests) leads to: **See the test** |

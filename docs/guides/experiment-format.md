@@ -167,18 +167,20 @@ written twice, is an error.
 ### Where a probe looks from
 
 Each bundled probe already says it, so most files need no `layer`.
+[Where did the test look from?](../concepts/where-the-test-looked-from.md) explains
+the words.
 
-| `layer` | Word on the page | The probe |
-|---|---|---|
-| `black` | Outside (black box) | Uses the service as a user or a neighbour does |
-| `grey` | Told (grey box) | Reads what the service, or the platform below it, says about itself: status, health, metrics, logs |
-| `white` | Inside (white box) | Sees the work inside the code, through traces |
-| `none` | Nothing | Does not look at the service, such as a wait |
+| `layer` | Word on the page |
+|---|---|
+| `black` | Outside: it uses the service as a user does |
+| `grey` | Told: it reads what the service, or the platform below it, says about itself |
+| `white` | Inside: it sees the work inside the code |
+| `none` | Nothing: it does not look at the service, such as a wait |
 
-Write it for a `process` step, for `tumult-ssh`, for a plugin that does not
-say it, and where the plugin is wrong for your step: a `query-scalar` that
-asks `connection-count`, or `tumult-http` on a Prometheus server. The word
-of the step wins. Without one, Tumult says "Not said" and does not guess.
+Write it for a `process` step, for `tumult-ssh`, and where the plugin is wrong for
+your step: a `query-scalar` that asks `connection-count`, or `tumult-http` on a
+Prometheus server. The word of the step wins. Without one, Tumult says "Not
+said" and does not guess.
 
 ```toon
   - name: queue-length
@@ -189,12 +191,8 @@ of the step wins. Without one, Tumult says "Not said" and does not guess.
       path: /usr/local/bin/queue-length
 ```
 
-An action has no layer: it acts, and does not look. `tumult validate` says
-where your checks look from, see
-[tumult validate](cli-reference.md#tumult-validate).
-
-A Tumult older than 3.2.0 refuses a file with `layer`, as a key it does not
-know. Take the line out for such a version.
+An action has no layer: it acts, and does not look. A Tumult older than 3.2.0
+refuses a file with `layer`.
 
 ### Background steps
 

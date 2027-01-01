@@ -24,7 +24,7 @@ its data comes from.
 | Was each target tested for DR in time, and when is the next test due? | [Disaster recovery](disaster-recovery.md#the-dr-page) |
 | Is the new build slower than the last one? | [Performance verdicts](performance-regression.md) |
 | How far did a run push the system, and how fast did it recover? | [The impact of a run](run-impact.md) |
-| Did the test look from outside, or only at what the service says about itself? | [What the test looked at](#what-the-test-looked-at) |
+| Did the test look from outside, or only at what the service says about itself? | [Where did the test look from?](../concepts/where-the-test-looked-from.md) |
 | Which services did we only ever ask how they feel? | [From where each service was looked at](#from-where-each-service-was-looked-at) |
 | Where is my service heading, and did a test push it out of what was expected? | [Forecasting](forecasting.md), or [seven steps in the demo](see-where-a-service-is-heading.md) |
 | Anything else about my runs, in SQL | [SQL analytics](analytics-guide.md) |
@@ -53,89 +53,47 @@ A test can pass while your users see an error: it asked `/health`, and the
 shop page was down. The panel **What this test looked at**, on the page of a
 run and of an experiment, shows that at once.
 
-| Looked from | State | What |
-|---|---|---|
-| Outside | ✓ checked | checkout-answers · load test |
-| Told | ● recorded | 1,204 metric points and 30 log lines, no check read them |
-| Inside | none | no traces of "orders" in staging in the time of the run |
+<!-- Screenshot to come: docs/images/3.2.0/screenshots/run-looked-at.png, the panel What this test looked at on the page of a run: Outside and Told are checked, and what the test acted on. -->
 
-**Acts on:** container (pause-container)
+[Where did the test look from?](../concepts/where-the-test-looked-from.md)
+explains the three places and each sign.
 
-- **Outside** (black box): a check used the service as a user does.
-- **Told** (grey box): what the service, or the platform below it, says about
-  itself: health, status, metrics, logs.
-- **Inside** (white box): the work inside its code, through its traces.
-- **Acts on**: where the faults of the run were. A fault does not look.
+**Recorded** counts the spans, log lines and metric points from the start to the
+end of the run. They must carry the name of the target of the test, as
+`service.name` or `resilience.target.system`. What Tumult itself sends does not
+count.
 
-| Sign | Means | What to do |
-|---|---|---|
-| ✓ checked | A check read it, so it could fail the test | Nothing |
-| ● recorded | The lake has it from the time of the run, and no check read it | Add a check, if it should fail the test |
-| none | There is nothing | Often fine: a bought database shows no traces. For **Outside**, add a check of a page or a request |
-| ? not said | Tumult can not know what a check looks at, such as your own script | Add [`layer:`](experiment-format.md#where-a-probe-looks-from) to the step |
-| ? not recorded | The run is older than 3.2.0 | Run the test again |
+| It says "none", and you do send telemetry | Do this |
+|---|---|
+| The service has another name or environment than the target of the test | Use the same name in both |
+| The run took some seconds, and the service sends metrics once a minute | Nothing. The table [By layer](#from-where-each-service-was-looked-at) counts 30 days |
 
-Tumult counts what it recorded when you open the page: spans, log lines and
-metric points that carry the name of the target of the test, as
-`service.name` or `resilience.target.system`, from the start to the end of the
-run. What Tumult itself sends does not count. Nothing found, and you do send
-telemetry? The target in the test may have another name or another environment
-than the service. And many services send metrics once a minute, so a run of some
-seconds can have none.
-
-`tumult run` and the [HTML report](cli-reference.md#tumult-report) say where
-the checks looked from too. They do not read the lake, so they do not know
-what it recorded.
+`tumult run` and the [HTML report](cli-reference.md#tumult-report) know the
+checks only, and not what was recorded.
 
 ## From where each service was looked at
 
 Open **Resilience** and press **By layer** in the panel **Coverage gaps**. The
-switch counts the gaps. The table has a row for each service a run tested:
+switch counts the gaps. The table has a row for each service a run tested, and
+counts the last 30 days.
 
-| Target | Outside | Told | Inside |
-|---|---|---|---|
-| orders | × gap | ✓ checked 2d ago | ● recorded 1d ago |
-| payments | ✓ checked 5d ago | none | none |
-| legacy | ? not recorded | ? not recorded | ● recorded 1d ago |
+<!-- Screenshot to come: docs/images/3.2.0/screenshots/resilience-by-layer.png, the table By layer on Resilience: a row for each service with Outside, Told and Inside, and below it what to do about each gap. -->
 
-It counts the checks and the signals of the last 30 days. Most empty cells are
-fine, so there are two gaps only:
+| Gap | What to do |
+|---|---|
+| Nobody looked from outside | [Add a check from outside](#add-a-check-from-outside) |
+| It failed and nothing says why | [Send telemetry, or add a check](#when-nothing-says-why) |
 
-| Gap | When | What to do |
-|---|---|---|
-| Nobody looked from outside | The service was tested, and none of its checks used it as a user does | [Add a check from outside](#add-a-check-from-outside) |
-| It failed and nothing says why | A test of it failed, and Tumult has no metrics, logs or traces of it, and no check of its status | [Send telemetry, or add a check](#when-nothing-says-why) |
-
-- A gap changes no score.
-- "Not said" and "not recorded" are never a gap: nobody knows what was looked at.
-- A service without traces is no gap. A bought database never sends any.
-- **▲ stale**: the last check is older than 30 days. Run the test again.
+- All else is [no gap](../concepts/where-the-test-looked-from.md#the-two-gaps),
+  and a gap changes no score.
 - A manual exercise has no check, so it is not in this table.
 - The page of a run shows the gaps its service has today.
-- The [Star Map](star-map.md#from-where-a-service-was-seen) says the same of each
-  service, with the lens **Layers** and in the drawer.
 
 ### Add a check from outside
 
-Add a probe that asks for what a user asks for: a page, or a request of the
-API. Not `/health`, which only says how the service feels.
-
-```toon
-  - name: checkout-answers
-    activity_type: probe
-    provider:
-      type: native
-      plugin: tumult-http
-      function: check
-      arguments:
-        url: "http://127.0.0.1:8080/checkout/1"
-        timeout_s: 5
-```
-
-Put it in `method`, after the fault, or in the steady state. Then run the test:
-the gap is gone when the run is stored. `tumult validate` says it before the
-run: `Looks from: Outside (1 check)`. A [load test](load-testing-guide.md) looks from
-outside too.
+Add a probe that asks for what a user asks for, such as `/orders`, and not
+`/health`. [Add an outside check](add-an-outside-check.md) does it in the demo,
+with the whole file.
 
 ### When nothing says why
 

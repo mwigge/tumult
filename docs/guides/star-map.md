@@ -189,6 +189,10 @@ changes the ring and the mark, never the colour:
 Pick the lens **Layers**, or open a service and read **How we see it**. Both say
 what the table [By layer](read-the-evidence.md#from-where-each-service-was-looked-at)
 on Resilience says of that service.
+[Where did the test look from?](../concepts/where-the-test-looked-from.md)
+explains the three places.
+
+<!-- Screenshot to come: docs/images/3.2.0/screenshots/starmap-layers.png, the Star Map with the lens Layers: the letters O, T and I before the name of each service, and a red ring at a gap. -->
 
 | On the map | Means |
 |---|---|
@@ -205,8 +209,11 @@ on Resilience says of that service.
   environment it speaks of. Pick another one at the top to see that.
 - What a caller says of a peer is not in the letters. It stands in the drawer,
   under **Seen by its callers**.
-- A check counts for the target of its run, also when it asks another service.
+- A check counts for [the target of its run](../concepts/where-the-test-looked-from.md#one-limit),
+  also when it asks another service.
 - The list under the map says the same in words.
+
+<!-- Screenshot to come: docs/images/3.2.0/screenshots/starmap-layer-gap.png, the drawer of a service on the Star Map: How we see it, with a gap at Outside and what to do about it. -->
 
 ## Keep the map up to date
 
