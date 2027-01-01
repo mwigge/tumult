@@ -11,6 +11,7 @@ import type {
     StarDeclaredBy,
     StarDetail,
     StarDetailKey,
+    StarDetailSource,
     StarEdge,
     StarKind,
     StarLiveness,
@@ -98,6 +99,24 @@ export const KIND_NAME: Record<StarKind, string> = {
     gap: 'gap',
     cluster: 'cluster',
 };
+
+/** What an entity type is called, when that says more than the kind it is drawn as. */
+const THING_WORD = new Map([
+    ['k8s.pod', 'pod'],
+    ['container', 'container'],
+    ['k8s.node', 'node'],
+]);
+
+/** `pod`, `container` or `node`, when entity events say the node is one. */
+export function thingWord(n: StarNode): string | undefined {
+    const type = n.details?.find((d) => d.key === 'entity_type')?.values[0];
+    return type === undefined ? undefined : THING_WORD.get(type);
+}
+
+/** What a node is, in the word the drawer, the list and the tooltip show. */
+export function kindWord(n: StarNode): string {
+    return thingWord(n) ?? n.org_kind ?? n.kind;
+}
 
 /** Kinds that keep their caption when the map is zoomed out. */
 const ALWAYS_LABELLED = new Set<StarKind>(['org', 'entity', 'system', 'cluster']);
@@ -445,9 +464,8 @@ function evidenceLine(n: StarNode): string | null {
 }
 
 function headLine(n: StarNode): TipLine {
-    const kind = n.kind === 'org' && n.org_kind ? n.org_kind : n.kind;
     const env = n.env ? ` · ${n.env}` : '';
-    return [strong(n.label), ` (${kind}${env})`];
+    return [strong(n.label), ` (${kindWord(n)}${env})`];
 }
 
 const FLAG_TEXT: Record<string, string> = {
@@ -550,6 +568,22 @@ export function detailLabel(key: StarDetailKey, kind: StarNode['kind']): string 
 export function detailText(detail: StarDetail): string {
     const listed = detail.values.join(', ');
     return detail.more ? `${listed}, and more` : listed;
+}
+
+/** Who can tell a detail, as the drawer heads its group, in the order it lists them. */
+const DETAIL_SOURCES: [StarDetailSource, string][] = [
+    ['entity_events', 'Told by entity events'],
+    ['own_spans', 'From its own traces'],
+    ['caller_spans', 'Seen by its callers'],
+];
+
+/** The details of a node under who told them; a source that told nothing has no group. */
+export function detailGroups(details: StarDetail[]) {
+    return DETAIL_SOURCES.map(([source, title]) => ({
+        source,
+        title,
+        details: details.filter((d) => d.source === source),
+    })).filter((group) => group.details.length > 0);
 }
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

@@ -791,6 +791,11 @@ describe('starSeries', () => {
         expect(text(nodes[3])).toBe('queue\n{kind|system}');
         expect(text(wl)).toBe('queue\n{kind|workload}');
         expect(text(nodes[2])).not.toContain('{kind|');
+        const pod = {
+            ...wl,
+            details: [{ key: 'entity_type', values: ['k8s.pod'] }],
+        } as unknown as StarNode;
+        expect(text(pod)).toBe('queue\n{kind|pod}');
         expect(series.label.rich.kind.fontSize).toBeLessThan(series.label.fontSize);
     });
 

@@ -18,6 +18,7 @@ import {
     caption,
     relName,
     relStroke,
+    thingWord,
     toItem,
     toLink,
     toSpineLink,
@@ -706,7 +707,7 @@ export function starSeries(raw: StarView) {
         const name = caption(n, view.context.lens, limit);
         const note = view.blast?.notes.get(n.id);
         if (note) return `${name}\n{kind|${note}}`;
-        return same.has(n.id) ? `${name}\n{kind|${KIND_NAME[n.kind]}}` : name;
+        return same.has(n.id) ? `${name}\n{kind|${thingWord(n) ?? KIND_NAME[n.kind]}}` : name;
     };
     return {
         id: 'star',
