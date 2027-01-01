@@ -129,7 +129,7 @@ With [entity events](entity-events.md) on, the map reads the view
   `env`, or leave pods out of the Collector pipeline.
 - With the flag off the map reads no entities, not even stored ones.
 
-![The Star Map with a stateful set, its pod message-queue-0, the container broker of that pod and the node worker-1 the pod runs on](../images/3.0/screenshots/starmap-entities.png)
+![The Star Map with a stateful set, its pod message-queue-0, the container broker of that pod and the node worker-1 the pod runs on](../images/3.2.0/screenshots/starmap-entities.png)
 
 ## What a host, a service and a peer say about themselves
 

@@ -225,7 +225,7 @@ Some rows show only on some nodes:
 | status, objective, attainment, error budget | an SLO | how the SLO stands over its window, as on its [page](slo-define.md#follow-an-slo). Its numbers come from the telemetry of its service |
 | Known from a declaration only | a node that only a file names | it was not seen in telemetry. An SLO never says this: it is saved in Krönika |
 
-![A host selected on the Star Map: the drawer lists its addresses, its operating system and its cloud](../images/3.0/screenshots/starmap-host.png)
+![A host selected on the Star Map: the drawer lists its addresses, its operating system and its cloud](../images/3.2.0/screenshots/starmap-host.png)
 
 Each detail lists at most ten values, sorted, and `more` says there were
 more. On every other kind the list is empty.
