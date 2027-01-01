@@ -575,16 +575,13 @@ fn a_folder_a_server_adds_to_its_roots_holds_no_secret_folder() {
     assert!(refused_root(&secrets, &roots).is_some());
     assert!(policy.read_secret_file(&secrets.join("token")).is_ok());
     // Whether a folder is listed says nothing of the file.
-    for (path, listed) in [
-        (secrets.join("token"), Ok(())),
-        (secrets.join("gone"), Ok(())),
-        (
-            policy_dir.join("token"),
-            Err(crate::tool_policy::SourceRule::FileNotInFolder),
-        ),
-    ] {
-        assert_eq!(policy.lists_secret_file(&path), listed, "{path:?}");
-    }
+    let lists = |file: std::path::PathBuf| policy.lists_secret_file(&file);
+    assert!(lists(secrets.join("token")).is_ok());
+    assert!(lists(secrets.join("gone")).is_ok());
+    assert_eq!(
+        lists(policy_dir.join("token")),
+        Err(crate::tool_policy::SourceRule::FileNotInFolder)
+    );
     let policy = policy.with_own_folder(&workspace);
     assert!(policy.read_secret_file(&secrets.join("token")).is_err());
 }
