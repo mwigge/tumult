@@ -28,6 +28,13 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "parquet"
         update-types: ["version-update:semver-major"]
+      # arrow-ipc says which flatbuffers we use: two of them would not fit.
+      - dependency-name: "flatbuffers"
+        update-types: ["version-update:semver-major"]
+      # kube 5 needs Rust 1.95, and the workspace builds with 1.92. It moves by
+      # hand, together with the Rust version.
+      - dependency-name: "kube"
+        update-types: ["version-update:semver-major"]
     groups:
       all:
         patterns:
