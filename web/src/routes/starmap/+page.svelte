@@ -49,7 +49,13 @@
     import type { Ticker } from '#lib/refresh.js';
     import { tipFormatter } from '#lib/tooltip.js';
     import type { Tip } from '#lib/tooltip.js';
-    import { LENSES, edgeTooltipHtml, spineTooltipHtml, tooltipHtml } from '#lib/starmap/style.js';
+    import {
+        LENSES,
+        edgeTooltipHtml,
+        kindWord,
+        spineTooltipHtml,
+        tooltipHtml,
+    } from '#lib/starmap/style.js';
     import type { Lens, RelKey, StyleContext } from '#lib/starmap/style.js';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import State from '#lib/components/State.svelte';
@@ -371,7 +377,6 @@
     const listed = $derived(matching.slice(0, LISTED));
     // Two nodes of one kind and name show their environment in the list.
     const twins = $derived(twinEnvs(map?.nodes ?? []));
-    const kindOf = (n: StarNode) => (n.kind === 'org' && n.org_kind ? n.org_kind : n.kind);
 </script>
 
 <PageHeader title="Star Map">
@@ -573,7 +578,7 @@
                                 title={n.id}
                                 onclick={() => pick(n)}
                             >
-                                <span class="kind">{kindOf(n)}</span>
+                                <span class="kind">{kindWord(n)}</span>
                                 {n.label}
                                 {#if twins.has(n.id)}<span class="kind">
                                         · {twins.get(n.id)}

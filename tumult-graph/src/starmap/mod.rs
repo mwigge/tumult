@@ -37,9 +37,10 @@ pub use input::{
     DEFAULT_BUDGET, DEFAULT_DEPTH, MAX_BUDGET, MAX_DEPTH,
 };
 pub use model::{
-    ClusterWorst, Counts, Detail, DetailKey, DoraSummary, EdgeSource, Evidence, Flag, Gap,
-    Liveness, PossiblySame, Posture, RiskSummary, Rollup, SamePair, SameReason, SameSignal, SeenBy,
-    SloStanding, StarCluster, StarEdge, StarKind, StarMap, StarNode, StarRel, DETAIL_VALUES,
+    ClusterWorst, Counts, Detail, DetailKey, DetailSource, DoraSummary, EdgeSource, Evidence, Flag,
+    Gap, Liveness, PossiblySame, Posture, RiskSummary, Rollup, SamePair, SameReason, SameSignal,
+    SeenBy, SloStanding, StarCluster, StarEdge, StarKind, StarMap, StarNode, StarRel,
+    DETAIL_VALUES,
 };
 
 /// The node id a `focus` names. Entity ids carry the lower-case form

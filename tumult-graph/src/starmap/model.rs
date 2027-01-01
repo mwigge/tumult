@@ -377,11 +377,25 @@ pub enum DetailKey {
     Image,
 }
 
+/// Who told Tumult a [`Detail`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DetailSource {
+    /// The spans the node sends itself.
+    OwnSpans,
+    /// The client spans of the services that call the node, which sends
+    /// none.
+    CallerSpans,
+    /// Entity events about the node.
+    EntityEvents,
+}
+
 /// One fact telemetry reported about a node, such as its addresses. It
 /// is what the senders said, shown as it came: nothing checks it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Detail {
     pub key: DetailKey,
+    pub source: DetailSource,
     /// The smallest [`DETAIL_VALUES`] values, sorted, none twice.
     pub values: Vec<String>,
     /// More values were reported than `values` lists.
@@ -477,7 +491,8 @@ pub struct StarNode {
     pub liveness: Option<Liveness>,
     /// What telemetry says the node is: the addresses, versions and
     /// identifiers of a host, a service or an external peer, sorted by
-    /// key. Empty on every other kind, and when the senders said nothing.
+    /// key, then by who told them. Empty on every other kind, and when the
+    /// senders said nothing.
     pub details: Vec<Detail>,
     /// Number of nodes whose spine parent is this node.
     pub children: usize,
@@ -486,18 +501,28 @@ pub struct StarNode {
 }
 
 impl StarNode {
-    /// Add `values` to the detail `key`, keeping the details sorted by
-    /// key and each list at its [`DETAIL_VALUES`] smallest values. The
-    /// result does not depend on the order values are added in.
-    pub fn add_detail<'v>(&mut self, key: DetailKey, values: impl IntoIterator<Item = &'v String>) {
+    /// Add `values` to the detail `key` that `source` told, keeping the
+    /// details sorted by key and source and each list at its
+    /// [`DETAIL_VALUES`] smallest values. The result does not depend on
+    /// the order values are added in.
+    pub fn add_detail<'v>(
+        &mut self,
+        key: DetailKey,
+        source: DetailSource,
+        values: impl IntoIterator<Item = &'v String>,
+    ) {
         for value in values {
-            let at = match self.details.binary_search_by_key(&key, |d| d.key) {
+            let found = self
+                .details
+                .binary_search_by_key(&(key, source), |d| (d.key, d.source));
+            let at = match found {
                 Ok(at) => at,
                 Err(at) => {
                     self.details.insert(
                         at,
                         Detail {
                             key,
+                            source,
                             values: Vec::new(),
                             more: false,
                         },

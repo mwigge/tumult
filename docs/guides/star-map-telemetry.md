@@ -122,17 +122,26 @@ With [entity events](entity-events.md) on, the map reads the view
   `k8s.workload.name` name, else from its deployment, stateful set, daemon
   set, cron job, job or replica set: the first that is on the map.
 - An entity with no owner hangs from the unassigned unit.
+- The page calls a `k8s.pod` a pod, a `container` a container and a
+  `k8s.node` a node. In the API their `kind` is `workload` or `host`, and
+  the detail `entity_type` has the exact type.
 - Hosts, and other entities, stop at 5,000 a map (`truncated`). Narrow with
   `env`, or leave pods out of the Collector pipeline.
 - With the flag off the map reads no entities, not even stored ones.
 
-![The Star Map with a stateful set, its pod message-queue-0, the container broker of that pod and the node worker-1 the pod runs on](../images/3.0/screenshots/starmap-entities.png)
+![The Star Map with a stateful set, its pod message-queue-0, the container broker of that pod and the node worker-1 the pod runs on](../images/3.2.0/screenshots/starmap-entities.png)
 
 ## What a host, a service and a peer say about themselves
 
 The drawer lists what telemetry says a node is: the `details` of the node
 in the API, unchecked. Each detail has at most ten values, sorted, and
-`more` when there were more.
+`more` when there were more. Its `source` says who told Tumult:
+
+| `source` | The drawer says | Who told it |
+|---|---|---|
+| `entity_events` | Told by entity events | the platform it runs on, such as Kubernetes through a Collector |
+| `own_spans` | From its own traces | the service itself |
+| `caller_spans` | Seen by its callers | the services that call it. It sends no traces of its own |
 
 | Detail | Host, from its entity | Service, from its spans | External peer, from the client spans that call it |
 |---|---|---|---|
@@ -153,22 +162,22 @@ in the API, unchecked. Each detail has at most ten values, sorted, and
 ```json
 [
   {"id": "host:9f2c", "details": [
-    {"key": "host_id", "values": ["9f2c"], "more": false},
-    {"key": "host_name", "values": ["node-a"], "more": false},
-    {"key": "ip", "values": ["10.0.0.4", "fd00::4"], "more": false},
-    {"key": "os", "values": ["Ubuntu 24.04.1 LTS"], "more": false},
-    {"key": "region", "values": ["eu-north-1"], "more": false}]},
+    {"key": "host_id", "source": "entity_events", "values": ["9f2c"], "more": false},
+    {"key": "host_name", "source": "entity_events", "values": ["node-a"], "more": false},
+    {"key": "ip", "source": "entity_events", "values": ["10.0.0.4", "fd00::4"], "more": false},
+    {"key": "os", "source": "entity_events", "values": ["Ubuntu 24.04.1 LTS"], "more": false},
+    {"key": "region", "source": "entity_events", "values": ["eu-north-1"], "more": false}]},
   {"id": "svc:checkout", "details": [
-    {"key": "host_name", "values": ["node-a"], "more": false},
-    {"key": "ip", "values": ["10.1.2.3"], "more": false},
-    {"key": "version", "values": ["0.9.0", "1.0.0"], "more": false},
-    {"key": "endpoint", "values": ["checkout.internal:8080"], "more": false}]},
+    {"key": "host_name", "source": "own_spans", "values": ["node-a"], "more": false},
+    {"key": "ip", "source": "own_spans", "values": ["10.1.2.3"], "more": false},
+    {"key": "version", "source": "own_spans", "values": ["0.9.0", "1.0.0"], "more": false},
+    {"key": "endpoint", "source": "own_spans", "values": ["checkout.internal:8080"], "more": false}]},
   {"id": "ext:orders", "technology": "postgresql", "details": [
-    {"key": "endpoint", "values": ["db-replica.internal", "db.internal:6543"], "more": false},
-    {"key": "network_peer", "values": ["[fd00::9]:6543"], "more": false},
-    {"key": "transport", "values": ["tcp"], "more": false},
-    {"key": "database", "values": ["orders"], "more": false},
-    {"key": "db_instance", "values": ["pg-prod-1"], "more": false}]}
+    {"key": "endpoint", "source": "caller_spans", "values": ["db-replica.internal", "db.internal:6543"], "more": false},
+    {"key": "network_peer", "source": "caller_spans", "values": ["[fd00::9]:6543"], "more": false},
+    {"key": "transport", "source": "caller_spans", "values": ["tcp"], "more": false},
+    {"key": "database", "source": "caller_spans", "values": ["orders"], "more": false},
+    {"key": "db_instance", "source": "caller_spans", "values": ["pg-prod-1"], "more": false}]}
 ]
 ```
 

@@ -1072,6 +1072,65 @@ test('the drawer explains flags and what an entity hides', async ({ page }) => {
     await expect(drawer).toContainText('5 gaps, 2 failed runs, 3 open risks, 1 suppressed');
 });
 
+test('a pod, a container and a node say what they are, and who told each fact', async ({
+    page,
+}) => {
+    const said = (source: string, facts: Record<string, string>) =>
+        Object.entries(facts).map(([key, value]) => ({
+            key,
+            source,
+            values: [value],
+            more: false,
+        }));
+    const told = (facts: Record<string, string>) => ({
+        liveness: 'live',
+        details: said('entity_events', facts),
+    });
+    const things = [
+        node('obj:1', 'workload', 'orders-7d9f', 'org:', {
+            ...told({ entity_type: 'k8s.pod', node: 'worker-1', phase: 'Running' }),
+        }),
+        node('obj:2', 'workload', 'orders', 'obj:1', told({ entity_type: 'container' })),
+        node('host:3', 'host', 'worker-1', 'org:', told({ entity_type: 'k8s.node' })),
+        node('svc:orders', 'service', 'orders', 'org:', {
+            details: said('own_spans', { version: '1.4' }),
+        }),
+        node('ext:orders-db', 'ext', 'orders-db', 'svc:orders', {
+            details: said('caller_spans', { endpoint: 'orders-db:5432' }),
+        }),
+    ];
+    await mock(page, [], true, { nodes: [...nodes, ...things] });
+    await page.goto('/starmap');
+    await drawn(page);
+
+    const list = page.getByRole('region', { name: 'nodes' });
+    const filter = list.getByRole('searchbox', { name: 'Filter nodes' });
+    const buttons = list.getByRole('button');
+    await filter.fill('container');
+    await expect(buttons).toHaveText(['container orders']);
+    await filter.fill('node');
+    await expect(buttons).toHaveText(['node worker-1']);
+    await filter.fill('pod');
+    await expect(buttons).toHaveText(['pod orders-7d9f']);
+    await buttons.click();
+
+    const drawer = page.getByTestId('starmap-drawer');
+    const kind = drawer.locator('dt:text-is("kind") + dd');
+    const facts = (title: string) =>
+        drawer.locator('section').filter({ has: page.getByRole('heading', { name: title }) });
+    await expect(kind).toHaveText('pod');
+    await expect(facts('Told by entity events')).toContainText('Running');
+    await expect(facts('From its own traces')).toHaveCount(0);
+
+    await page.goto('/starmap?sel=svc%3Aorders');
+    await expect(kind).toHaveText('service');
+    await expect(facts('From its own traces')).toContainText('1.4');
+
+    await page.goto('/starmap?sel=ext%3Aorders-db');
+    await expect(facts('Seen by its callers')).toContainText('orders-db:5432');
+    await expect(facts('Told by entity events')).toHaveCount(0);
+});
+
 test('a focus that is not on the map says so', async ({ page }) => {
     await mock(page, []);
     await page.goto('/starmap?focus=sys%3Ademo%2Fnope');

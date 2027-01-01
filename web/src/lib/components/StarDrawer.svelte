@@ -22,9 +22,11 @@
     import {
         concentrationNote,
         declaredByLine,
+        detailGroups,
         detailLabel,
         detailText,
         flagText,
+        kindWord,
         livenessText,
         rollupLines,
         seenByLine,
@@ -178,7 +180,7 @@
     <section>
         <dl>
             <dt>kind</dt>
-            <dd>{node.kind === 'org' && node.org_kind ? node.org_kind : node.kind}</dd>
+            <dd>{kindWord(node)}</dd>
             {#if node.env}
                 <dt>environment</dt>
                 <dd>{node.env}</dd>
@@ -238,10 +240,6 @@
                 <dt>liveness</dt>
                 <dd>{livenessText(node.liveness)}</dd>
             {/if}
-            {#each node.details ?? [] as detail (detail.key)}
-                <dt>{detailLabel(detail.key, node.kind)}</dt>
-                <dd class="mono">{detailText(detail)}</dd>
-            {/each}
             {#if node.members !== null}
                 <dt>collapsed</dt>
                 <dd>{node.members} nodes</dd>
@@ -297,6 +295,18 @@
             {/if}
         </div>
     </section>
+
+    {#each detailGroups(node.details ?? []) as group (group.source)}
+        <section>
+            <h3>{group.title}</h3>
+            <dl>
+                {#each group.details as detail (detail.key)}
+                    <dt>{detailLabel(detail.key, node.kind)}</dt>
+                    <dd class="mono">{detailText(detail)}</dd>
+                {/each}
+            </dl>
+        </section>
+    {/each}
 
     {#if node.declared_by.length > 0}
         <section>

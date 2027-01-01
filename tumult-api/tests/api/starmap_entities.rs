@@ -2,6 +2,7 @@ use crate::common::*;
 use crate::entities::{delete, deployment, host, state, store};
 use crate::starmap::node;
 use serde_json::Value;
+use std::collections::BTreeSet;
 use tumult_lake::SpanRow;
 
 // ---------------------------------------------------------------------------
@@ -282,6 +283,15 @@ async fn a_scoped_viewer_sees_only_the_hosts_of_its_environments() {
     assert_eq!(nowhere["env"], Value::Null);
 }
 
+/// Who told the details of a node, each once.
+fn told_by(node: &Value) -> BTreeSet<&str> {
+    let details = node["details"].as_array().unwrap();
+    details
+        .iter()
+        .map(|d| d["source"].as_str().unwrap_or("nobody"))
+        .collect()
+}
+
 /// The values of the detail `key` of a node.
 fn detail<'a>(node: &'a Value, key: &str) -> Vec<&'a str> {
     node["details"]
@@ -389,6 +399,7 @@ async fn a_host_a_service_and_a_database_say_what_they_are() {
     assert_eq!(status, 200, "{body}");
 
     let on = node(&body, "host:9f2c").unwrap_or_else(|| panic!("no host:9f2c: {body}"));
+    assert_eq!(told_by(on), ["entity_events"].into());
     assert_eq!(detail(on, "host_id"), ["9f2c"]);
     assert_eq!(detail(on, "host_name"), ["node-a"]);
     assert_eq!(detail(on, "ip"), ["10.0.0.4", "fd00::4"]);
@@ -401,12 +412,14 @@ async fn a_host_a_service_and_a_database_say_what_they_are() {
     assert!(detail(on, "zone").is_empty(), "the host names no zone");
 
     let service = node(&body, "svc:checkout").expect("service");
+    assert_eq!(told_by(service), ["own_spans"].into());
     assert_eq!(detail(service, "version"), ["0.9.0", "1.0.0"]);
     assert_eq!(detail(service, "host_name"), ["node-a"]);
     assert_eq!(detail(service, "ip"), ["10.1.2.3"]);
     assert_eq!(detail(service, "endpoint"), ["checkout.internal:8080"]);
 
     let database = node(&body, "ext:orders").unwrap_or_else(|| panic!("no ext:orders: {body}"));
+    assert_eq!(told_by(database), ["caller_spans"].into());
     assert_eq!(database["technology"], "postgresql");
     assert_eq!(
         detail(database, "endpoint"),
@@ -541,6 +554,7 @@ async fn every_entity_entity_events_report_is_on_the_map() {
     let pod = node(&body, "obj:k8s.pod%7Ck8s.pod.uid=p-1").expect("pod");
     assert_eq!(pod["label"], "orders-db-0");
     assert_eq!(pod["parent"], "wl:shop/statefulset/orders-db");
+    assert_eq!(told_by(pod), ["entity_events"].into());
     assert_eq!(detail(pod, "entity_type"), vec!["k8s.pod"]);
     assert_eq!(detail(pod, "namespace"), vec!["shop"]);
     assert_eq!(detail(pod, "node"), vec!["node-a"]);

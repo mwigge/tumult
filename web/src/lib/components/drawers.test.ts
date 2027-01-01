@@ -334,13 +334,14 @@ describe('the drawer of a node', () => {
             kind: 'host',
             label: 'node-a',
             details: [
-                { key: 'host_id', values: ['9f2c'], more: false },
-                { key: 'ip', values: ['10.0.0.4', 'fd00::4'], more: true },
-                { key: 'os', values: ['Ubuntu 24.04'], more: false },
+                { key: 'host_id', source: 'entity_events', values: ['9f2c'], more: false },
+                { key: 'ip', source: 'entity_events', values: ['10.0.0.4', 'fd00::4'], more: true },
+                { key: 'os', source: 'entity_events', values: ['Ubuntu 24.04'], more: false },
             ],
         };
         const props = { node: host, range: '7d', onclose: close, onfocus: close };
         const body = html(render(StarDrawer, { props }).body);
+        expect(body).toMatch(/<h3[^>]*>Told by entity events<\/h3>/);
         expect(body).toMatch(/<dt>host id<\/dt> <dd[^>]*>9f2c<\/dd>/);
         expect(body).toMatch(/<dt>IP address<\/dt> <dd[^>]*>10\.0\.0\.4, fd00::4, and more<\/dd>/);
         expect(body).toMatch(/<dt>operating system<\/dt> <dd[^>]*>Ubuntu 24\.04<\/dd>/);
@@ -356,13 +357,24 @@ describe('the drawer of a node', () => {
             label: 'orders',
             technology: 'postgresql',
             details: [
-                { key: 'endpoint', values: ['db.internal:6543'], more: false },
-                { key: 'database', values: ['orders'], more: false },
-                { key: 'db_instance', values: ['<b>pg-1</b>'], more: false },
+                {
+                    key: 'endpoint',
+                    source: 'caller_spans',
+                    values: ['db.internal:6543'],
+                    more: false,
+                },
+                { key: 'database', source: 'caller_spans', values: ['orders'], more: false },
+                {
+                    key: 'db_instance',
+                    source: 'caller_spans',
+                    values: ['<b>pg-1</b>'],
+                    more: false,
+                },
             ],
         };
         const props = { node: peer, range: '7d', onclose: close, onfocus: close };
         const body = html(render(StarDrawer, { props }).body);
+        expect(body).toMatch(/<h3[^>]*>Seen by its callers<\/h3>/);
         expect(body).toMatch(/<dt>address<\/dt> <dd[^>]*>db\.internal:6543<\/dd>/);
         expect(body).toMatch(/<dt>database<\/dt> <dd[^>]*>orders<\/dd>/);
         expect(body).toContain('&lt;b>pg-1&lt;/b>');

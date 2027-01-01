@@ -469,9 +469,13 @@ export interface StarSeenBy {
     p99_ns: number | null;
 }
 
+/** Who told a detail: the node's own spans, those of its callers, or entity events. */
+export type StarDetailSource = 'own_spans' | 'caller_spans' | 'entity_events';
+
 /** One fact telemetry reported about a node, as the senders said it. */
 export interface StarDetail {
     key: StarDetailKey;
+    source: StarDetailSource;
     /** Sorted, at most ten. */
     values: string[];
     /** More values were reported than `values` lists. */

@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chartTokens } from '../echarts.js';
 import type { ChartTheme } from '../echarts.js';
-import type { StarEdge, StarNode, StarSlo } from '../types.js';
+import type { StarDetail, StarEdge, StarNode, StarSlo } from '../types.js';
 import {
     KINDS,
     KIND_COLOR,
     KIND_NAME,
+    detailGroups,
+    kindWord,
     LENSES,
     RELS,
     REL_KEYS,
@@ -574,12 +576,52 @@ describe('details', () => {
     });
 
     it('writes the values on one line and says when there are more', () => {
-        expect(detailText({ key: 'ip', values: ['10.0.0.4', 'fd00::4'], more: false })).toBe(
+        const ip: StarDetail = { key: 'ip', source: 'own_spans', values: ['10.0.0.4'], more: true };
+        expect(detailText({ ...ip, values: ['10.0.0.4', 'fd00::4'], more: false })).toBe(
             '10.0.0.4, fd00::4',
         );
-        expect(detailText({ key: 'ip', values: ['10.0.0.4'], more: true })).toBe(
-            '10.0.0.4, and more',
-        );
+        expect(detailText(ip)).toBe('10.0.0.4, and more');
+    });
+});
+
+describe('what a node is and who told us', () => {
+    const typed = (kind: StarNode['kind'], type: string) =>
+        node({
+            kind,
+            details: [{ key: 'entity_type', source: 'entity_events', values: [type], more: false }],
+        });
+
+    it('says pod, container or node for the kind the map draws it as', () => {
+        expect(kindWord(typed('workload', 'k8s.pod'))).toBe('pod');
+        expect(kindWord(typed('workload', 'container'))).toBe('container');
+        expect(kindWord(typed('host', 'k8s.node'))).toBe('node');
+        expect(tooltipHtml(typed('workload', 'k8s.pod'), ctx()).html).toContain('(pod');
+    });
+
+    it('keeps the kind of every other node', () => {
+        expect(kindWord(typed('workload', 'k8s.statefulset'))).toBe('workload');
+        expect(kindWord(typed('host', 'host'))).toBe('host');
+        expect(kindWord(node({ kind: 'workload' }))).toBe('workload');
+        expect(kindWord(node({ kind: 'org', org_kind: 'team' }))).toBe('team');
+        expect(kindWord(node({ kind: 'org', org_kind: null }))).toBe('org');
+    });
+
+    it('puts each detail under who told it, in the order it came', () => {
+        const ip: StarDetail = {
+            key: 'ip',
+            source: 'own_spans',
+            values: ['10.1.2.3'],
+            more: false,
+        };
+        const version: StarDetail = { ...ip, key: 'version', values: ['1.4'] };
+        const phase: StarDetail = { ...ip, key: 'phase', source: 'entity_events' };
+        const endpoint: StarDetail = { ...ip, key: 'endpoint', source: 'caller_spans' };
+        expect(detailGroups([ip, version, endpoint, phase])).toEqual([
+            { source: 'entity_events', title: 'Told by entity events', details: [phase] },
+            { source: 'own_spans', title: 'From its own traces', details: [ip, version] },
+            { source: 'caller_spans', title: 'Seen by its callers', details: [endpoint] },
+        ]);
+        expect(detailGroups([])).toEqual([]);
     });
 });
 
