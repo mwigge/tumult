@@ -139,7 +139,8 @@ three alerts on one service lead to **one** suggestion.
 | Your service, as a registered experiment names it | The test |
 |---|---|
 | Runs on Kubernetes | The network of one pod gets slower for 30 seconds |
-| Is a PostgreSQL | One slow query |
+| Is a PostgreSQL that the experiment reaches by its address, with no password in the step | One slow query |
+| Is a PostgreSQL that needs a password in the step | None. A suggested test never holds a password, so write this one yourself |
 | Something else, such as a container | None. The page says why, and what to do |
 
 The name of the service in the alert must be the one in the experiment. More in
