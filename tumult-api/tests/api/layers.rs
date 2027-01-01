@@ -45,6 +45,12 @@ fn failed(looks: Option<Vec<Look>>) -> Journal {
     ended(ExperimentStatus::Deviated, 2, looks)
 }
 
+/// The same run, of another test.
+fn of_another_test(mut journal: Journal) -> Journal {
+    journal.experiment_title = "Another test".into();
+    journal
+}
+
 fn with_load(mut journal: Journal) -> Journal {
     journal.load_result = Some(LoadResult {
         tool: LoadTool::K6,
@@ -188,6 +194,7 @@ pub(crate) fn cases() -> Vec<Case> {
     };
     let aborted = |looks| ended(ExperimentStatus::Aborted, 2, looks);
     let long_ago = |looks| ended(ExperimentStatus::Completed, 40, looks);
+    let before = |looks| ended(ExperimentStatus::Completed, 3, looks);
     vec![
         case(
             "only-health",
@@ -240,7 +247,7 @@ pub(crate) fn cases() -> Vec<Case> {
         ),
         case(
             "one-old-run-among-new",
-            vec![passed(None), failed(from(&[INSIDE]))],
+            vec![of_another_test(before(None)), failed(from(&[INSIDE]))],
             &[],
             ["not_recorded", "not_recorded", "checked"],
             &[],
@@ -254,10 +261,55 @@ pub(crate) fn cases() -> Vec<Case> {
         ),
         case(
             "not-said-and-old",
-            vec![passed(None), passed(and_not_said(TOLD))],
+            vec![of_another_test(before(None)), passed(and_not_said(TOLD))],
             &[],
             ["not_said", "checked", "not_said"],
             &[],
+        ),
+        case(
+            "old-run-and-ran-again",
+            vec![before(None), passed(from(&[TOLD]))],
+            &[],
+            ["gap", "checked", "none"],
+            &[OUTSIDE_GAP],
+        ),
+        case(
+            "not-said-and-ran-again",
+            vec![before(and_not_said(INSIDE)), passed(from(&[OUTSIDE]))],
+            &[],
+            ["checked", "none", "checked"],
+            &[],
+        ),
+        case(
+            "ran-again-with-an-older-tumult",
+            vec![before(from(&[TOLD])), passed(None)],
+            &[],
+            ["not_recorded", "checked", "not_recorded"],
+            &[],
+        ),
+        case(
+            "old-run-and-aborted-again",
+            vec![before(None), aborted(from(&[]))],
+            &[],
+            ["not_recorded", "not_recorded", "not_recorded"],
+            &[],
+        ),
+        case(
+            "long-ago-and-aborted-with-an-older-tumult",
+            vec![long_ago(from(&[TOLD])), aborted(None)],
+            &[],
+            ["not_recorded", "stale", "not_recorded"],
+            &[],
+        ),
+        case(
+            "old-run-failed-and-passed-again",
+            vec![
+                ended(ExperimentStatus::Failed, 3, None),
+                passed(from(&[OUTSIDE])),
+            ],
+            &[],
+            ["checked", "gap", "none"],
+            &[WHY_GAP],
         ),
         case(
             "failed-without-a-word",
@@ -425,6 +477,26 @@ async fn a_row_says_when_and_what_to_do_and_the_rows_with_most_gaps_come_first()
             "guide": "https://tumult.rs/guides/read-the-evidence.html#when-nothing-says-why",
         })
     );
+}
+
+/// The same test in another environment, or on another service, says nothing
+/// of this one. The page of the old run has the gap once the test ran again.
+#[tokio::test]
+async fn an_old_run_counts_until_the_same_test_ran_again_there() {
+    let srv = spawn_server().await;
+    let old = || ended(ExperimentStatus::Completed, 3, None);
+    let again = || passed(from(&[TOLD]));
+    store(&srv, "orders", Some("staging"), vec![old()]).await;
+    store(&srv, "orders", Some("prod"), vec![old(), again()]).await;
+    store(&srv, "cart", Some("staging"), vec![again()]).await;
+
+    let body = layers(&srv).await;
+
+    let states = |environment| said(row(&body, "orders", Some(environment))).0;
+    assert_eq!(states("staging"), ["not_recorded"; 3]);
+    assert_eq!(states("prod"), ["gap", "checked", "none"]);
+    assert!(gaps_of(&srv, "orders-staging-0").await.is_empty());
+    assert_eq!(gaps_of(&srv, "orders-prod-0").await, [OUTSIDE_GAP]);
 }
 
 /// Signals count for the target by the rules of the page of a run: under its
