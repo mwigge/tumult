@@ -795,6 +795,8 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
                                         "name": { "type": "string" },
                                         "description": { "type": "string" },
                                         "kind": { "type": "string", "enum": ["action", "probe"] },
+                                        "layer": { "type": "string", "enum": ["black", "grey", "white", "none"], "description": "Where a probe looks from. black: outside, as a user does. grey: told, what the service says about itself. white: inside, its code through traces. none: it looks at nothing. Left out on an action and when the plugin does not say it." },
+                                        "layer_note": { "type": "string", "description": "When the layer of a probe changes with its arguments: the rule, in words. Outside is black, Told is grey." },
                                         "args": {
                                             "type": "array",
                                             "items": {

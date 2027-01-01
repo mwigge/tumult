@@ -124,18 +124,22 @@ probes[4]:
   - name: cpu-utilization
     script: probes/cpu-utilization.sh
     description: Measure current CPU utilization percentage
+    layer: grey
     fits[1]: host
     programs[3]: awk,sleep,uname
   - name: memory-utilization
     script: probes/memory-utilization.sh
     description: Measure current memory utilization percentage
+    layer: grey
     fits[1]: host
     programs[2]: awk,uname
   - name: io-utilization
     script: probes/io-utilization.sh
     description: Measure current IO wait percentage
+    layer: grey
     programs[3]: awk,sleep,uname
   - name: spawn-latency
     script: probes/spawn-latency.sh
     description: "How long the system takes to start a shell that does nothing, in milliseconds. Linux only: it needs a date that prints nanoseconds"
+    layer: black
     programs[2]: date,sh

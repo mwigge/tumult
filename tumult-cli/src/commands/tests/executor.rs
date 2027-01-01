@@ -29,6 +29,7 @@ async fn process_executor_runs_echo() {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     };
 
     let executor = allowing(&activity);
@@ -54,6 +55,7 @@ async fn process_executor_captures_failure() {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     };
 
     let executor = allowing(&activity);
@@ -78,6 +80,7 @@ async fn process_executor_nonexistent_returns_error() {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     };
 
     let executor = allowing(&activity);
@@ -102,6 +105,7 @@ async fn native_provider_rejects_unknown_plugin() {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     };
 
     let executor = allowing(&activity);
@@ -131,6 +135,7 @@ async fn native_provider_rejects_unknown_function() {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     };
 
     let executor = allowing(&activity);
@@ -159,6 +164,7 @@ fn process_activity(path: &str, arguments: Vec<String>, timeout_s: Option<f64>) 
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     }
 }
 

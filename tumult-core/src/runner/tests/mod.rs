@@ -124,6 +124,7 @@ fn test_action(name: &str) -> Activity {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     }
 }
 
@@ -141,6 +142,7 @@ fn test_action_background(name: &str) -> Activity {
         pause_after_s: None,
         background: true,
         label_selector: None,
+        layer: None,
     }
 }
 
@@ -161,6 +163,7 @@ fn test_probe(name: &str) -> Activity {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     }
 }
 

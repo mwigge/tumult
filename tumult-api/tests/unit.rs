@@ -82,6 +82,8 @@ fn fixture_catalog() -> FaultCatalog {
                     name: "pause-container".into(),
                     description: "Pause a running container (freeze all processes)".into(),
                     kind: ActionKind::Action,
+                    layer: None,
+                    layer_note: None,
                     args: vec![
                         CatalogArg {
                             name: "container_id".into(),
@@ -104,6 +106,8 @@ fn fixture_catalog() -> FaultCatalog {
                     name: "container-status".into(),
                     description: "Check if a container is running".into(),
                     kind: ActionKind::Probe,
+                    layer: None,
+                    layer_note: None,
                     args: vec![CatalogArg {
                         name: "container_id".into(),
                         kind: String::new(),

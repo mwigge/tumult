@@ -18,8 +18,12 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 - **Star Map**: a pod, a container and a Kubernetes node now say what they are, in the drawer, the list and the search. The drawer puts each fact under who told it: entity events, its own traces or its callers. In `GET /api/starmap` each detail has a `source`; ids and kinds are the same.
 - The page **Alerts** shows which service is expected to pass the limit of its SLO in the next 7 days, and which test to run before that. It is marked as a forecast, apart from the alerts that came, and [says how sure it is](docs/guides/odd-behaviour.md#how-sure-a-warning-is).
 
+- Each check says where it looks from: **Outside** (as a user does), **Told** (what the service says about itself, such as `/health`) or **Inside** (its code). You see it in the fault catalog, in `tumult discover --plugin` and over MCP. `tumult validate` tells you when no check looks from outside, and the file still passes. See [Where a probe looks from](docs/guides/experiment-format.md#where-a-probe-looks-from).
+- A probe can say it itself with `layer: black`, `grey`, `white` or `none`, and so can a probe in a `plugin.toon`. **A Tumult older than 3.2.0 refuses an experiment file with `layer:`**; files without it work in both.
+
 ### Changed
 
+- Seven tests of the demo now ask for the orders of demo-app too, and not only for its health page.
 - **Odd behaviour and limits** moved from **Performance** to **Metrics**, and the **Overview** has a line when something needs attention. The digest of all metrics has the three new numbers too.
 - The chart of all metrics on **Metrics** shows tests that began close together as one thin line with their count, not as bars over each other.
 - The built-in forecast no longer takes noise or a short jump for a climb or a fall. After a jump its band is wide, since the number can go back or jump again. Its band holds about 8 of 10 readings also far ahead and when readings are missing. The usual range on the page of a run is narrower for that reason.

@@ -498,6 +498,7 @@ fn example_plugin(name: &str) -> tumult_plugin::manifest::ScriptPluginManifest {
             name: "thing-is-up".into(),
             script: "probes/thing-is-up.sh".into(),
             description: "Say if the thing is up".into(),
+            layer: None,
             arguments: Vec::new(),
             programs: Vec::new(),
             on_a_service: tumult_plugin::manifest::OnAService::default(),
@@ -564,7 +565,7 @@ fn discover_of_one_script_plugin_shows_its_actions_and_probes_with_descriptions(
     );
     assert_eq!(
         section(&output, "Probes:"),
-        ["- thing-is-up: Say if the thing is up"]
+        ["- thing-is-up [Not said]: Say if the thing is up"]
     );
 }
 
@@ -578,8 +579,8 @@ fn discover_of_one_native_plugin_splits_its_actions_and_probes() {
     let actions = section(&output, "Actions:");
     let probes = section(&output, "Probes:");
     assert!(actions.contains(&"- delete_pod"), "{output}");
-    assert!(!actions.contains(&"- pod_is_ready"), "{output}");
-    assert!(probes.contains(&"- pod_is_ready"), "{output}");
+    assert!(!output.contains("- delete_pod ["), "{output}");
+    assert!(probes.contains(&"- pod_is_ready [Told]"), "{output}");
     assert!(!probes.contains(&"- delete_pod"), "{output}");
 }
 
@@ -592,7 +593,12 @@ fn discover_of_a_native_plugin_lists_the_arguments_each_function_declares() {
 
     assert!(http.starts_with("Plugin: tumult-http (native)\n"), "{http}");
     assert!(section(&http, "Actions:").contains(&"- send"), "{http}");
-    assert!(section(&http, "Probes:").contains(&"- check"), "{http}");
+    assert!(
+        section(&http, "Probes:")
+            .iter()
+            .any(|line| line.starts_with("- check [Outside, or Told when")),
+        "{http}"
+    );
     assert!(
         http.contains("\n      url (text, required): an http or https URL"),
         "{http}"

@@ -380,6 +380,7 @@ pub(super) fn activity(name: &str, kind: ActivityType, provider: Provider) -> Ac
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     }
 }
 

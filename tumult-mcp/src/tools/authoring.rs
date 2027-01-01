@@ -225,6 +225,13 @@ mod tests {
             .find(|a| a["plugin"] == "tumult-http" && a["name"] == "check")
             .expect("tumult-http check in the catalog");
         assert_eq!(check["kind"], "probe");
+        assert!(check.get("layer").is_none(), "its path decides: {check}");
+        assert!(check["layer_note"]
+            .as_str()
+            .unwrap()
+            .starts_with("Outside, or Told when the path ends in health"));
+        let redis_info = actions.iter().find(|a| a["name"] == "redis-info").unwrap();
+        assert_eq!(redis_info["layer"], "grey");
         assert_eq!(check["args"][0]["name"], "url");
         assert_eq!(check["args"][0]["required"], true);
         assert!(actions

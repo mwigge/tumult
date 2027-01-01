@@ -32,6 +32,18 @@ flowchart LR
 | `wait_until` | probe | Repeats `check` until it passes or its deadline ends |
 | `sample` | probe | Sends 2 to 20 requests one after another and gives their times |
 
+### Where a request looks from
+
+| The last part of the path | The check looks from |
+|---|---|
+| `health`, `healthz`, `ready`, `readyz`, `live`, `livez` or `metrics` | Told (grey box): the service speaks about itself |
+| Any other | Outside (black box): what a user asks for |
+
+A test that asks only `/health` does not show what a user gets. Add a check
+of a real page or request. To say it yourself, such as for a Prometheus
+server, write [`layer`](../guides/experiment-format.md#where-a-probe-looks-from)
+in the step.
+
 ### Arguments of check and send
 
 | Argument | Type | Meaning | Example |

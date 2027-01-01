@@ -21,10 +21,12 @@ use std::time::Duration;
 
 use tumult_core::tool_policy::HttpRules;
 use tumult_plugin::native::{NativeArgs, NativeArgument, NativeError, NativeExecutor};
+use tumult_plugin::Layer;
 
 mod arguments;
 mod expect;
 mod guard;
+mod layer;
 mod request;
 mod sample;
 
@@ -62,6 +64,16 @@ impl NativeExecutor for HttpExecutor {
 
     fn probes(&self) -> &'static [&'static str] {
         PROBES
+    }
+
+    /// What the path says: a service that answers on `/health` speaks about
+    /// itself, and any other path is what a user asks for.
+    fn layer(&self, _function: &str, args: &NativeArgs) -> Option<Layer> {
+        layer::of_url(args.get("url")?.as_str()?)
+    }
+
+    fn layer_note(&self, _function: &str) -> Option<&'static str> {
+        Some(layer::NOTE)
     }
 
     fn arguments(&self, function: &str) -> &'static [NativeArgument] {

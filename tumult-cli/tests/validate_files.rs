@@ -668,3 +668,48 @@ fn a_value_that_3_1_1_read_otherwise_is_refused_with_what_to_write() {
                 you mean: write 1 to keep the value, or \"1.\" for the value of now";
     assert!(error.contains(says), "{error}");
 }
+
+/// A probe step that asks `url` with `tumult-http`.
+fn ask(url: &str) -> String {
+    format!(
+        "  - name: ask
+    activity_type: probe
+    provider:
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: \"{url}\"
+"
+    )
+}
+
+#[test]
+fn validate_says_where_the_checks_look_from_and_still_passes() {
+    let title = |steps: &str| format!("title: t\nmethod[1]:\n{steps}");
+
+    let (passed, stdout, error) = validate(
+        &Lab::with_state("ok"),
+        &title(&ask("http://127.0.0.1:9/health")),
+    );
+    assert!(passed, "{error}");
+    assert!(
+        stdout.contains(
+            "\nLooks from: Told (1 check)\n  No check looks from outside, as a user does: a \
+             health page is what the service says about itself. Add a check of a page or a request"
+        ),
+        "{stdout}"
+    );
+
+    let (passed, stdout, error) = validate_with(
+        &Lab::with_state("ok"),
+        &title(&ask("http://127.0.0.1:9/${page}")),
+        &["--var", "page=checkout"],
+    );
+    assert!(passed, "{error}");
+    assert!(
+        stdout.contains("\nLooks from: Outside (1 check)\n"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("No check looks"), "{stdout}");
+}

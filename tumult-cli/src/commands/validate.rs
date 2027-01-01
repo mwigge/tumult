@@ -11,8 +11,8 @@ use tumult_core::engine::{
     fill_in, flatten_secrets, parse_experiment, resolve_config, resolve_secrets,
 };
 use tumult_core::tool_policy::{Reader, ToolPolicy};
-use tumult_core::types::Experiment;
-use tumult_plugin::native::NativeExecutorRegistry;
+use tumult_core::types::{Experiment, Layer};
+use tumult_plugin::native::{NativeArgs, NativeExecutorRegistry};
 use tumult_plugin::registry::PluginRegistry;
 
 // ── Validate command ──────────────────────────────────────────
@@ -45,9 +45,12 @@ pub fn cmd_validate<S: BuildHasher>(
         .unwrap_or_default();
     // A value that is not there yet leaves the verdict to the run, which
     // judges the plan once it is filled in.
+    let plugins = tumult_exec::policy::plugins_of(&policy);
+    let mut looks = tumult_exec::layer::looks_from(&experiment, &experiment, &plugins);
     let admin = match fill_in(experiment.clone(), vars, &config, &secrets) {
         Ok(filled) => {
             super::run::validate_filled_in(&filled)?;
+            looks = tumult_exec::layer::looks_from(&experiment, &filled, &plugins);
             Ok(clear_plan(&filled, &policy)?)
         }
         Err(error) => Err(format!(
@@ -69,6 +72,10 @@ pub fn cmd_validate<S: BuildHasher>(
             hypothesis.title,
             hypothesis.probes.len()
         );
+    }
+
+    for line in &looks {
+        crate::outln!("{line}");
     }
 
     if experiment.estimate.is_some() {
@@ -438,6 +445,9 @@ pub(crate) fn render_discover(
         let (actions, probes) = plugin_details(filter, registry, native);
         write_details(&mut output, "Actions:", &actions);
         write_details(&mut output, "Probes:", &probes);
+        if !probes.is_empty() {
+            let _ = writeln!(output, "\n{WHERE_A_PROBE_LOOKS_FROM}");
+        }
         return Ok(output);
     }
 
@@ -471,6 +481,21 @@ pub(crate) fn render_discover(
     Ok(output)
 }
 
+/// What the word behind a probe means, under the probes of a plugin.
+const WHERE_A_PROBE_LOOKS_FROM: &str = "\
+Where a probe looks from:
+  Outside (black box): it uses the service as a user or a neighbour does
+  Told (grey box): it reads what the service, or the platform below it, says about itself
+  Inside (white box): it sees the work inside the code, through traces
+  Nothing: it does not look at the service
+  Not said: the author did not say it. A step can, with the line layer: black, grey or white";
+
+/// The name of a probe, with where it looks from.
+fn probe_name(name: &str, layer: Option<Layer>, note: Option<&str>) -> String {
+    let from = note.unwrap_or_else(|| layer.map_or("Not said", Layer::word));
+    format!("{name} [{from}]")
+}
+
 /// The `- name` lines of one plugin's actions and of its probes. A script
 /// line carries the description of its manifest. A native plugin wins over
 /// a script plugin of the same name, as in the earlier output.
@@ -484,13 +509,20 @@ fn plugin_details(
             .functions()
             .iter()
             .partition(|function| executor.is_probe(function));
-        let lines = |names: Vec<&str>| {
-            names
-                .into_iter()
-                .map(|name| native_line(name, executor.arguments(name)))
-                .collect()
-        };
-        return (lines(actions), lines(probes));
+        let actions = actions
+            .into_iter()
+            .map(|name| native_line(name, executor.arguments(name)))
+            .collect();
+        let no_step = NativeArgs::new();
+        let probes = probes
+            .into_iter()
+            .map(|name| {
+                let layer = executor.layer(name, &no_step);
+                let named = probe_name(name, layer, executor.layer_note(name));
+                native_line(&named, executor.arguments(name))
+            })
+            .collect();
+        return (actions, probes);
     }
     // Each function with what it does and the arguments its manifest
     // declares.
@@ -514,7 +546,10 @@ fn plugin_details(
         .list_all_probes()
         .into_iter()
         .filter(|(plugin, _)| plugin == filter)
-        .map(|(_, desc)| line(desc.name, desc.description, desc.arguments))
+        .map(|(_, desc)| {
+            let named = probe_name(&desc.name, desc.layer, None);
+            line(named, desc.description, desc.arguments)
+        })
         .collect();
     (actions, probes)
 }

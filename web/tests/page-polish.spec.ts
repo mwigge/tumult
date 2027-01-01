@@ -275,6 +275,15 @@ test('Author with no action chosen takes a file, and links the catalog', async (
     await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test('the fault catalog says where each probe looks from', async ({ page }) => {
+    await serve(page, pageOf('author'));
+    await page.goto('/author');
+
+    await expect(page.getByTestId('layer-legend')).toContainText('Told (grey box)');
+    await expect(page.getByRole('row', { name: /^ping/ })).toContainText('Outside');
+    await expect(page.getByRole('row', { name: /^add-latency/ })).toContainText('–');
+});
+
 test('a GameDay campaign counts every step of the plan', async ({ page }) => {
     await serve(page, pageOf('gameday'));
     await page.goto('/gamedays/gd-1');

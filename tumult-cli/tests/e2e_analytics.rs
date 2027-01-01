@@ -48,6 +48,7 @@ async fn e2e_run_analyze_export() {
                 pause_after_s: None,
                 background: false,
                 label_selector: None,
+                layer: None,
             }],
         }),
         method: vec![Activity {
@@ -64,6 +65,7 @@ async fn e2e_run_analyze_export() {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
         rollbacks: vec![],
         rollbacks_only_after_method: false,

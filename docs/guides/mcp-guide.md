@@ -396,6 +396,11 @@ or a value that is not on the server is a warning over HTTP, as the daemon
 runs the file. When a value is missing, the filled file is not checked, and the
 warning says so. The daemon has the last word: ask `tumult_dry_run`.
 
+It also says [where the checks look from](experiment-format.md#where-a-probe-looks-from),
+and what to add when none looks from outside. `tumult_fault_catalog` gives
+the `layer` of each probe (`black`, `grey`, `white` or `none`), or a
+`layer_note` when it changes with the arguments.
+
 ### A worked example: ask for a run
 
 olga is an operator. Her agent has a token for MCP of hers. The file

@@ -32,6 +32,7 @@ fn baselined_hypothesis_with_range_tolerance() {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
     ));
 
@@ -73,6 +74,7 @@ fn baselined_hypothesis_fails_when_outside_range() {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
     ));
 

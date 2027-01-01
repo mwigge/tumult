@@ -12,6 +12,39 @@ pub enum ActivityType {
     Probe,
 }
 
+/// Where a check stands when it looks at the system: outside the service,
+/// listening to what it says about itself, or inside its code.
+///
+/// A check whose author does not say it has no `Layer`. That is not the same
+/// as [`Layer::Nothing`], which says that it looks at nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Layer {
+    /// It uses the service as a user or a neighbour does.
+    Black,
+    /// It reads what the service, or the platform below it, says about
+    /// itself: status, health, metrics, logs.
+    Grey,
+    /// It sees the work inside the code, through the traces the service sends.
+    White,
+    /// It looks at nothing, such as a wait.
+    #[serde(rename = "none")]
+    Nothing,
+}
+
+impl Layer {
+    /// The word a person reads.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Black => "Outside",
+            Self::Grey => "Told",
+            Self::White => "Inside",
+            Self::Nothing => "Nothing",
+        }
+    }
+}
+
 /// Terminal status of an experiment run, recorded in the journal.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

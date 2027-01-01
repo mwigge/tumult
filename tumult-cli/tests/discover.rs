@@ -9,6 +9,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use tumult_plugin::manifest::{ScriptAction, ScriptPluginManifest, ScriptProbe};
+use tumult_plugin::Layer;
 
 /// `tumult discover` with `args` in `dir`: a home of its own whose tool
 /// policy allows the plugin folders `admin` as they are now, and no plugin
@@ -69,6 +70,7 @@ fn plugin(folder: &Path, name: &str) {
             name: "thing-is-up".to_string(),
             script: "probes/thing-is-up.sh".into(),
             description: "Say if the thing is up".to_string(),
+            layer: Some(Layer::Grey),
             arguments: Vec::new(),
             programs: Vec::new(),
             on_a_service: tumult_plugin::manifest::OnAService::default(),
@@ -142,9 +144,44 @@ fn discover_of_one_plugin_shows_its_probe() {
     let listing = stdout(&output);
     assert_eq!(
         section(&listing, "Probes:"),
-        ["- thing-is-up: Say if the thing is up"],
+        ["- thing-is-up [Told]: Say if the thing is up"],
         "{listing}"
     );
+    assert!(
+        listing.contains("Told (grey box): it reads what the service"),
+        "{listing}"
+    );
+}
+
+#[test]
+fn discover_says_where_a_probe_of_a_native_plugin_looks_from() {
+    let dir = tempfile::tempdir().unwrap();
+    for (plugin, line) in [
+        ("tumult-net", "- reachable [Outside]"),
+        ("tumult-kubernetes", "- pod_is_ready [Told]"),
+        ("tumult-cloud", "- azure_chaos_status [Nothing]"),
+        (
+            "tumult-http",
+            "- check [Outside, or Told when the path ends in health,",
+        ),
+    ] {
+        let output = discover(dir.path(), &[], &["--plugin", plugin]);
+        let listing = stdout(&output);
+        assert!(
+            section(&listing, "Probes:")
+                .iter()
+                .any(|l| l.starts_with(line)),
+            "{listing}"
+        );
+    }
+}
+
+#[test]
+fn discover_of_a_plugin_without_a_probe_does_not_explain_the_layers() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = discover(dir.path(), &[], &["--plugin", "tumult-windows"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(!stdout(&output).contains("black box"));
 }
 
 #[test]
@@ -157,7 +194,7 @@ fn discover_of_one_plugin_shows_the_arguments_each_function_declares() {
     let listing = stdout(&output);
     assert!(
         section(&listing, "Probes:").contains(
-            &"- process-exists: Check if a process is running (takes: name, pattern, pid)"
+            &"- process-exists [Told]: Check if a process is running (takes: name, pattern, pid)"
                 .to_string()
         ),
         "{listing}"

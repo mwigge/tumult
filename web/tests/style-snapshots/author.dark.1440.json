@@ -391,6 +391,27 @@
       "border-radius": "6px",
       "padding": "8px"
     },
+    "div.shell > main[main].main > p[paragraph].legend": {
+      "color": "rgb(139, 152, 165)",
+      "display": "block",
+      "margin": "13px 0px 16px"
+    },
+    "div.shell > main[main].main > p[paragraph].legend > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > p[paragraph].legend > b #2": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > p[paragraph].legend > b #3": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > p[paragraph].legend > b #4": {
+      "font-weight": "700",
+      "display": "inline"
+    },
     "div.shell > main[main].main > div.panel #2": {
       "display": "block",
       "background-color": "rgb(21, 27, 33)",
@@ -435,6 +456,16 @@
       "padding": "8px 12px"
     },
     "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"KIND\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > thead[rowgroup] > tr[row] > th[columnheader] \"LOOKS FROM\"": {
       "color": "rgb(139, 152, 165)",
       "font-size": "11px",
       "font-weight": "600",
@@ -495,6 +526,11 @@
       "border-radius": "999px",
       "padding": "2px 8px"
     },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row].clickable > td[cell] \"–\"": {
+      "display": "table-cell",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "8px 12px"
+    },
     "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row].clickable > td[cell] \"Add latency to the traffic of an interfa…\"": {
       "color": "rgb(139, 152, 165)",
       "display": "table-cell",
@@ -532,6 +568,10 @@
       "background-color": "rgb(28, 36, 44)",
       "border-radius": "999px",
       "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row].clickable #2 > td[cell] \"Outside\"": {
+      "display": "table-cell",
+      "padding": "8px 12px"
     },
     "div.shell > main[main].main > div.panel #2 > table[table].data > tr[row].clickable #2 > td[cell] \"Check that a host answers\"": {
       "color": "rgb(139, 152, 165)",

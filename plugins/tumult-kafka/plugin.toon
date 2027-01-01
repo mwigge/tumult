@@ -140,6 +140,7 @@ probes[5]:
   - name: consumer-lag
     script: probes/consumer-lag.sh
     description: Check consumer group lag
+    layer: grey
     programs[3]: awk,dirname,"kafka-consumer-groups|kafka-consumer-groups.sh"
     arguments[2]:
       - name: consumer_group
@@ -156,6 +157,7 @@ probes[5]:
   - name: under-replicated
     script: probes/under-replicated.sh
     description: Count under-replicated partitions
+    layer: grey
     fits[1]: kafka-broker
     programs[3]: awk,dirname,"kafka-topics|kafka-topics.sh"
     arguments[1]:
@@ -168,6 +170,7 @@ probes[5]:
   - name: broker-count
     script: probes/broker-count.sh
     description: Count active brokers in the cluster
+    layer: grey
     fits[1]: kafka-broker
     programs[3]: awk,dirname,"kafka-broker-api-versions|kafka-broker-api-versions.sh|docker|podman"
     arguments[3]:
@@ -192,6 +195,7 @@ probes[5]:
   - name: topic-exists
     script: probes/topic-exists.sh
     description: "Whether a topic exists: true or false"
+    layer: grey
     programs[3]: dirname,grep,"kafka-topics|kafka-topics.sh|docker|podman"
     arguments[4]:
       - name: container_id
@@ -220,6 +224,7 @@ probes[5]:
   - name: wait-topic
     script: probes/wait-topic.sh
     description: Wait until a topic exists, asking once a second
+    layer: grey
     programs[5]: date,dirname,grep,"kafka-topics|kafka-topics.sh|docker|podman",sleep
     arguments[5]:
       - name: container_id

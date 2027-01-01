@@ -54,6 +54,7 @@ pub use manifest::ScriptPluginManifest;
 pub use native::{NativeArgs, NativeError, NativeExecutor, NativeExecutorRegistry};
 pub use registry::PluginRegistry;
 pub use traits::{ActionDescriptor, ProbeDescriptor};
+pub use tumult_core::types::Layer;
 
 #[cfg(test)]
 mod tests {
@@ -108,6 +109,7 @@ mod tests {
                 name: "cpu-utilization".into(),
                 script: PathBuf::from("probes/cpu-util.sh"),
                 description: "Current CPU usage".into(),
+                layer: None,
                 arguments: Vec::new(),
                 programs: Vec::new(),
                 on_a_service: crate::manifest::OnAService::default(),

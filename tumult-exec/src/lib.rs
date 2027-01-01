@@ -36,6 +36,7 @@ mod init;
 pub mod install;
 mod k6_imports;
 mod kept;
+pub mod layer;
 mod left_behind;
 mod load_folder;
 mod native;
@@ -1350,6 +1351,7 @@ mod tests {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         };
         let executor = ProviderExecutor::new(allowing(&activity), injected());
         let outcome = executor.execute(&activity);

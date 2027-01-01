@@ -89,6 +89,7 @@ probes[2]:
   - name: process-exists
     script: probes/process-exists.sh
     description: Check if a process is running
+    layer: grey
     programs[2]: dirname,pgrep
     arguments[3]:
       - name: name
@@ -107,6 +108,7 @@ probes[2]:
   - name: process-resources
     script: probes/process-resources.sh
     description: Get process CPU and memory usage
+    layer: grey
     programs[5]: awk,dirname,pgrep,ps,uname
     arguments[3]:
       - name: name

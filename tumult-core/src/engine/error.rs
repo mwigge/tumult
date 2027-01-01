@@ -41,6 +41,13 @@ pub enum EngineError {
          {pattern}. Correct its pattern"
     )]
     InvalidRegex { activity: String, pattern: String },
+    /// A step that acts says where it looks from.
+    #[error(
+        "the step '{activity}' has a layer, and it is an action. A layer says where a check looks \
+         from, and an action does not look. Take the line `layer:` away, or write \
+         `activity_type: probe` when the step only reads"
+    )]
+    LayerOnAnAction { activity: String },
     /// A range tolerance has a lower bound greater than its upper bound.
     #[error(
         "the tolerance of '{activity}' starts at {from} and ends at {to}. Its from must not be \

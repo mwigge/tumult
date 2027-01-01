@@ -6,6 +6,7 @@
 //! fails fast with the exact variable name rather than a connection error.
 
 use tumult_plugin::native::{arg_opt_str, arg_str, NativeArgs, NativeError, NativeExecutor};
+use tumult_plugin::Layer;
 
 use crate::aws::{Ec2Client, FisClient};
 use crate::azure::ChaosClient;
@@ -138,6 +139,11 @@ impl NativeExecutor for CloudExecutor {
 
     fn probes(&self) -> &'static [&'static str] {
         PROBES
+    }
+
+    fn layer(&self, function: &str, _args: &NativeArgs) -> Option<Layer> {
+        // They ask how the fault stands, not the service.
+        self.is_probe(function).then_some(Layer::Nothing)
     }
 
     fn arguments(&self, function: &str) -> &'static [tumult_plugin::native::NativeArgument] {

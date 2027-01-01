@@ -17,8 +17,8 @@ regulatory:
       evidence: Latency injection on the demo-app request path with health verified through the delayed proxy
 
 steady_state_hypothesis:
-  title: demo-app is healthy on the direct path
-  probes[1]:
+  title: demo-app is healthy and gives its orders on the direct path
+  probes[2]:
     - name: app-health
       activity_type: probe
       provider:
@@ -28,6 +28,15 @@ steady_state_hypothesis:
         arguments:
           url: "http://demo-app:8080/health"
           body_contains: ok
+          timeout_s: 5
+    - name: orders-answer
+      activity_type: probe
+      provider:
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://demo-app:8080/orders"
           timeout_s: 5
 
 guards[1]:

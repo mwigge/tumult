@@ -417,7 +417,7 @@ secret_sources[1]: /run/secrets/tumult
 step_env[1]: DOCKER_HOST
 load_scripts[1]: /srv/tumult/k6
 allow_plugins[1]{folder,tree_sha256,added_by,reason}:
-  /srv/tumult/plugins/acme-spool,5773c434ac92fe816199f8c98ff1a8a2fc0d9e4f6acc1b5e1c1d09359e1e857f,ops-admin,acme mailer spool checks
+  /srv/tumult/plugins/acme-spool,966948b68c4474645ab0a5d02dcef6768efec6a4ae0b8b501b78fe6a0b5f6f59,ops-admin,acme mailer spool checks
 allow_steps[1]:
   - program: /usr/local/bin/orders-selftest
     arguments[1]: "--quick"

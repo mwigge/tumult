@@ -26,6 +26,7 @@ fn process_activity(path: &str, arguments: &[&str], timeout_s: Option<f64>) -> A
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     }
 }
 
@@ -220,6 +221,7 @@ fn unknown_native_plugin_is_a_failed_outcome_not_a_panic() {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     };
     let outcome = executor.execute(&activity);
     assert!(!outcome.success);
