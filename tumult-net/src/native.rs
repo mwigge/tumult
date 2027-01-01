@@ -449,6 +449,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_probe_says_where_it_looks_from_and_an_action_does_not() {
+        let args = NativeArgs::new();
+        for function in NetExecutor.functions() {
+            let layer = NetExecutor
+                .is_probe(function)
+                .then_some(tumult_plugin::Layer::Black);
+            assert_eq!(NetExecutor.layer(function, &args), layer, "{function}");
+        }
+    }
+
+    #[test]
     fn each_function_gives_its_own_arguments() {
         let names = |arguments: &[NativeArgument]| -> Vec<&'static str> {
             arguments.iter().map(|argument| argument.name).collect()

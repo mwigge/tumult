@@ -281,6 +281,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_probe_says_where_it_looks_from_and_an_action_does_not() {
+        let args = NativeArgs::new();
+        for function in CloudExecutor.functions() {
+            let layer = CloudExecutor
+                .is_probe(function)
+                .then_some(tumult_plugin::Layer::Nothing);
+            assert_eq!(CloudExecutor.layer(function, &args), layer, "{function}");
+        }
+    }
+
+    #[test]
     fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
         assert_eq!(
             CloudExecutor.listed_on_a_service(),
