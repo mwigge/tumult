@@ -117,7 +117,7 @@ impl Gap {
                     "In the last {DAYS} days, no test of {target}{place} used it as a user does."
                 ),
                 what_to_do: "Add a check of a page or a request.",
-                guide: "https://tumult.rs/guides/read-the-evidence.html#add-a-check-from-outside",
+                guide: "https://tumult.rs/guides/add-an-outside-check.html",
             },
             Rule::NothingSaysWhy => Self {
                 rule,

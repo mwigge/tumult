@@ -185,7 +185,7 @@ test('GIVEN a keyboard only WHEN the lens is chosen and a service opened THEN th
     await expect(drawer.getByRole('button', { name: 'Close' })).toBeFocused();
     await expect(drawer.getByRole('link', { name: 'Show me how' })).toHaveAttribute(
         'href',
-        /#add-a-check-from-outside$/,
+        /guides\/add-an-outside-check\.html$/,
     );
 });
 

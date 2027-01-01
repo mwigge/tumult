@@ -471,7 +471,7 @@ async fn a_row_says_when_and_what_to_do_and_the_rows_with_most_gaps_come_first()
             "rule": "never_from_outside",
             "text": "In the last 30 days, no test of orders in staging used it as a user does.",
             "what_to_do": "Add a check of a page or a request.",
-            "guide": "https://tumult.rs/guides/read-the-evidence.html#add-a-check-from-outside",
+            "guide": "https://tumult.rs/guides/add-an-outside-check.html",
         }])
     );
     assert_eq!(

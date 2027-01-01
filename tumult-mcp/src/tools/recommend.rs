@@ -634,7 +634,7 @@ mod tests {
              ordersGap: none in staging: Outside gap, Told checked, Inside none\n    \
              Gap: In the last 30 days, no test of ordersGap: none in staging used it as a user \
              does. Add a check of a page or a request. See \
-             https://tumult.rs/guides/read-the-evidence.html#add-a-check-from-outside\n"
+             https://tumult.rs/guides/add-an-outside-check.html\n"
         );
         let row = &report.structured["layers"]["targets"][0];
         assert_eq!(row["environment"], "staging");

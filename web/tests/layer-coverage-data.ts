@@ -7,7 +7,7 @@ export const outsideGap = (target: string) => ({
     rule: 'never_from_outside',
     text: `In the last 30 days, no test of ${target} in staging used it as a user does.`,
     what_to_do: 'Add a check of a page or a request.',
-    guide: 'https://tumult.rs/guides/read-the-evidence.html#add-a-check-from-outside',
+    guide: 'https://tumult.rs/guides/add-an-outside-check.html',
 });
 
 const place = (layer: string, [state, atNs]: Seen) => ({

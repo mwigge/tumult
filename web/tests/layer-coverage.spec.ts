@@ -51,7 +51,7 @@ test('GIVEN a service that was only asked how it feels WHEN the switch is presse
     await expect(told).toContainText('no test of orders in staging used it as a user does');
     await expect(told.getByRole('link', { name: 'Show me how' })).toHaveAttribute(
         'href',
-        /#add-a-check-from-outside$/,
+        /guides\/add-an-outside-check\.html$/,
     );
     // The legend has each sign of the table, and the names of the boxes.
     await expect(panel.getByLabel('What the signs mean').getByRole('listitem')).toHaveCount(7);
