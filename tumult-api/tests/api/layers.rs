@@ -632,3 +632,24 @@ async fn a_service_that_no_run_tested_says_what_it_sends_and_has_no_gap() {
         seen.targets().into_iter().find(|s| s.target == "orders")
     );
 }
+
+/// The words of the page, which has them in `web/src/lib/layer.ts`.
+#[test]
+fn each_state_has_the_word_of_the_page() {
+    use tumult_api::handlers::layers::PlaceState;
+    let page = concat!(env!("CARGO_MANIFEST_DIR"), "/../web/src/lib/layer.ts");
+    let page = std::fs::read_to_string(page).unwrap();
+    for state in [
+        PlaceState::Checked,
+        PlaceState::Recorded,
+        PlaceState::Stale,
+        PlaceState::Gap,
+        PlaceState::NotSaid,
+        PlaceState::NotRecorded,
+        PlaceState::None,
+    ] {
+        let name = serde_json::to_value(state).unwrap();
+        let line = format!("{}: {{ word: '{}',", name.as_str().unwrap(), state.word());
+        assert!(page.contains(&line), "{line}");
+    }
+}
