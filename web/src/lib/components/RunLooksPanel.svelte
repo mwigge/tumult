@@ -6,6 +6,8 @@
     import { LAYER_GUIDE_URL } from '#lib/layer.js';
     import { actsOn, LOOK_STATES, lookRows, notSaid } from '#lib/run-looks.js';
     import type { ExperimentDetail } from '#lib/types.js';
+    import LayerGaps from './LayerGaps.svelte';
+    import LayerLegend from './LayerLegend.svelte';
     import Panel from './Panel.svelte';
     import StateLegend from './StateLegend.svelte';
     import StateMark from './StateMark.svelte';
@@ -52,17 +54,14 @@
                 <a href={LAYER_GUIDE_URL}>How to say it</a>
             </p>
         {/if}
+        <LayerGaps gaps={looks.gaps} />
         {#if journal}
             <p data-testid="looks-acts-on">
                 <b>Acts on:</b>
                 {faults || 'nothing, no step of this run changed the system'}
             </p>
         {/if}
-        <p class="legend">
-            <b>Outside</b> (black box): it used the service as a user does. <b>Told</b> (grey box):
-            what the service says about itself. <b>Inside</b> (white box): the work inside its code, through
-            its traces.
-        </p>
+        <LayerLegend />
         <StateLegend items={LOOK_STATES} />
     </Panel>
 {/if}
@@ -73,9 +72,5 @@
     }
     .what {
         overflow-wrap: anywhere;
-    }
-    .legend {
-        color: var(--text-dim);
-        font-size: var(--font-size-xs);
     }
 </style>

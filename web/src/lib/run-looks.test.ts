@@ -10,6 +10,7 @@ const looks = (over: Partial<RunLooks>): RunLooks => ({
     checks: [],
     load: false,
     signals: SIGNALS,
+    gaps: [],
     acts_on: [],
     ...over,
 });

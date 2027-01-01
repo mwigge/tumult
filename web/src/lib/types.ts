@@ -287,6 +287,43 @@ export interface RunFault {
     place: string | null;
 }
 
+/** What is known of one place of a service. */
+export type PlaceState =
+    'checked' | 'recorded' | 'stale' | 'gap' | 'not_said' | 'not_recorded' | 'none';
+
+/** A missing layer that asks for something to do. The daemon writes the texts. */
+export interface LayerGap {
+    rule: 'never_from_outside' | 'nothing_says_why';
+    text: string;
+    what_to_do: string;
+    /** The page that shows how. */
+    guide: string;
+}
+
+export interface LayerPlace {
+    layer: Layer;
+    state: PlaceState;
+    /** When the last run started whose check read it. */
+    checked_ns: number | null;
+    /** When the last signal came. */
+    recorded_ns: number | null;
+}
+
+/** How one service was seen: outside, told and inside, in this order. */
+export interface ServiceLayers {
+    target: string;
+    environment: string | null;
+    places: LayerPlace[];
+    gaps: LayerGap[];
+}
+
+/** `GET /api/coverage/layers`: the services with most gaps first. */
+export interface LayerCoverage {
+    as_of_ns: number;
+    days: number;
+    targets: ServiceLayers[];
+}
+
 /** What a run looked at, and what it acted on. */
 export interface RunLooks {
     /** `null`: the run is older than 3.2.0, or the lake has no journal of it. */
@@ -295,6 +332,8 @@ export interface RunLooks {
     load: boolean;
     /** `null`: the run names no target. */
     signals: RunSignals | null;
+    /** The gaps of its target today. */
+    gaps: LayerGap[];
     acts_on: RunFault[];
 }
 
