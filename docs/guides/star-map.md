@@ -51,7 +51,7 @@ The main fields of a node in the answer of `GET /api/starmap`:
 | `dora` | object or `null` | On an external peer: `critical_functions` and up to ten `functions` that reach it | `{"critical_functions": 2, ...}` |
 | `slo` | object or `null` | On an SLO: how it stands, with `attainment` and `budget_left` | |
 | `liveness` | text or `null` | `live`, `expired` or `gone`, when entity events report the node | `live` |
-| `details` | list | On a host, a service or an external peer: what telemetry says it is, as `{key, values, more}` | `{"key": "ip", "values": ["10.0.0.4"], "more": false}` |
+| `details` | list | On a host, a service or an external peer: what telemetry says it is and who told it, as `{key, source, values, more}` | `{"key": "ip", "source": "own_spans", "values": ["10.1.2.3"], "more": false}` |
 | `declared` | true or false | Known only from a manifest or a topology file | `false` |
 | `declared_by` | list | On a service of the declared topology: each source with its `owner`, `tier` and `imported_at_ns` | `[{"source": "file", "owner": "team-shop", ...}]` |
 | `flags` | list | Warnings about the node, such as `owner_conflict` | `[]` |
@@ -202,8 +202,14 @@ selected stays selected, with its drawer open, while it is on the map.
 The drawer of a node shows its kind, environment, tier, evidence and
 risks. An SLO has no runs or risks of its own, so its drawer shows how it
 stands instead. For a system, the drawer also lists its runs, the gate
-verdict, objective verdicts, manual records and findings. Some rows show
-only on some nodes:
+verdict, objective verdicts, manual records and findings.
+
+A pod, a container and a Kubernetes node say what they are, here and in the
+list under the map. You can search the list for these words. What telemetry
+says about a node stands under who told it: **Told by entity events**,
+**From its own traces** or **Seen by its callers**.
+
+Some rows show only on some nodes:
 
 ![The drawer of the service checkout: it runs on node-a and node-b, has two IP addresses and two versions, and was reached at checkout.shop.svc:8080](../images/3.0/screenshots/starmap-details-service.png)
 

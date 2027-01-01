@@ -13,6 +13,7 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 
 - The page **Metrics** shows how fast each of your services answers, how many requests it gets and how many fail, with a forecast. It says when a service left the expected band while a test ran, and **Look closer** shows that time. A test too short to tell is not blamed, and one failed request is no problem. Each predicted number names the model that made it. A server with a metrics folder of its own needs the new files `metrics/service_*.yaml`. See [The numbers of a service](docs/guides/forecasting.md#the-numbers-of-a-service).
 - New pages for forecasts: [a tour of seven steps in the demo](docs/guides/see-where-a-service-is-heading.md), [how to turn on Timestral](docs/guides/turn-on-timestral.md) in the demo, on your own server and on Kubernetes, and [how good the forecasts are](docs/guides/forecast-quality.md). The model has a [licence of its own](docs/guides/forecast-sidecar.md#the-licence-of-the-model), with a limit for large companies.
+- **Star Map**: a pod, a container and a Kubernetes node now say what they are, in the drawer, the list and the search. The drawer puts each fact under who told it: entity events, its own traces or its callers. In `GET /api/starmap` each detail has a `source`; ids and kinds are the same.
 
 ### Changed
 
