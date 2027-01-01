@@ -5,9 +5,11 @@
 //! The checks are what the run stored. The signals are counted each time the
 //! page is read and stored nowhere, for they can arrive after the run.
 
-use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+
+use serde_json::{json, Value};
 use tumult_authoring::catalog::{acts_on, ActsOn};
-use tumult_core::types::Layer;
+use tumult_core::types::{Layer, Provider};
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, Reader};
 
@@ -37,6 +39,19 @@ fn functions_sql(id: &str) -> Bound {
          WHERE span_name = 'resilience.action' \
          AND trace_id IN (SELECT trace_id FROM spans WHERE experiment_id = {id}) \
          GROUP BY step"
+    );
+    Bound { sql, binds }
+}
+
+/// The plan of the run `id`, as it was registered. A registered plan never
+/// changes, and a run that did not start in Krönika has none.
+fn plan_sql(id: &str) -> Bound {
+    let mut binds = Binds::new();
+    let sql = format!(
+        "SELECT g.definition_toon AS plan FROM runs AS r \
+         INNER JOIN run_registry AS g ON g.id = r.registry_id \
+         WHERE r.experiment_id = {} LIMIT 1",
+        binds.text(id)
     );
     Bound { sql, binds }
 }
@@ -203,14 +218,46 @@ fn signals(
     Ok(signals)
 }
 
+/// The step and the `plugin::function` of each step of the method in the plan
+/// of the run `id`. A step that runs a program has none.
+fn planned(reader: &Reader, id: &str) -> Result<BTreeMap<String, String>, String> {
+    let rows = bound_rows(reader, &plan_sql(id))?;
+    let Some(plan) = rows.first().and_then(|row| row["plan"].as_str()) else {
+        return Ok(BTreeMap::new());
+    };
+    let plan = match tumult_core::engine::parse_experiment(plan) {
+        Ok(plan) => plan,
+        Err(error) => {
+            tracing::warn!(experiment_id = id, %error, "the plan of the run does not read");
+            return Ok(BTreeMap::new());
+        }
+    };
+    let named = plan.method.into_iter().filter_map(|step| {
+        let (Provider::Native {
+            plugin, function, ..
+        }
+        | Provider::Script {
+            plugin, function, ..
+        }) = step.provider
+        else {
+            return None;
+        };
+        Some((step.name, format!("{plugin}::{function}")))
+    });
+    Ok(named.collect())
+}
+
 /// What the actions of the method that ran acted on, in their order. The
-/// place comes from the plugin, which only the trace of the run names. A wait
-/// acts on nothing.
+/// place comes from the plugin. The trace of the run names it, and so does its
+/// plan, which is there before the trace arrives. A wait acts on nothing.
 fn faults(reader: &Reader, id: &str, evidence: &Value) -> Result<Vec<Value>, String> {
-    let named: Map<String, Value> = bound_rows(reader, &functions_sql(id))?
-        .into_iter()
-        .filter_map(|row| Some((row["step"].as_str()?.to_string(), row["component"].clone())))
-        .collect();
+    let text = |value: &Value| value.as_str().map(str::to_string);
+    let mut named = planned(reader, id)?;
+    named.extend(
+        bound_rows(reader, &functions_sql(id))?
+            .iter()
+            .filter_map(|row| Some((text(&row["step"])?, text(&row["component"])?))),
+    );
     let steps = evidence["steps"].as_array().into_iter().flatten();
     Ok(steps
         .filter(|step| {
@@ -221,7 +268,6 @@ fn faults(reader: &Reader, id: &str, evidence: &Value) -> Result<Vec<Value>, Str
         .filter_map(|step| {
             let component = named
                 .get(step["name"].as_str()?)
-                .and_then(Value::as_str)
                 .and_then(|component| component.split_once("::"));
             let place = match component.map(|(plugin, _)| acts_on(plugin)) {
                 Some(ActsOn::Nothing) => return None,
@@ -268,6 +314,7 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     tumult_test_utils::sql_statements![
         checks_sql("run-1"),
         functions_sql("run-1"),
+        plan_sql("run-1"),
         signals_sql(&target(None), &[]),
         signals_sql(&target(Some("prod")), &["prod".to_string()]),
     ]

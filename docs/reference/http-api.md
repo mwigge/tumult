@@ -423,7 +423,7 @@ flowchart LR
 | `load` | Whether a load test used the target. It looks from outside |
 | `signals` | What the lake has of the `target` in its `environment`, from the start to the end of the run: how many `spans`, `logs` and `metrics` (points). Counted now, so it can grow while late signals arrive. Only of environments you may see, and never what Tumult itself sent. `null` when the test names no target |
 | `gaps` | The gaps of the target today, as [the coverage by layer](#from-where-a-service-was-looked-at) has them. Empty for a run older than 30 days. `nothing_says_why` is only on a run that failed |
-| `acts_on` | Each action of the method that ran: its `step`, its `function` and the `place` it acts on, such as `container`. Both are `null` when the run sent no trace, and for a program of yours. A wait is not in it |
+| `acts_on` | Each action of the method that ran: its `step`, its `function` and the `place` it acts on, such as `container`. They come from the trace of the run, and from its plan when it started in Krönika. Both are `null` for a program of yours, and when there is no trace and no plan. A wait is not in it |
 
 ### Star Map, scores and risks
 
