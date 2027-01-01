@@ -572,6 +572,8 @@ mod tests {
         assert!(EchoExecutor.target_ports("echo").is_empty());
         assert!(EchoExecutor.absent_means_all("echo").is_empty());
         assert_eq!(EchoExecutor.malformed_argument("echo", &args), None);
+        assert_eq!(EchoExecutor.layer("echo", &args), None);
+        assert_eq!(EchoExecutor.layer_note("echo"), None);
     }
 
     /// A plugin with one action and one probe.

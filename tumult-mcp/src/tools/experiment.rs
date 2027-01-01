@@ -823,9 +823,20 @@ mod tests {
         .unwrap();
         let path = path.to_str().unwrap();
         let mut env = tumult_test_utils::EnvGuard::lock();
-        let policy = Ok(crate::tools::test_support::tools_in_with_hosts(
-            dir.path(),
-            &["127.0.0.1:9"],
+        let admin = dir.path().join("tools.toon");
+        let listed = tumult_core::tool_policy::PolicyFile {
+            env_names: vec!["MCP_LAB_PAGE".into()],
+            http_hosts: vec!["127.0.0.1:9".into()],
+            ..Default::default()
+        };
+        std::fs::write(&admin, listed.to_toon().unwrap()).unwrap();
+        std::fs::set_permissions(&admin, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+            .unwrap();
+        let reader = tumult_core::tool_policy::Reader::Service {
+            operator: Some(admin),
+        };
+        let policy: tumult_exec::TakenPolicy = Ok(std::sync::Arc::new(
+            tumult_core::tool_policy::ToolPolicy::load(&reader).unwrap(),
         ));
 
         env.set("MCP_LAB_PAGE", "http://127.0.0.1:9/inner/health");

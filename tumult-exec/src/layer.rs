@@ -151,8 +151,10 @@ mod tests {
         } else {
             format!("    layer: {layer}\n")
         };
-        let provider: String = provider.iter().map(|l| format!("      {l}\n")).collect();
-        format!("  - name: {name}\n    activity_type: probe\n{layer}    provider:\n{provider}")
+        let provider = provider.join("\n      ");
+        format!(
+            "  - name: {name}\n    activity_type: probe\n{layer}    provider:\n      {provider}\n"
+        )
     }
 
     fn page(name: &str, url: &str) -> String {

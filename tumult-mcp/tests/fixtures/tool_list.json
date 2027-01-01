@@ -2626,6 +2626,18 @@
                       ],
                       "type": "string"
                     },
+                    "layer": {
+                      "enum": [
+                        "black",
+                        "grey",
+                        "white",
+                        "none"
+                      ],
+                      "type": "string"
+                    },
+                    "layer_note": {
+                      "type": "string"
+                    },
                     "name": {
                       "type": "string"
                     },
