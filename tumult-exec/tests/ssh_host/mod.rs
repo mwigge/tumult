@@ -120,12 +120,11 @@ fn start_recorder(got: PathBuf, answer: Answer) -> u16 {
                 .send(listener.local_addr().expect("local addr").port())
                 .expect("send the port");
             let host_key = russh::keys::decode_secret_key(HOST_KEY, None).expect("host key");
-            let config = Arc::new(server::Config {
-                auth_rejection_time: Duration::ZERO,
-                auth_rejection_time_initial: Some(Duration::ZERO),
-                keys: vec![host_key],
-                ..Default::default()
-            });
+            let mut config = server::Config::default();
+            config.auth_rejection_time = Duration::ZERO;
+            config.auth_rejection_time_initial = Some(Duration::ZERO);
+            config.keys = vec![host_key];
+            let config = Arc::new(config);
             while let Ok((stream, _)) = listener.accept().await {
                 let handler = Recorder {
                     got: got.clone(),
