@@ -579,7 +579,7 @@ The digest is over `{"evidence": .., "experiment": ..}` of
 `GET /api/experiments/{id}`, as JSON with sorted keys and no spaces: the whole
 `evidence`, and of `experiment` the `id`, `name`, `status`, `target_system`,
 `target_technology` and `target_environment`. It leaves out the spans, logs and
-metrics of the run.
+metrics of the run, and `looks`, which stands beside `evidence`.
 
 `journal_sha256` says that the lake does not keep the hash of the journal file:
 `tumult run` prints it when it writes the journal.
@@ -957,7 +957,9 @@ Every token an agent reads costs time and money. Tumult helps in five ways:
   91 kB as compact JSON, and 133 kB as the JSON that
   `tumult export --format json` writes. Fewer characters mean fewer tokens.
 - **Ask for TOON or a summary.** `tumult_read_journal` returns JSON unless you
-  pass `format: "toon"`, or `summary: true` for a short summary.
+  pass `format: "toon"`, or `summary: true` for a short summary. Both say
+  [where each check looked from](execution-flow.md#where-the-checks-looked-from)
+  in `looks`, `null` in the summary of a run older than 3.2.0.
 - **Empty fields are left out.** A journal omits most optional fields that
   have no value, such as `halt`, `objectives` and the `error` of a step that
   passed. A phase that did not run stays as one line, such as
