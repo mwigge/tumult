@@ -22,6 +22,7 @@ The guides follow that loop, grouped by task.
 | Bring in traces, metrics and logs of your services | [Send telemetry](send-telemetry.md) |
 | Turn an alert or an incident into a test, in six pictures | [From an alert to a passed test](alert-to-passed-test.md) |
 | See which alerts came during a test, and how fast they fired | [Receive alerts](receive-alerts.md) |
+| Get a warning before a service is too slow, with alert rules to copy | [Warn before a limit is reached](warn-before-a-limit.md) |
 | See which service is not as usual, and which test an incident asks for | [See odd behaviour early](odd-behaviour.md) |
 | See where a service is heading, and when a test pushed it off its way | [See where a service is heading](see-where-a-service-is-heading.md) |
 | Read scores, verdicts, forecasts and the Star Map | [Read the evidence](read-the-evidence.md) |

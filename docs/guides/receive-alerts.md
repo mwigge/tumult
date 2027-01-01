@@ -106,6 +106,8 @@ Under **Alerting**, **Contact points**, add a contact point:
 Then name the contact point in your notification policy. The test button of
 Grafana sends an alert that never ends, so it stays open on the page.
 
+No rule yet? Copy one from [Warn before a limit is reached](warn-before-a-limit.md).
+
 ## 3. See that it works
 
 Open **Alerts** in Krönika. The line **Receiver** says how it is:

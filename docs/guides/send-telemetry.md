@@ -31,6 +31,7 @@ flowchart TD
 | Turn an alert or an incident into a test, in six pictures | [From an alert to a passed test](alert-to-passed-test.md) |
 | Read the tools you already have, with a key | [Connect Tumult to your tools](../operate/connect-your-tools.md) |
 | Take the alerts of Alertmanager or Grafana | [Receive alerts](receive-alerts.md) |
+| Get a warning before a service is too slow, with alert rules to copy | [Warn before a limit is reached](warn-before-a-limit.md) |
 | Know which alert leads to which test | [From an alert to a test](alert-to-test.md) |
 | See which service behaves in an odd way | [See odd behaviour early](odd-behaviour.md) |
 | Look up a span, attribute, metric or ingest limit | [Telemetry reference](telemetry-reference.md) |

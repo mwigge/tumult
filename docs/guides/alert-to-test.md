@@ -56,7 +56,7 @@ A Viewer reads the same page, without the button.
 
 | Source | How |
 |---|---|
-| An alert that a tool sent | [Receive alerts](receive-alerts.md) |
+| An alert that a tool sent | [Receive alerts](receive-alerts.md), with [rules to copy](warn-before-a-limit.md) |
 | An alert that Tumult read | [Connect Tumult to your tools](../operate/connect-your-tools.md) |
 | An incident of PagerDuty or incident.io | [By its title](../operate/incidents-of-your-tools.md#from-an-incident-to-a-test) |
 | A post-mortem, once you confirm what went wrong | [Read the cause from a post-mortem](odd-behaviour.md#read-the-cause-from-a-post-mortem) |
