@@ -89,6 +89,42 @@ pub fn domain_for(plugin: &str) -> Domain {
     }
 }
 
+/// Where an action of a plugin does its work, in words for a person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActsOn {
+    /// It changes nothing, such as a wait.
+    Nothing,
+    /// Such as `container` or `network`.
+    Place(&'static str),
+    /// Nobody told Tumult: a command over SSH, or a plugin of someone else.
+    NotKnown,
+}
+
+/// What the actions of `plugin` act on. A fault does not look, so it has a
+/// place and no layer. The domains group the catalog; these words say what was
+/// faulted, also for a plugin in [`Domain::Other`].
+#[must_use]
+pub fn acts_on(plugin: &str) -> ActsOn {
+    ActsOn::Place(match plugin {
+        "tumult-hold" => return ActsOn::Nothing,
+        "tumult-network" | "tumult-net" => "network",
+        "tumult-containers" | "tumult-pumba" => "container",
+        "tumult-process" => "process",
+        "tumult-stress" => "host",
+        "tumult-timewarp" => "clock",
+        "tumult-db-postgres" | "tumult-db-mysql" => "database",
+        "tumult-db-redis" => "data store",
+        "tumult-kafka" => "message broker",
+        "tumult-http" | "tumult-loadtest" => "service",
+        "tumult-agentic" => "AI agent",
+        "tumult-kubernetes" => "Kubernetes",
+        "tumult-cloud" => "cloud",
+        "tumult-windows" => "Windows host",
+        "tumult-rehearsal" => "folder of the run",
+        _ => return ActsOn::NotKnown,
+    })
+}
+
 /// Whether a catalog entry is a fault-injecting action or a steady-state probe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -537,6 +573,30 @@ mod tests {
 
     /// A network plugin with one action and one probe. The probe names a
     /// script that is not in its tree.
+    #[test]
+    fn a_wait_acts_on_nothing_and_an_unknown_plugin_is_not_guessed() {
+        assert_eq!(acts_on("tumult-containers"), ActsOn::Place("container"));
+        assert_eq!(acts_on("tumult-hold"), ActsOn::Nothing);
+        for plugin in ["tumult-ssh", "their-plugin", ""] {
+            assert_eq!(acts_on(plugin), ActsOn::NotKnown, "{plugin}");
+        }
+    }
+
+    /// Each bundled plugin with an action says what it acts on.
+    #[test]
+    fn every_bundled_plugin_that_acts_has_a_place() {
+        let bundled = tumult_plugin::discovery::bundled().plugins;
+        let acting = bundled
+            .iter()
+            .filter(|plugin| !plugin.manifest.actions.is_empty());
+        let silent: Vec<&str> = acting
+            .map(|plugin| plugin.manifest.name.as_str())
+            .filter(|name| acts_on(name) == ActsOn::NotKnown)
+            .collect();
+        assert!(bundled.len() > 5, "{}", bundled.len());
+        assert_eq!(silent, Vec::<&str>::new());
+    }
+
     fn network_plugin() -> DiscoveredPlugin {
         use std::path::PathBuf;
         use tumult_plugin::manifest::{ScriptAction, ScriptProbe};
