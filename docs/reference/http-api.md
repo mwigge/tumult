@@ -380,7 +380,7 @@ flowchart LR
 |---|---|---|
 | `GET /api/overview` | viewer | The cards and charts of the Overview. Query: `range`. |
 | `GET /api/experiments` | viewer | The runs in the lake, newest first. Query: `range`, `outcome`, `target`, `fault`, `q`, `name`, `slo`, `env`. `env` keeps one environment, one of yours, else 403. `slo` keeps the runs whose objectives named that SLO, and no manual record. At most the newest 500 that match. |
-| `GET /api/experiments/{id}` | viewer | One run: its spans, logs, metric points and journal. Each entry of `evidence.slos` has `band_at_start`: the band of the test advice of the SLO when the run started, `null` when the run kept none. |
+| `GET /api/experiments/{id}` | viewer | One run: its spans, logs, metric points and journal. Each entry of `evidence.slos` has `band_at_start`: the band of the test advice of the SLO when the run started, `null` when the run kept none. `looks` stands beside `evidence`: see [the fields of `looks`](#what-a-run-looked-at). |
 | `GET /api/experiments/windows` | viewer | The start, the end and the environment of the runs in a time window. Query: `from`, `to`. |
 | `GET /api/dimensions` | viewer | The values the filters offer. |
 | `POST /api/import/journal` | operator | Store a journal, as `tumult run` does with `TUMULT_DAEMON_URL`. The id of a run of the daemon itself is a 409. |
@@ -411,6 +411,17 @@ flowchart LR
 | `GET /api/entities` | viewer | The entities that [entity events](../guides/entity-events.md) report. |
 | `GET /api/entities/{key}/history` | viewer | The stored rows of one entity. |
 | `DELETE /api/entities` | admin | Remove the entities of one environment, with their history. |
+
+#### What a run looked at
+
+`looks` of `GET /api/experiments/{id}`:
+
+| Field | Meaning |
+|---|---|
+| `checks` | Each check that ran, [as the journal has it](../guides/execution-flow.md#where-the-checks-looked-from). `null` for a run older than 3.2.0, and for one the lake has no journal of |
+| `load` | Whether a load test used the target. It looks from outside |
+| `signals` | What the lake has of the `target` in its `environment`, from the start to the end of the run: how many `spans`, `logs` and `metrics` (points). Counted now, so it can grow while late signals arrive. Only of environments you may see, and never what Tumult itself sent. `null` when the test names no target |
+| `acts_on` | Each action of the method that ran: its `step`, its `function` and the `place` it acts on, such as `container`. Both are `null` when the run sent no trace, and for a program of yours. A wait is not in it |
 
 ### Star Map, scores and risks
 

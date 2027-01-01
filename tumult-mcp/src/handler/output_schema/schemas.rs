@@ -187,6 +187,7 @@ pub(super) fn journal_schema() -> Value {
             "load_result": opaque_nullable_object("Load-generation result, if run."),
             "analysis": opaque_nullable_object("Statistical analysis result, if computed."),
             "regulatory": opaque_nullable_object("Regulatory/compliance mapping, if declared."),
+            "looks": looks_schema(),
         },
     })
 }
@@ -211,6 +212,32 @@ pub(super) fn journal_summary_schema() -> Value {
             "method_count": { "type": "integer" },
             "rollback_count": { "type": "integer" },
             "rollback_failures": { "type": "integer" },
+            "looks": looks_schema(),
+        },
+    })
+}
+
+/// Schema for where the checks of a run looked from.
+fn looks_schema() -> Value {
+    json!({
+        "type": ["array", "null"],
+        "description": "Where each check that ran looked from. null or left out: the run is older than 3.2.0 and does not say it.",
+        "items": {
+            "type": "object",
+            "required": ["step"],
+            "properties": {
+                "step": { "type": "string" },
+                "layer": {
+                    "type": "string",
+                    "enum": ["black", "grey", "white", "none"],
+                    "description": "black: outside, as a user does. grey: told, what the service says about itself. white: inside, its code through traces. none: it looks at nothing. Left out: not said.",
+                },
+                "by": {
+                    "type": "string",
+                    "enum": ["step"],
+                    "description": "step: the author of the test said it. Left out: the plugin did.",
+                },
+            },
         },
     })
 }

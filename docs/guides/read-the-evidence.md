@@ -24,6 +24,7 @@ its data comes from.
 | Was each target tested for DR in time, and when is the next test due? | [Disaster recovery](disaster-recovery.md#the-dr-page) |
 | Is the new build slower than the last one? | [Performance verdicts](performance-regression.md) |
 | How far did a run push the system, and how fast did it recover? | [The impact of a run](run-impact.md) |
+| Did the test look from outside, or only at what the service says about itself? | [What the test looked at](#what-the-test-looked-at) |
 | Where is my service heading, and did a test push it out of what was expected? | [Forecasting](forecasting.md), or [seven steps in the demo](see-where-a-service-is-heading.md) |
 | Anything else about my runs, in SQL | [SQL analytics](analytics-guide.md) |
 | What did my experiments touch, and where do I inject next? | [ChaosGraph and topology](chaosgraph.md) |
@@ -44,6 +45,46 @@ its data comes from.
 Each table is described in [What the lake holds](../operate/lake-tables.md).
 
 ![A test that pushed the shop out of the expected band, on the page Metrics](../images/3.2.0/screenshots/metrics-left-the-band.png)
+
+## What the test looked at
+
+A test can pass while your users see an error: it asked `/health`, and the
+shop page was down. The panel **What this test looked at**, on the page of a
+run and of an experiment, shows that at once.
+
+| Looked from | State | What |
+|---|---|---|
+| Outside | ✓ checked | checkout-answers · load test |
+| Told | ● recorded | 1,204 metric points and 30 log lines, no check read them |
+| Inside | none | no traces of "orders" in staging in the time of the run |
+
+**Acts on:** container (pause-container)
+
+- **Outside** (black box): a check used the service as a user does.
+- **Told** (grey box): what the service, or the platform below it, says about
+  itself: health, status, metrics, logs.
+- **Inside** (white box): the work inside its code, through its traces.
+- **Acts on**: where the faults of the run were. A fault does not look.
+
+| Sign | Means | What to do |
+|---|---|---|
+| ✓ checked | A check read it, so it could fail the test | Nothing |
+| ● recorded | The lake has it from the time of the run, and no check read it | Add a check, if it should fail the test |
+| none | There is nothing | Often fine: a bought database shows no traces. For **Outside**, add a check of a page or a request |
+| ? not said | Tumult can not know what a check looks at, such as your own script | Add [`layer:`](experiment-format.md#where-a-probe-looks-from) to the step |
+| ? not recorded | The run is older than 3.2.0 | Run the test again |
+
+Tumult counts what it recorded when you open the page: spans, log lines and
+metric points that carry the name of the target of the test, as
+`service.name` or `resilience.target.system`, from the start to the end of the
+run. What Tumult itself sends does not count. Nothing found, and you do send
+telemetry? The target in the test may have another name or another environment
+than the service. And many services send metrics once a minute, so a run of some
+seconds can have none.
+
+`tumult run` and the [HTML report](cli-reference.md#tumult-report) say where
+the checks looked from too. They do not read the lake, so they do not know
+what it recorded.
 
 ## Try it on the demo
 

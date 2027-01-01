@@ -51,6 +51,7 @@ Route `/experiments/{id}`. What happened in one run?
 
 | Part | What it shows | Data from |
 |---|---|---|
+| What this test looked at | Whether its checks looked from outside, listened to what the service says, or saw inside it; what the lake recorded besides; and what the run acted on. See [What the test looked at](../guides/read-the-evidence.md#what-the-test-looked-at) | `GET /api/experiments/{id}`; `experiments`, [`spans`, `logs`, `metric_sums`, `metric_gauges`, `metric_histograms`](../operate/lake-tables.md#telemetry) |
 | Steady state, objectives, steps | The hypothesis before and after, each objective, each step | `GET /api/experiments/{id}`; [`experiments`, `activity_results`, `nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Recovery | The RTO and RPO the run declares, against what it measured | `GET /api/experiments/{id}`; `experiments` |
 | Detection | The [alerts](../guides/receive-alerts.md#alerts-during-a-test) on the service of the run after its fault, and the time to detect. Not shown when no tool sends alerts | `GET /api/alerts`; [`alert_events`](../operate/lake-tables.md#telemetry) |
@@ -139,6 +140,7 @@ Route `/runs/{id}`. How is one daemon run going, and who approved it?
 |---|---|---|
 | Header | The run and its state, with the stop button (Operator) | `GET /api/runs/{id}`, `POST /api/runs/{id}/stop`; [`runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Why | For a run that did not pass: the steps that failed, at most three, each with its reason, and what to do next | `GET /api/experiments/{id}`; [`activity_results`](../operate/lake-tables.md#a-run-and-its-evidence) |
+| What this test looked at | As on the [experiment](#experiment-detail), once the run ended | `GET /api/experiments/{id}` |
 | Blast radius | The planned [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan): the targets, and what may feel it, with a link to the Star Map. A plan, not a measure (Operator) | `POST /api/runs/dry-run`, `GET /api/starmap/dependants` |
 | Live trace | The trace of the run as it runs | `GET /api/experiments/{id}`, `GET /api/experiments/windows` |
 | Impact | After how long the target was back, of how long its guard gave it. Then what each check read before the fault, the highest since and the last. The chart has the usual range where there are readings enough; see [Forecasting](../guides/forecasting.md#read-the-impact) | `GET /api/runs/{id}/impact`; [`probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence), the forecast sidecar |

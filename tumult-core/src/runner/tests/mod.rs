@@ -18,6 +18,7 @@ mod gameday_tests;
 mod halt_tests;
 mod load_tests;
 pub(crate) mod log_capture;
+mod looks_tests;
 mod outage_tests;
 mod outcome_log_tests;
 mod prepare_tests;

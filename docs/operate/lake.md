@@ -17,7 +17,7 @@ new build upgrades it, and why only one process writes it.
 | The lake | `TUMULT_LAKE_PATH`, by default `~/.tumult/lake.duckdb` |
 | The writer lock | The lake path with `.lock` added: `lake.duckdb.lock` |
 | The turn of a writer | The lake path with `.turn` added. It is there once a writer had to wait for a reader. It holds no data |
-| The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v37-to-v43.bak` |
+| The copy before an upgrade | The lake path with both versions added: `lake.duckdb.v43-to-v44.bak` |
 | Files of manual records | The `attachments` folder next to the lake |
 
 Only the owner can read the folder of the lake. DuckDB does not encrypt
@@ -54,7 +54,7 @@ Every table, what one row is, and a run traced through them:
 
 ## The schema version
 
-Tumult 3.1.4 writes schema v43.
+Tumult 3.2.0 writes schema v44.
 
 | Tumult | Schema |
 |---|---|
@@ -69,6 +69,7 @@ Tumult 3.1.4 writes schema v43.
 | 3.1.1 | v34 |
 | 3.1.2 and 3.1.3 | v37 |
 | 3.1.4 | v43 |
+| 3.2.0 | v44 |
 
 `GET /readyz` shows it as `schema`, and each open logs it in
 `lake.store.opened`. Two tables keep it:
@@ -116,6 +117,7 @@ each step the ledger does not list, in order.
 | 41 | incident causes | Adds `incident_causes`: the causes of an incident that a person confirmed from a [post-mortem](../guides/odd-behaviour.md#read-the-cause-from-a-post-mortem). The text itself is not kept. |
 | 42 | tool incidents | Keeps the incidents of a [connected incident tool](incidents-of-your-tools.md#from-an-incident-to-a-test) in `incident_versions` too, with the columns `environment`, `tool_json` and `text_asked_ns`, NULL on a report to an authority. Their titles and post-mortems are in `incident_texts`. The view `incident_latest` reads the reports only. |
 | 43 | planned outages | Keeps what each guard with [`back_within_s`](../guides/experiment-format.md#guards-and-controls) measured, in `experiments.planned_outages`: when the target went down and when it was back. NULL on a run stored before. |
+| 44 | looks | Keeps [where each check of a run looked from](../guides/read-the-evidence.md#what-the-test-looked-at), in `experiments.looks`. NULL on a run stored before. |
 
 A new lake runs the same steps from 26 on, so it cannot differ from an
 upgraded one.
@@ -134,7 +136,7 @@ flowchart TD
   ledger -->|"yes"| missing{"Steps missing?"}
   missing -->|"none"| refresh["Make the views again"]
   missing -->|"yes, on a new lake"| steps
-  missing -->|"yes, on an older lake"| copy["Copy the file:<br/>lake.duckdb.v37-to-v43.bak"]
+  missing -->|"yes, on an older lake"| copy["Copy the file:<br/>lake.duckdb.v43-to-v44.bak"]
   copy --> steps["Run each step in one transaction,<br/>with its ledger row and version"]
   steps --> refresh
   refresh --> open(["Lake open"])
@@ -152,7 +154,7 @@ Before you start a new build on a lake you keep:
 2. Back up: `tumult store backup --output <dir>`. The copy is on the same
    disk, so it is no backup.
 3. Start the new build. Its first open copies the lake, then upgrades it.
-4. Check `GET /readyz`: `"schema": 38`.
+4. Check `GET /readyz`: `"schema": 44`.
 
 ## When an upgrade fails
 
@@ -160,7 +162,7 @@ The daemon and the CLI log the error and exit `1`.
 
 | The error says | Why | What to do |
 |---|---|---|
-| `lake schema v44 is newer than this build supports (v43)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
+| `lake schema v45 is newer than this build supports (v44)` | A later build upgraded the lake. | Start that build. Or go back to the copy or a backup made before the upgrade. |
 | `lake schema step 28 (score input history) failed, and the lake stays as it was before the step` | The step met an error. Its transaction rolled back. The steps before it are kept. | Read the cause at the end of the message, fix it, and start again. To run the older build, go back to the copy. |
 | `could not copy the lake to ... before the upgrade` | No disk space, or the folder is not writable. | Free space or fix the folder, then start again. No step ran. |
 | `lake schema step 40 (...) is in the ledger, but this build does not know it` | A later build ran a step that this build lacks. | Start the build that upgraded the lake, or restore a backup made before it. |

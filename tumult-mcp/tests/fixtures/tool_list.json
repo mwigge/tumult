@@ -91,6 +91,36 @@
               "nullable": true,
               "type": "object"
             },
+            "looks": {
+              "items": {
+                "properties": {
+                  "by": {
+                    "enum": [
+                      "step"
+                    ],
+                    "type": "string"
+                  },
+                  "layer": {
+                    "enum": [
+                      "black",
+                      "grey",
+                      "white",
+                      "none"
+                    ],
+                    "type": "string"
+                  },
+                  "step": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step"
+                ],
+                "type": "object"
+              },
+              "nullable": true,
+              "type": "array"
+            },
             "method_results": {
               "items": {
                 "properties": {
@@ -392,6 +422,36 @@
               "nullable": true,
               "type": "object"
             },
+            "looks": {
+              "items": {
+                "properties": {
+                  "by": {
+                    "enum": [
+                      "step"
+                    ],
+                    "type": "string"
+                  },
+                  "layer": {
+                    "enum": [
+                      "black",
+                      "grey",
+                      "white",
+                      "none"
+                    ],
+                    "type": "string"
+                  },
+                  "step": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step"
+                ],
+                "type": "object"
+              },
+              "nullable": true,
+              "type": "array"
+            },
             "method_results": {
               "items": {
                 "properties": {
@@ -581,6 +641,36 @@
             },
             "experiment_title": {
               "type": "string"
+            },
+            "looks": {
+              "items": {
+                "properties": {
+                  "by": {
+                    "enum": [
+                      "step"
+                    ],
+                    "type": "string"
+                  },
+                  "layer": {
+                    "enum": [
+                      "black",
+                      "grey",
+                      "white",
+                      "none"
+                    ],
+                    "type": "string"
+                  },
+                  "step": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "step"
+                ],
+                "type": "object"
+              },
+              "nullable": true,
+              "type": "array"
             },
             "method_count": {
               "type": "integer"

@@ -180,6 +180,10 @@
         {
           "name": "mttr_s",
           "type": "DOUBLE"
+        },
+        {
+          "name": "looks",
+          "type": "VARCHAR"
         }
       ],
       "sources": [

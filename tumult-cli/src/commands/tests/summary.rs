@@ -1,6 +1,7 @@
-//! What a run says on stdout of the outage its guard waited for.
+//! What a run says on stdout of the outage its guard waited for, and of where
+//! its checks looked from.
 
-use tumult_core::types::PlannedOutage;
+use tumult_core::types::{Layer, Look, PlannedOutage};
 
 use super::helpers::journal_with_failure;
 use crate::commands::summary::of_run;
@@ -27,4 +28,18 @@ fn the_summary_says_how_long_the_target_took_of_the_time_its_guard_gave() {
             "Guard cache: not seen back in the 10 s it had",
         ]
     );
+}
+
+#[test]
+fn the_summary_says_where_the_checks_looked_from_when_the_run_kept_it() {
+    let mut journal = journal_with_failure();
+    assert!(!of_run(&journal).contains("Looked from"));
+
+    journal.looks = Some(vec![Look {
+        step: "checkout answers".into(),
+        layer: Some(Layer::Black),
+        by: None,
+    }]);
+
+    assert!(of_run(&journal).ends_with("Looked from: Outside (1 check)\n"));
 }

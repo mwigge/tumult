@@ -16,6 +16,7 @@
     import ScopeSummary from '#lib/components/ScopeSummary.svelte';
     import RunAlerts from '#lib/components/RunAlerts.svelte';
     import RunImpactPanel from '#lib/components/RunImpactPanel.svelte';
+    import RunLooksPanel from '#lib/components/RunLooksPanel.svelte';
     import RunWhy from '#lib/components/RunWhy.svelte';
     import PlanNotes from '#lib/components/PlanNotes.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
@@ -228,6 +229,10 @@
     {/key}
 
     <PlanNotes {operatorSteps} {ended} unknown={stepsUnknown} />
+
+    {#if telemetry && !active}
+        <RunLooksPanel detail={telemetry} />
+    {/if}
 
     {#if scope}
         <Panel

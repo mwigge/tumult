@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 use crate::controls::panic_message;
-use crate::types::{Guard, HaltRecord, PlannedOutage, Tolerance};
+use crate::types::{Guard, HaltRecord, Look, PlannedOutage, Tolerance};
 
 use super::activity::probe_outcome_ok;
+use super::looks::look_of;
 use super::telemetry::epoch_nanos_now;
 use super::{ActivityExecutor, ActivityOutcome};
 
@@ -35,6 +36,8 @@ pub(super) struct Watched {
     pub(super) not_seen: Option<NotSeen>,
     /// The planned outages that were seen, one for each guard that saw one.
     pub(super) outages: Vec<PlannedOutage>,
+    /// Where each guard that took a look looked from.
+    pub(super) looks: Vec<Look>,
 }
 
 /// A guard that saw nothing of the outage it was told to expect.
@@ -61,21 +64,28 @@ pub(super) fn spawn_guard_monitor(
         return None;
     }
 
-    let watches: Vec<Watch> = experiment.guards.iter().map(Watch::new).collect();
+    let mut watches: Vec<Watch> = experiment.guards.iter().map(Watch::new).collect();
     let executor = Arc::clone(executor);
     let interval = sampling.interval;
     let token = method_token.clone();
     let (stop_tx, stop_rx) = mpsc::channel::<()>();
 
     let handle = std::thread::spawn(move || {
-        run_guard_monitor(
-            watches,
+        let seen = run_guard_monitor(
+            &mut watches,
             executor.as_ref(),
             interval,
             &token,
             method_started,
             &stop_rx,
-        )
+        );
+        let looked = watches.iter().filter(|watch| watch.looked);
+        Watched {
+            looks: looked
+                .map(|watch| look_of(&watch.guard.probe, executor.as_ref()))
+                .collect(),
+            ..seen
+        }
     });
 
     Some(GuardMonitor { stop_tx, handle })
@@ -84,6 +94,8 @@ pub(super) fn spawn_guard_monitor(
 /// One guard and what its looks said so far.
 struct Watch {
     guard: Guard,
+    /// Whether its probe ran.
+    looked: bool,
     /// The failed looks in a row, those of the planned outage too until it is
     /// over.
     in_a_row: u32,
@@ -110,6 +122,7 @@ impl Watch {
     fn new(guard: &Guard) -> Self {
         Self {
             guard: guard.clone(),
+            looked: false,
             in_a_row: 0,
             read: None,
             outage: guard.back_within_s.map(|_| Outage::Awaited),
@@ -215,7 +228,7 @@ impl Watch {
 /// condition, and ends with the method (the runner drops `stop_tx`). A target
 /// that is still in its planned outage then is watched until that is over.
 fn run_guard_monitor(
-    mut watches: Vec<Watch>,
+    watches: &mut [Watch],
     executor: &dyn ActivityExecutor,
     interval: Duration,
     method_token: &CancellationToken,
@@ -230,15 +243,16 @@ fn run_guard_monitor(
             if !method_runs && !watch.is_down() {
                 continue;
             }
+            watch.looked = true;
             let from = method_started.elapsed();
             let outcome = run_guard_probe(&watch.guard, executor);
             if watch.look(outcome, (from, method_started.elapsed()), slack) {
-                let seen = outages(&watches);
+                let seen = outages(watches);
                 return halted(&watches[at], seen, method_token, method_started);
             }
         }
         if !method_runs && !watches.iter().any(Watch::is_down) {
-            return ended(&watches);
+            return ended(watches);
         }
 
         // A look comes each interval, and one more at the end of an outage.
@@ -267,7 +281,7 @@ fn run_guard_monitor(
             return Watched::default();
         }
         if !method_runs && !watches.iter().any(Watch::is_down) {
-            return ended(&watches);
+            return ended(watches);
         }
     }
 }
@@ -285,6 +299,7 @@ fn halted(
         halt,
         not_seen: None,
         outages,
+        looks: vec![],
     }
 }
 
@@ -304,6 +319,7 @@ fn ended(watches: &[Watch]) -> Watched {
         halt: None,
         not_seen: watches.iter().find(not_seen).map(told),
         outages: outages(watches),
+        looks: vec![],
     }
 }
 

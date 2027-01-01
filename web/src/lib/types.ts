@@ -259,6 +259,45 @@ export interface RunEvidence {
     probe_samples_total: number;
 }
 
+/** Where one probe of a run looked from. Without `layer` it is not said. */
+export interface RunLook {
+    step: string;
+    layer?: Layer;
+    /** `step`: the author of the test said it, not the plugin. */
+    by?: 'step';
+}
+
+/** What the lake has of the target of a run, from the time of the run. */
+export interface RunSignals {
+    /** The name that was looked for. */
+    target: string;
+    /** The environment of the run; `null` when it names none. */
+    environment: string | null;
+    spans: number;
+    logs: number;
+    metrics: number;
+}
+
+/** An action of the method that ran. */
+export interface RunFault {
+    step: string;
+    /** `null` for a run without a trace, and for a program of the user. */
+    function: string | null;
+    /** Such as `container`; `null` when Tumult does not know it. */
+    place: string | null;
+}
+
+/** What a run looked at, and what it acted on. */
+export interface RunLooks {
+    /** `null`: the run is older than 3.2.0, or the lake has no journal of it. */
+    checks: RunLook[] | null;
+    /** Whether a load test used the target, which looks from outside. */
+    load: boolean;
+    /** `null`: the run names no target. */
+    signals: RunSignals | null;
+    acts_on: RunFault[];
+}
+
 export interface ExperimentDetail {
     experiment: ExperimentRow;
     spans: Span[];
@@ -266,6 +305,8 @@ export interface ExperimentDetail {
     metrics: MetricPoint[];
     /** `null`: the lake has no journal of this run. */
     evidence: RunEvidence | null;
+    /** Absent from a daemon before 3.2.0. */
+    looks?: RunLooks;
 }
 
 export interface Dimensions {

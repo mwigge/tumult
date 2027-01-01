@@ -204,6 +204,23 @@ fn canonical(value: &Value) -> String {
     }
 }
 
+/// The digest of `stored`, a run as the API gives it, made as the guide says.
+fn digest_by_hand(stored: &Value) -> String {
+    let experiment = &stored["experiment"];
+    let digested = json!({
+        "evidence": stored["evidence"],
+        "experiment": {
+            "id": experiment["id"],
+            "name": experiment["name"],
+            "status": experiment["status"],
+            "target_system": experiment["target_system"],
+            "target_technology": experiment["target_technology"],
+            "target_environment": experiment["target_environment"],
+        },
+    });
+    tumult_auth::sha256_hex(&canonical(&digested))
+}
+
 /// A person can make the digest of a run again, as the guide says.
 #[test]
 fn the_facts_digest_of_a_run_is_that_of_its_evidence_in_the_api() {
@@ -215,23 +232,7 @@ fn the_facts_digest_of_a_run_is_that_of_its_evidence_in_the_api() {
     for run in runs {
         let id = run["run_id"].as_str().expect("an id");
         let stored = api(&story, &format!("/api/experiments/{id}"));
-        let experiment = &stored["experiment"];
-        let digested = json!({
-            "evidence": stored["evidence"],
-            "experiment": {
-                "id": experiment["id"],
-                "name": experiment["name"],
-                "status": experiment["status"],
-                "target_system": experiment["target_system"],
-                "target_technology": experiment["target_technology"],
-                "target_environment": experiment["target_environment"],
-            },
-        });
-        assert_eq!(
-            run["facts_sha256"],
-            tumult_auth::sha256_hex(&canonical(&digested)),
-            "{id}"
-        );
+        assert_eq!(run["facts_sha256"], digest_by_hand(&stored), "{id}");
     }
 }
 
@@ -897,4 +898,32 @@ fn now_ns() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .expect("a clock after 1970");
     i64::try_from(since.as_nanos()).expect("a time that fits")
+}
+
+/// The journal of a run of 3.1.2, as that release wrote it.
+const JOURNAL_OF_3_1_2: &str = "../dr-lab/tests/journals/failover.journal.toon";
+
+/// A digest that someone wrote down stays the digest of the run: what a run
+/// keeps since then stands beside its evidence, not in it.
+#[test]
+fn the_digest_of_a_run_of_an_earlier_release_is_what_it_was_then() {
+    let story = Story::new();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(JOURNAL_OF_3_1_2);
+    let journal: tumult_core::types::Journal =
+        tumult_core::toon::read(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let lake = tumult_lake::Store::open(&story.daemon.lake).unwrap();
+    lake.writer()
+        .unwrap()
+        .ingest_journal(&journal, None)
+        .unwrap();
+
+    let stored = api(
+        &story,
+        &format!("/api/experiments/{}", journal.experiment_id),
+    );
+
+    assert_eq!(
+        digest_by_hand(&stored),
+        "7c8ddc4f65d369721b9705886e23656094631cd4c2a667e47d78e15a3558af7f"
+    );
 }

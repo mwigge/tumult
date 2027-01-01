@@ -235,17 +235,33 @@ fn the_report_shows_the_steady_state_and_the_steps_of_the_run() {
     assert_eq!(
         rows(steady),
         [
-            row(&["Probe", "Status", "Duration", "Trace", "Output"]),
+            row(&[
+                "Probe",
+                "Looked from",
+                "Status",
+                "Duration",
+                "Trace",
+                "Output"
+            ]),
             row(&[
                 "steady",
+                "? Not said",
                 "succeeded",
                 &probe_time(journal.steady_state_before.as_ref()),
                 "",
                 "ok"
             ]),
-            row(&["Probe", "Status", "Duration", "Trace", "Output"]),
+            row(&[
+                "Probe",
+                "Looked from",
+                "Status",
+                "Duration",
+                "Trace",
+                "Output"
+            ]),
             row(&[
                 "steady",
+                "? Not said",
                 "succeeded",
                 &probe_time(journal.steady_state_after.as_ref()),
                 "",
@@ -254,11 +270,66 @@ fn the_report_shows_the_steady_state_and_the_steps_of_the_run() {
         ]
     );
     assert_eq!(
-        columns(section(&html, "steps"), &[0, 1, 2, 3]),
+        columns(section(&html, "steps"), &[0, 1, 2, 4]),
         [
             row(&["Phase", "Step", "Type", "Status"]),
             row(&["method", "inject", "action", "succeeded"]),
             row(&["method", "heal", "action", "succeeded"]),
+        ]
+    );
+}
+
+/// A probe step that asks `url`, where nothing answers.
+fn asks(name: &str, url: &str) -> String {
+    format!(
+        "  - name: {name}\n    activity_type: probe\n    provider:\n      type: native\n      \
+         plugin: tumult-http\n      function: check\n      arguments:\n        url: \"{url}\"\n"
+    )
+}
+
+/// The journal, the lines on stdout and the report of one real run say the
+/// same of where its checks looked from.
+#[test]
+fn a_run_says_where_its_checks_looked_from_on_stdout_and_in_its_report() {
+    let lab = Lab::with_state("ok");
+    let said =
+        step("script", "probe", "true").replace("    provider:", "    layer: white\n    provider:");
+    let method = [
+        inject(),
+        asks("checkout", "http://127.0.0.1:1/checkout"),
+        asks("health", "http://127.0.0.1:1/health"),
+        said,
+    ]
+    .concat();
+    let output = lab
+        .run_command(&experiment(&method, &leave_marker()))
+        .output()
+        .expect("run tumult");
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let places = "Looked from: Outside (1 check), Told (1 check), Inside (1 check)";
+    let not_said = "Not said: Tumult can not know what 'steady' looks at. Add a line to the step: \
+                    layer: black (outside), grey (told), white (inside) or none (it looks at \
+                    nothing)";
+    assert!(
+        stdout.contains(&format!("{places}\n  {not_said}\n")),
+        "{stdout}"
+    );
+    let html = report(&lab);
+    let part = words(section(&html, "looked-from"));
+    assert!(part.contains(&format!("{places}. {not_said}")), "{part}");
+    assert!(
+        part.ends_with("Krönika shows the signals it recorded."),
+        "{part}"
+    );
+    assert_eq!(
+        columns(section(&html, "steps"), &[1, 3])[1..],
+        [
+            row(&["inject", "–"]),
+            row(&["checkout", "Outside"]),
+            row(&["health", "Told"]),
+            row(&["script", "Inside, as the test says"]),
+            row(&["leave-marker", "–"]),
         ]
     );
 }
@@ -622,7 +693,7 @@ fn the_report_of_a_halted_run_names_the_guard_and_says_that_the_load_was_cut() {
         "{load:?}"
     );
     assert_eq!(
-        columns(section(&html, "steps"), &[0, 1, 2, 3]),
+        columns(section(&html, "steps"), &[0, 1, 2, 4]),
         [
             row(&["Phase", "Step", "Type", "Status"]),
             row(&["method", "inject", "action", "failed"]),
@@ -655,7 +726,7 @@ fn the_report_of_a_run_that_deviated_shows_what_the_probe_read() {
         words(steady).contains("After the method: The target says ok not met "),
         "{steady}"
     );
-    let checks = columns(steady, &[0, 1, 4]);
+    let checks = columns(steady, &[0, 2, 5]);
     assert_eq!(
         checks,
         [

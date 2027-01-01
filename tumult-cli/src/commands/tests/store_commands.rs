@@ -40,6 +40,7 @@ fn journal(id: &str, started_at_ns: i64) -> Journal {
         tool_policy: None,
         people: None,
         planned_outages: vec![],
+        looks: None,
     }
 }
 

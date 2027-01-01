@@ -44,6 +44,51 @@ mod tests {
     use indexmap::IndexMap;
     use std::collections::HashMap;
 
+    // ── Where the probes of a run looked from ─────────────────
+
+    /// The text of a journal with `looks` says it, and "nobody said it", "it
+    /// looks at nothing" and "no probe looked" stay three things.
+    #[test]
+    fn the_looks_of_a_journal_come_back_as_they_were_written() {
+        let look = |step: &str, layer, by| Look {
+            step: step.into(),
+            layer,
+            by,
+        };
+        let journal = Journal::for_experiment(
+            &build_sample_experiment(),
+            "exp-1".into(),
+            ExperimentStatus::Completed,
+            0,
+        );
+        let mixed = vec![
+            look("checkout answers", Some(Layer::Black), None),
+            look("run my script", None, None),
+            look("wait a minute", Some(Layer::Nothing), None),
+            look("my trace query", Some(Layer::White), Some(SaidBy::Step)),
+        ];
+        for looks in [Some(mixed), Some(vec![]), None] {
+            let written = Journal {
+                looks,
+                ..journal.clone()
+            };
+            assert_eq!(toon_round_trip(&written).looks, written.looks);
+        }
+    }
+
+    #[test]
+    fn a_look_uses_the_names_of_the_boxes() {
+        let look = Look {
+            step: "my trace query".into(),
+            layer: Some(Layer::White),
+            by: Some(SaidBy::Step),
+        };
+        assert_eq!(
+            serde_json::to_value(look).unwrap(),
+            serde_json::json!({"step": "my trace query", "layer": "white", "by": "step"})
+        );
+    }
+
     // ── Full experiment construction + TOON round-trip ────────
 
     fn build_sample_experiment() -> Experiment {
