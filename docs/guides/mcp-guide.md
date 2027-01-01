@@ -960,6 +960,8 @@ Every token an agent reads costs time and money. Tumult helps in five ways:
   pass `format: "toon"`, or `summary: true` for a short summary. Both say
   [where each check looked from](execution-flow.md#where-the-checks-looked-from)
   in `looks`, `null` in the summary of a run older than 3.2.0.
+  `tumult_coverage` says it of each service in `layers`, with
+  [the gaps and what to do](read-the-evidence.md#from-where-each-service-was-looked-at).
 - **Empty fields are left out.** A journal omits most optional fields that
   have no value, such as `halt`, `objectives` and the `error` of a step that
   passed. A phase that did not run stays as one line, such as

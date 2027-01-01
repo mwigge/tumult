@@ -421,6 +421,7 @@ flowchart LR
 | `checks` | Each check that ran, [as the journal has it](../guides/execution-flow.md#where-the-checks-looked-from). `null` for a run older than 3.2.0, and for one the lake has no journal of |
 | `load` | Whether a load test used the target. It looks from outside |
 | `signals` | What the lake has of the `target` in its `environment`, from the start to the end of the run: how many `spans`, `logs` and `metrics` (points). Counted now, so it can grow while late signals arrive. Only of environments you may see, and never what Tumult itself sent. `null` when the test names no target |
+| `gaps` | The gaps of the target today, as [the coverage by layer](#from-where-a-service-was-looked-at) has them. Empty for a run older than 30 days. `nothing_says_why` is only on a run that failed |
 | `acts_on` | Each action of the method that ran: its `step`, its `function` and the `place` it acts on, such as `container`. Both are `null` when the run sent no trace, and for a program of yours. A wait is not in it |
 
 ### Star Map, scores and risks
@@ -439,6 +440,7 @@ flowchart LR
 | `POST /api/risks/{id}/suppress` | operator | Accept a finding for a while. |
 | `POST /api/risks/{id}/recommend` | operator | Turn a finding into a draft that fits its target, or the experiment to run again, and an autopilot candidate. |
 | `GET /api/posture` | viewer | The resilience score, the risk summary and the top findings. Query: `env`. |
+| `GET /api/coverage/layers` | viewer | From where each tested service was looked at in the last 30 days, and the gaps. Query: `env`. See [the fields](#from-where-a-service-was-looked-at). |
 | `GET /api/dr` | viewer | The DR register and the DR tests. See [Disaster recovery](kronika-recovery.md#disaster-recovery). |
 | `GET /api/changes` | viewer | The recorded changes of services, newest first. Query: `service`, `environment`, `from`, `to` (unix nanoseconds, both included), `limit` (100, at most 1000). `truncated` says more match. |
 | `POST /api/changes` | operator | Record a change of a service, such as a new version deployed. See [`tumult change`](../guides/cli-reference.md#tumult-change). |
@@ -462,6 +464,21 @@ flowchart LR
 | `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. The answer has the counts and the `warnings` of the check. |
 | `POST /api/topology` | admin | Check a topology file and put it in place of what its source declared, at once. Query: `source` (default `file`). The body is the TOML file of `tumult topology import`. The answer has the `source` and the counts of `services` and `dependencies`. A file over 2 MiB gets `413`. A caller with environment scopes gets `403`. |
 | `DELETE /api/topology/sources/{source}` | admin | Take away what one source declared. The answer has the `source` and the counts of what is gone. A source that declares nothing gets `404`. A caller with environment scopes gets `403`. |
+
+#### From where a service was looked at
+
+`GET /api/coverage/layers` gives `days` (30), `as_of_ns` and `targets`, those
+with most gaps first. Each target has its `target` and `environment`, and:
+
+| Field | Meaning |
+|---|---|
+| `places` | Three: `layer` `black` (outside), `grey` (told) and `white` (inside), each with its `state` |
+| `state` | `checked`, `recorded`, `stale` (the last check is older), `gap`, `not_said`, `not_recorded` or `none`. See [what each means](../guides/read-the-evidence.md#from-where-each-service-was-looked-at) |
+| `checked_ns`, `recorded_ns` | When the last run with such a check started, and when the last signal came. `null` when there is none |
+| `gaps` | Each with its `rule` (`never_from_outside` or `nothing_says_why`), a `text`, `what_to_do` and the `guide` that shows how |
+
+Only your environments are in it. A signal that names no environment is then
+left out.
 
 #### The test of a finding
 
