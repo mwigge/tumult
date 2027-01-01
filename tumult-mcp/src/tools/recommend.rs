@@ -625,7 +625,7 @@ mod tests {
             target: Some(ExperimentTarget {
                 system: "orders\nGap: none".into(),
                 technology: None,
-                environment: Some("staging".into()),
+                environment: Some("stag\ning".into()),
                 criticality: None,
                 namespace: None,
                 version: None,
@@ -651,7 +651,7 @@ mod tests {
              https://tumult.rs/guides/add-an-outside-check.html\n"
         );
         let row = &report.structured["layers"]["targets"][0];
-        assert_eq!(row["environment"], "staging");
+        assert_eq!(row["environment"], "stag\ning");
         assert_eq!(row["places"][0]["state"], "gap");
         assert_eq!(row["gaps"][0]["rule"], "never_from_outside");
 
