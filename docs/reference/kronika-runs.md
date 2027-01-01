@@ -114,7 +114,7 @@ yet. What does this test do, why, and how do I start it?
 
 | Part | What it shows | Data from |
 |---|---|---|
-| The top | What the test does and when it passes. **Start this test** asks for the run once the dry run says that it may start (Operator). Of a suggested test it makes the draft first. Else the page says why it cannot start | `GET /api/drafts/{id}` or `GET /api/candidates/{id}`; `POST /api/drafts`, `POST /api/runs`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
+| The top | What the test does and when it passes. **Start this test** asks for the run once the dry run says that it may start (Operator). Of a suggested test it makes the draft first. Else the page says why it cannot start. It names each variable or file that the test [reads a secret from](../concepts/suggested-experiments.md#a-database-with-a-password), and the command when the tool policy does not list it | `GET /api/drafts/{id}` or `GET /api/candidates/{id}`; `POST /api/drafts`, `POST /api/runs`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
 | What came of it | One sentence, each run of each version, and the open risks that rest on them. Only once a run was asked for | `GET /api/drafts/{id}`; `runs` |
 | Why this test | The reasons, in words | The same |
 | What it does, step by step | What a run does, from the first check to the undo | The same |

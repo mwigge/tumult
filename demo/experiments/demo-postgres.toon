@@ -9,9 +9,31 @@ target:
   environment: demo
 blast_radius: "The open connections of demo-postgres end once. Its clients connect again"
 
+secrets:
+  orders_db:
+    password:
+      type: env
+      key: DEMO_POSTGRES_PASSWORD
+
 steady_state_hypothesis:
   title: demo-postgres is accepting connections
-  probes[1]:
+  probes[2]:
+    - name: pg-answers-a-login
+      activity_type: probe
+      provider:
+        type: script
+        plugin: tumult-db-postgres
+        function: query-scalar
+        arguments:
+          pg_host: demo-postgres
+          pg_user: demo
+          pg_database: orders
+          pg_password: "${secrets.orders_db.password}"
+          question: select-one
+        timeout_s: 10.0
+      tolerance:
+        type: regex
+        pattern: "^1"
     - name: pg-ready
       activity_type: probe
       provider:

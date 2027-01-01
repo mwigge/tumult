@@ -68,6 +68,7 @@ A Viewer reads the same page, without the button.
 |---|---|
 | The alert names a service | Add the label `service` to the rule of the alert |
 | A registered experiment has that service as its target, by the same name and in the same environment | Register one |
+| For a test of a database: one step of that experiment gives its address, and its password, if it has one, [from a declared secret](../concepts/suggested-experiments.md#a-database-with-a-password) | Put both in one step, and move the password to a variable |
 | The table below knows the symptom | Add the label `tumult_symptom` to the rule, with a name of the table |
 | The symptom has a test for this kind of service | Do what the page says |
 | It came during no run of Tumult | Nothing: it shows the [time to detect](receive-alerts.md#alerts-during-a-test) |

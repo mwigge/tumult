@@ -115,16 +115,41 @@ pub(crate) async fn checked(
         Ok(prepared) => prepared,
         Err(error) => return not_valid(error),
     };
-    if let Some(refusal) = super::slo_refusal(state, &experiment, toon).await? {
-        return not_valid(refusal);
-    }
     // A placeholder that no value fills ends here, so the judge gets a plan
     // with every value.
-    let preview = match super::previewed(toon, vars).await? {
-        Ok(preview) => preview,
-        Err(error) => return not_valid(error),
-    };
-    let refusals = super::refusals_of(state, toon, vars, &experiment, None).await?;
+    match super::previewed(toon, vars).await? {
+        Ok(preview) => judged(state, toon, vars, &experiment, preview).await,
+        Err(error) => not_valid(error),
+    }
+}
+
+/// [`checked`] for the draft `toon` of a suggestion, which no one asked to run
+/// yet: no secret is read of this server, and one that the tool policy does not
+/// list is no reason against the draft. Its start is refused until then.
+pub(crate) async fn checked_unread(
+    state: &ApiState,
+    toon: &str,
+) -> Result<Result<Experiment, Value>, ApiError> {
+    let vars = HashMap::new();
+    match super::previewed(toon, &vars).await? {
+        Ok(preview) => judged(state, toon, &vars, &preview.clone(), preview).await,
+        Err(error) => Ok(Err(json!({"valid": false, "error": error}))),
+    }
+}
+
+/// `preview`, when the daemon could start `experiment`, the plan of `toon` with
+/// its values; else the answer that says why not.
+async fn judged(
+    state: &ApiState,
+    toon: &str,
+    vars: &HashMap<String, String>,
+    experiment: &Experiment,
+    preview: Experiment,
+) -> Result<Result<Experiment, Value>, ApiError> {
+    if let Some(refusal) = super::slo_refusal(state, experiment, toon).await? {
+        return Ok(Err(json!({"valid": false, "error": refusal})));
+    }
+    let refusals = super::refusals_of(state, toon, vars, experiment, None).await?;
     if refusals.is_empty() {
         return Ok(Ok(preview));
     }

@@ -24,6 +24,8 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 - **Resilience** shows **By layer** which services were only ever asked how they feel, and what to add: a check from outside, or telemetry when a test failed and nothing says why. The page of a run and `tumult_coverage` say it too, and `GET /api/coverage/layers` is new. A gap changes no score. See [From where each service was looked at](docs/guides/read-the-evidence.md#from-where-each-service-was-looked-at).
 - **Star Map**: the new lens **Layers** and **How we see it** in the drawer say whether a service was seen from outside, by what it says about itself, or from inside, as the table on **Resilience** does. `GET /api/starmap` has it in `layers`. See [From where a service was seen](docs/guides/star-map.md#from-where-a-service-was-seen).
 
+- A database with a password gets suggested tests too, when your own experiment takes the password from a declared secret. Tumult reuses the name of the secret, never its value, and only for the server of that same step. The page says which variable or file the test reads, and how to allow it. See [A database with a password](docs/concepts/suggested-experiments.md#a-database-with-a-password).
+
 ### Changed
 
 - Seven tests of the demo now ask for the orders of demo-app too, and not only for its health page.

@@ -284,7 +284,7 @@ breaks the glass.
 | Route | Role | What it does |
 |---|---|---|
 | `GET /api/candidates` | viewer | The faults worth a run on the targets of the registered definitions, the most urgent first, in the environments of the caller. Query: `env`, `limit` (1 to 50, 10 by default). See [How Tumult suggests an experiment](../concepts/suggested-experiments.md). |
-| `GET /api/candidates/{id}` | viewer | One of them as its draft would be: its text, its reasons with the `summary`, its tier, and the `drafts` that were made of it. It keeps nothing. |
+| `GET /api/candidates/{id}` | viewer | One of them as its draft would be: its text, its reasons with the `summary`, its tier, the secrets it `reads`, and the `drafts` that were made of it. It keeps nothing. |
 | `GET /api/backlog` | viewer | Each draft with its candidate, its runs, the open risks that rest on them and the re-test, the newest first. Query: `env`, `target`, `draft`, `candidate`, `run` (its id or that of its evidence), `risk`, `limit` (1 to 100, 20 by default). See [What came of a draft](#what-came-of-a-draft). |
 | `POST /api/drafts` | operator | Make a draft of a candidate. It passes the checks of `validate`, starts nothing and approves nothing. See [Drafts](#drafts). |
 | `GET /api/drafts/{id}` | viewer | One draft: its text, its reasons, its versions, what a person has to do, and what came of it. Query: `version`; without it, the version asked for last. An unknown version is a 404. |
@@ -331,6 +331,7 @@ breaks the glass.
 | Where may it run? | In its own environment only. Elsewhere it is a 422 |
 | Which tier? | T3 until an admin [binds](../guides/execution-bindings.md) it. Then the tier of its shape |
 | How many? | 50 a user in 24 hours, and 64 kB each. A new version counts, and so does asking for an older value again. More is a 409 |
+| Which secrets does it read? | `reads` has each one: `secret`, `from` (`variable` or `file`), its `name`, and `listed`, whether the tool policy lists it. `says` and `what_to_do` are the words of the page. It never says whether the variable is set. The candidates and the suggestions from alerts have it too |
 | What when the daemon would not run it? | A 200 with `valid: false` and each refusal, as `validate` answers. Nothing is kept |
 
 #### What came of a draft

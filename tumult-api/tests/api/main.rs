@@ -92,6 +92,7 @@ mod runs_list;
 mod schedules;
 mod scoped_telemetry;
 mod scopes;
+mod secret_reads;
 mod server_sources;
 mod service_numbers;
 mod short_ranges;

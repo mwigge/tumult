@@ -35,8 +35,10 @@ aims by the same argument takes them, a probe among them.
 | One definition names no user, another of the same server does | The user of the other one, and the draft names its source |
 | Two definitions name another user each | Each draft has the user of its own definition, and says who names another |
 | A definition names none, and the others disagree | No draft of a fault that needs it, with the reason |
-| They get in with a password | No draft of a fault that needs it: a person writes the file |
-| They take the value from the configuration or a secret | The same |
+| One step gives the password as `${secrets.<group>.<name>}`, and its experiment declares it | The same reference and the same declaration, with the address, the port, the user and the database of that step |
+| A step has the password written out, or with other text around the reference | No draft of a fault that needs it. The reason says how to [move it to a variable](suggested-experiments.md#a-database-with-a-password) |
+| Another step or another definition gives the password than the one of the address | The same: a secret goes only where its own step sends it |
+| They take the address or the user from the configuration or a secret | No draft of a fault that needs it: a person writes the file |
 
 ### Whose a server is
 

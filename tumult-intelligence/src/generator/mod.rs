@@ -19,6 +19,7 @@ mod ownership;
 mod refusal;
 mod registered;
 mod rules;
+mod secret;
 mod summary;
 mod target;
 

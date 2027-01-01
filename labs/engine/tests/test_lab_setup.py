@@ -88,6 +88,10 @@ class Daemon:
         self.redirect: str | None = None
         # An activation answers 200 and keeps the draft.
         self.keep_drafts = False
+        # The text of each experiment that was registered, once.
+        self.experiments: list[str] = []
+        # Why the daemon takes no experiment, when it takes none.
+        self.not_valid: str | None = None
         daemon = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -205,6 +209,13 @@ class Daemon:
             return self.slo_route(method, matched[1], bool(matched[2]), caller)
         if caller is not ADMIN_USER:
             return 403, {"error": "admin only"}
+        if (method, path) == ("POST", "/api/runs/validate"):
+            if self.not_valid:
+                return 200, {"valid": False, "error": self.not_valid}
+            is_new = body["toon"] not in self.experiments
+            if is_new:
+                self.experiments.append(body["toon"])
+            return 200, {"valid": True, "registered": is_new}
         if (method, path) == ("GET", "/api/users"):
             listed = [
                 {k: v for k, v in u.items() if k != "password"}
@@ -645,6 +656,30 @@ def test_main_reads_its_settings_and_exits_1_on_a_refusal(
     assert "lab-setup: Krönika refused to mint the token" in capsys.readouterr().err
 
 
+def test_setup_registers_the_experiment_of_the_demo_once(daemon):
+    path = REPO / "demo/experiments/demo-postgres.toon"
+    said = [lab_setup.register_experiment(daemon.url, ADMIN, path) for _ in range(2)]
+    assert said == [
+        "registered the experiment demo-postgres.toon",
+        "kept the experiment demo-postgres.toon",
+    ]
+    assert daemon.experiments == [path.read_text(encoding="utf-8")]
+
+
+def test_an_experiment_that_krönika_does_not_take_stops_setup_with_the_reason(
+    tmp_path, daemon
+):
+    path = REPO / "demo/experiments/demo-postgres.toon"
+    daemon.not_valid = "sources: the variable is not listed"
+    with pytest.raises(RuntimeError, match="sources: the variable is not listed"):
+        lab_setup.register_experiment(daemon.url, ADMIN, path)
+    daemon.refuse[("POST", "/api/runs/validate")] = 503
+    with pytest.raises(RuntimeError, match="HTTP 503: refused by the test"):
+        lab_setup.register_experiment(daemon.url, ADMIN, path)
+    with pytest.raises(RuntimeError, match="cannot register the experiment gone.toon"):
+        lab_setup.register_experiment(daemon.url, ADMIN, tmp_path / "gone.toon")
+
+
 def slo_folder(folder: Path) -> Path:
     """The SLO files of the labs in `folder`, as compose mounts them."""
     folder.mkdir()
@@ -741,8 +776,11 @@ def test_main_saves_the_slos_of_its_folder_after_the_users_and_the_reviewer_acti
     monkeypatch.setenv("KRONIKA_INGEST_TOKEN", INGEST)
     (tmp_path / "tokens").mkdir()
     monkeypatch.setenv("LAB_SLO_DIR", str(slo_folder(tmp_path / "slos")))
+    experiment = REPO / "demo/experiments/demo-postgres.toon"
+    monkeypatch.setenv("DEMO_EXPERIMENT_FILE", str(experiment))
     lab_setup.main()
     lines = capsys.readouterr().out.splitlines()
+    assert "lab-setup: registered the experiment demo-postgres.toon" in lines
     # The traffic of each SLO comes before that SLO is saved.
     assert lines[-8] == (
         "lab-setup: sent 14 days of made-up traffic of chaos-target for the SLO "

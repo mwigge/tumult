@@ -357,11 +357,11 @@ fn a_server_that_asks_for_a_password_or_a_value_of_the_configuration_gets_no_dra
     };
     let by_password = reason(&[("pg_user", "demo"), ("pg_password", "hunter2")]);
     assert!(
-        by_password.contains("pg_password, a secret"),
+        by_password.contains("pg_password, which a step of its experiment has written out"),
         "{by_password}"
     );
     assert!(
-        by_password.contains("Write this test yourself"),
+        by_password.contains("Move it to a variable"),
         "{by_password}"
     );
     assert!(!by_password.contains("hunter2"), "{by_password}");

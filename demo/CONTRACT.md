@@ -201,7 +201,7 @@ Each experiment must `validate` clean and run against the live demo stack.
 | Experiment | What it does |
 |---|---|
 | `demo-net.toon` | tumult-net userspace proxy: latency in front of demo-app |
-| `demo-postgres.toon` | `pg_terminate_backend` through `docker exec`: kill connections |
+| `demo-postgres.toon` | `pg_terminate_backend` through `docker exec`: kill connections. A probe logs in over the network with the secret `DEMO_POSTGRES_PASSWORD`. `lab-setup` registers the file at each start, so an alert on the database leads to a suggested test |
 | `demo-container.toon` | Container pause (`docker pause`): pause demo-postgres briefly |
 | `demo-stress.toon` | `tumult-stress`, CPU load next to demo-app, from the container of tumultd |
 | `demo-process.toon` | Process fault against demo-app |

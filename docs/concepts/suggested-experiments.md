@@ -225,6 +225,50 @@ digits in a row. A short password in the text that a check waits for looks like
 any other word, so no rule finds it: the draft then holds it. Do not put one
 there.
 
+## A database with a password
+
+Your own experiment gives the password by the name of a secret. A suggested test
+reuses that name:
+
+```toon
+title: orders-db takes new connections
+target:
+  system: orders-db
+  technology: postgresql
+  environment: staging
+secrets:
+  db:
+    password:
+      type: env
+      key: ORDERS_DB_PASSWORD
+method[1]:
+  - name: kill-connections
+    activity_type: action
+    provider:
+      type: script
+      plugin: tumult-db-postgres
+      function: kill-connections
+      arguments:
+        pg_host: orders-db.internal
+        pg_user: app
+        pg_database: orders
+        pg_password: "${secrets.db.password}"
+```
+
+| Step | What you do | Why |
+|---|---|---|
+| 1 | Set `ORDERS_DB_PASSWORD` where the daemon starts | The daemon reads it when a run starts |
+| 2 | `tumult tools allow-env ORDERS_DB_PASSWORD --policy <file>` | The daemon reads only what its tool policy lists |
+| 3 | Register the experiment | Its database now gets suggested tests |
+
+| Rule | What it means |
+|---|---|
+| Only a name | Tumult keeps the name of the variable or the path of the file. No draft, page or log holds the value |
+| One step | The address, the port, the user, the database and the secret come from the same step. A secret never goes to another server |
+| Only the whole reference | `${secrets.db.password}` alone, and declared. A password that is written out gets no draft |
+| Told before the start | The page of the test says what it reads. When the tool policy does not list it, the page has the command, and the test does not start |
+| The same for all | MySQL and Redis work the same way, and so does a [secret file](../guides/variables-and-secrets.md) |
+
 ## Why a fault is worth a run
 
 Seven rules read the lake and the graph. A suggestion lists each rule that
@@ -264,7 +308,7 @@ A draft is offered only when all of these hold:
 | Valid | It passes `tumult validate` |
 | Arguments | It passes the argument checks before a run |
 | Tool policy | It passes the tool policy of the CLI with no policy file |
-| No shell, no secret | It holds no `process` step and no secret |
+| No shell, no secret value | It holds no `process` step. It names a secret, and never holds its value |
 | Not this machine | The node's recorded host is not the machine that runs Tumult, such as `localhost` or a loopback address. A fault aimed at a named container still fits |
 
 A run of a draft is T3 until an admin binds it to an environment. The

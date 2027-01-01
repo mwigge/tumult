@@ -51,11 +51,18 @@ const SLOS: &[(&str, &str)] = &[(
 
 /// The variables of the configuration a file reads, for the files that
 /// read any. A run resolves them before its first step.
-const CONFIGURATION: &[(&str, &str, &str)] = &[(
-    "examples/k8s-zone-failover.toon",
-    "CHAOS_ZONE_A_NODE",
-    "node-a",
-)];
+const CONFIGURATION: &[(&str, &str, &str)] = &[
+    (
+        "demo/experiments/demo-postgres.toon",
+        "DEMO_POSTGRES_PASSWORD",
+        "demo",
+    ),
+    (
+        "examples/k8s-zone-failover.toon",
+        "CHAOS_ZONE_A_NODE",
+        "node-a",
+    ),
+];
 
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
