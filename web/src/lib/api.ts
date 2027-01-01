@@ -79,7 +79,10 @@ import type {
     RetriedRollback,
     RunEvent,
     ShownRequest,
+    RunBands,
     RunImpact,
+    ServiceList,
+    ServiceSeries,
     RunRow,
     ScaffoldRequest,
     ScaffoldResponse,
@@ -234,6 +237,10 @@ async function send<T>(method: string, path: string, payload: unknown): Promise<
     if (!resp.ok) throw await failure(resp, path);
     return (await resp.json().catch(() => ({}))) as T;
 }
+
+/** The query of `params`, without the empty ones. */
+const filled = (params: Record<string, string>): string =>
+    new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '')).toString();
 
 export const api = {
     login: (username: string, password: string) =>
@@ -549,6 +556,17 @@ export const api = {
         ).toString();
         return get<MetricQueryResult>(`/api/metrics/query${qs ? `?${qs}` : ''}`);
     },
+
+    /** The services that answered requests in the range. */
+    services: (range: string) => get<ServiceList>(`/api/metrics/services?range=${range}`),
+
+    /** A number of a service. With `horizon: '0'` its readings alone, at once. */
+    serviceSeries: (params: Record<string, string>) =>
+        get<ServiceSeries>(`/api/forecast?${filled(params)}`),
+
+    /** The newest runs in the time of a number of a service, each with what was expected. */
+    serviceRuns: (params: Record<string, string>) =>
+        get<RunBands>(`/api/forecast/runs?${filled(params)}`),
 
     starmap: (params: Record<string, string>) => {
         const qs = new URLSearchParams(

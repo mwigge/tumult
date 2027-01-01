@@ -1,6 +1,10 @@
 //! `GET /api/forecast?metric=&target=&env=&range=&horizon=` — a semantic
 //! metric's series and its forecast.
 //!
+//! With `service=` and `route=` it is the series of one service under test:
+//! see [`super::service`] for its steps, and for why the time of a run is not
+//! in what its forecast learns from.
+//!
 //! Forecasts are cached in the lake's `forecasts` table with their
 //! provenance. A row is reused only for the same series (metric, target,
 //! environments), the same provider kind, step and horizon bucket, and
@@ -24,14 +28,15 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tumult_forecast::resample::{resample, step_for_window, RegularSeries};
-use tumult_forecast::Forecast;
+use tumult_forecast::{Forecast, MIN_HISTORY};
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{
-    scope, ForecastLookup, ForecastRow, ModelFilter, FORECAST_PRUNE_BATCH, FORECAST_RETENTION_NS,
-    FORECAST_ROWS_PER_SERIES,
+    scope, ForecastLookup, ForecastRow, ModelFilter, RunTime, FORECAST_PRUNE_BATCH,
+    FORECAST_RETENTION_NS, FORECAST_ROWS_PER_SERIES,
 };
-use tumult_metrics::MetricDef;
+use tumult_metrics::{Measure, MetricDef};
 
+use super::service::{self, Served};
 use super::{
     chart_series, nullable, produce, provenance_json, sidecar_skip_reason, telemetry,
     BUILT_IN_MODEL, MS_NS, SECOND_NS,
@@ -52,6 +57,8 @@ const CACHE_ALIGN_NS: i64 = 60 * SECOND_NS;
 #[derive(Deserialize)]
 pub(crate) struct ForecastQuery {
     metric: Option<String>,
+    service: Option<String>,
+    route: Option<String>,
     target: Option<String>,
     env: Option<String>,
     range: Option<String>,
@@ -59,17 +66,45 @@ pub(crate) struct ForecastQuery {
 }
 
 /// A validated request.
-struct Asked {
-    metric: String,
+pub(super) struct Asked {
+    pub(super) metric: String,
+    pub(super) service: Option<Served>,
     target: Option<String>,
-    envs: Vec<String>,
-    range: String,
+    pub(super) envs: Vec<String>,
+    pub(super) range: String,
     secs: i64,
+    /// Zero, which only the numbers of a service take, asks no model.
     horizon: usize,
 }
 
+impl Asked {
+    pub(super) fn window(&self, now_ns: i64) -> Window {
+        if self.service.is_some() {
+            return window_in_steps(service::step_ns(self.secs), self.secs, now_ns);
+        }
+        window(self.secs, now_ns)
+    }
+
+    /// The definition of the metric, which must be of a service when the
+    /// request names one.
+    pub(super) fn definition(&self, state: &ApiState) -> Result<MetricDef, ApiError> {
+        let defs = tumult_metrics::load_dir(&state.metrics_dir)
+            .map_err(|e| internal(format!("load metrics: {e}")))?;
+        let Some(def) = defs.into_iter().find(|d| d.name == self.metric) else {
+            return Err(not_found(format!("metric {:?} not found", self.metric)));
+        };
+        if self.service.is_some() && !service::is_of_a_service(&def) {
+            return Err(bad_request(format!(
+                "metric {:?} is not a number of a service; ask for it without service",
+                self.metric
+            )));
+        }
+        Ok(def)
+    }
+}
+
 /// `1h` / `6h` / `24h` / `7d` / `14d` / `30d` / `90d` → seconds.
-fn parse_forecast_range(range: &str) -> Option<i64> {
+pub(super) fn parse_forecast_range(range: &str) -> Option<i64> {
     match range {
         "1h" => Some(3_600),
         "6h" => Some(6 * 3_600),
@@ -80,6 +115,12 @@ fn parse_forecast_range(range: &str) -> Option<i64> {
         "90d" => Some(90 * 86_400),
         _ => None,
     }
+}
+
+pub(super) fn invalid_range(range: &str) -> ApiError {
+    bad_request(format!(
+        "invalid range {range:?}; expected 1h|6h|24h|7d|14d|30d|90d"
+    ))
 }
 
 /// The environments the request covers: the one asked for when the
@@ -96,24 +137,26 @@ fn asked_envs(env: Option<String>, principal: &Principal) -> Result<Vec<String>,
     Ok(vec![env])
 }
 
-fn asked(q: ForecastQuery, principal: &Principal) -> Result<Asked, ApiError> {
+pub(super) fn asked(q: ForecastQuery, principal: &Principal) -> Result<Asked, ApiError> {
     let Some(metric) = q.metric.filter(|m| !m.is_empty()) else {
         return Err(bad_request("missing query parameter: metric"));
     };
     let range = q.range.unwrap_or_else(|| "24h".into());
-    let Some(secs) = parse_forecast_range(&range) else {
-        return Err(bad_request(format!(
-            "invalid range {range:?}; expected 1h|6h|24h|7d|14d|30d|90d"
-        )));
+    let secs = parse_forecast_range(&range).ok_or_else(|| invalid_range(&range))?;
+    let service = Served::named(q.service, q.route)?;
+    let (least, usual) = match service {
+        Some(_) => (0, service::horizon(secs)),
+        None => (1, DEFAULT_HORIZON),
     };
-    let horizon = q.horizon.unwrap_or(DEFAULT_HORIZON);
-    if !(1..=MAX_HORIZON).contains(&horizon) {
+    let horizon = q.horizon.unwrap_or(usual);
+    if !(least..=MAX_HORIZON).contains(&horizon) {
         return Err(bad_request(format!(
-            "horizon must be between 1 and {MAX_HORIZON} steps"
+            "horizon must be between {least} and {MAX_HORIZON} steps"
         )));
     }
     Ok(Asked {
         metric,
+        service,
         target: q.target.filter(|t| !t.is_empty()),
         envs: asked_envs(q.env, principal)?,
         range,
@@ -138,17 +181,21 @@ fn first_steps(mut forecast: Forecast, horizon: usize) -> Forecast {
 
 /// The context window on its step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Window {
-    step_ns: i64,
-    from_ns: i64,
-    to_ns: i64,
+pub(super) struct Window {
+    pub(super) step_ns: i64,
+    pub(super) from_ns: i64,
+    pub(super) to_ns: i64,
+}
+
+/// The `secs` up to `now_ns` in the steps of the series contract.
+fn window(secs: i64, now_ns: i64) -> Window {
+    window_in_steps(step_for_window(secs * SECOND_NS), secs, now_ns)
 }
 
 /// The `secs` up to `now_ns`, with the end aligned to the step — and to
 /// [`CACHE_ALIGN_NS`] when the step is finer — so the window, and with it
 /// the cache entry, holds still between alignments.
-fn window(secs: i64, now_ns: i64) -> Window {
-    let step_ns = step_for_window(secs * SECOND_NS);
+pub(super) fn window_in_steps(step_ns: i64, secs: i64, now_ns: i64) -> Window {
     let align = step_ns.max(CACHE_ALIGN_NS);
     let to_ns = (now_ns / align) * align;
     Window {
@@ -163,6 +210,12 @@ fn window(secs: i64, now_ns: i64) -> Window {
 /// that is not in it yet. The window stays put this way, so a chart that
 /// polls reuses the cached forecast and never fits a part of a step.
 fn no_points(asked: &Asked, step_ns: i64) -> String {
+    if let Some(service) = &asked.service {
+        return format!(
+            "no requests to {:?} in the last {}",
+            service.name, asked.range
+        );
+    }
     let step = if step_ns > CACHE_ALIGN_NS {
         "hour"
     } else {
@@ -191,7 +244,7 @@ fn target_table_predicate(table: &str, target: &str, binds: &mut Binds) -> Strin
 }
 
 /// The metric's bucketed series over the window, confined to the asked
-/// environments and target.
+/// environments, target and service.
 fn series_sql(def: &MetricDef, asked: &Asked, window: Window) -> Result<Bound, ApiError> {
     let range = Some((window.from_ns, window.to_ns));
     let mut binds = Binds::new();
@@ -204,19 +257,30 @@ fn series_sql(def: &MetricDef, asked: &Asked, window: Window) -> Result<Bound, A
     if let Some(t) = &asked.target {
         preds.push(target_table_predicate(&def.source_table, t, &mut binds));
     }
-    if preds.is_empty() {
-        return Ok(Bound { sql, binds });
+    if let Some(service) = &asked.service {
+        preds.extend(service.predicates(&mut binds));
     }
-    let table = &def.source_table;
-    let confined = format!("FROM (SELECT * FROM {table} WHERE {})", preds.join(" AND "));
-    let sql = sql.replacen(&format!("FROM {table}"), &confined, 1);
+    let sql = confined(&sql, &def.source_table, &preds);
     Ok(Bound { sql, binds })
+}
+
+/// `sql` over the rows of `table` for which all of `preds` hold.
+pub(super) fn confined(sql: &str, table: &str, preds: &[String]) -> String {
+    if preds.is_empty() {
+        return sql.to_string();
+    }
+    let rows = format!("FROM (SELECT * FROM {table} WHERE {})", preds.join(" AND "));
+    sql.replacen(&format!("FROM {table}"), &rows, 1)
 }
 
 /// The cache key of a series. A JSON array, so a metric, target or
 /// environment holding any separator cannot be read as another series.
-fn series_key(asked: &Asked) -> String {
-    json!([asked.metric, asked.target, asked.envs]).to_string()
+pub(super) fn series_key(asked: &Asked) -> String {
+    let Some(service) = &asked.service else {
+        return json!([asked.metric, asked.target, asked.envs]).to_string();
+    };
+    let of = [Some(&service.name), service.route.as_ref()];
+    json!([asked.metric, asked.target, asked.envs, of]).to_string()
 }
 
 /// The rows a cache lookup accepts: the sidecar's (it names its own
@@ -286,36 +350,81 @@ struct CacheQuery {
     horizon: usize,
 }
 
-/// The series over the window and the cached forecast fitted on exactly
-/// that window, when there is one. A lookup that fails is a miss.
-async fn load(
+/// What the lake holds for a request.
+pub(super) struct Loaded {
+    pub(super) series: RegularSeries,
+    cached: Option<ForecastRow>,
+    /// The runs in the time and the environments of a service, oldest first.
+    /// None for a metric that is not of a service.
+    pub(super) runs: Vec<RunTime>,
+}
+
+/// The series of `def` over the window, and the runs of that time when it is
+/// of a service.
+pub(super) async fn load(
     state: &ApiState,
-    sql: Bound,
+    def: &MetricDef,
+    asked: &Asked,
     window: Window,
-    cache: CacheQuery,
-) -> Result<(RegularSeries, Option<ForecastRow>), ApiError> {
+) -> Result<Loaded, ApiError> {
+    load_with(state, def, asked, window, None).await
+}
+
+/// [`load`], and the cached forecast fitted on exactly that window when
+/// `cache` asks for one and there is one. A lookup that fails is a miss.
+async fn load_with(
+    state: &ApiState,
+    def: &MetricDef,
+    asked: &Asked,
+    window: Window,
+    cache: Option<CacheQuery>,
+) -> Result<Loaded, ApiError> {
+    let sql = series_sql(def, asked, window)?;
+    let runs_of = asked.service.is_some().then(|| asked.envs.clone());
+    let is_rate = asked.service.is_some() && matches!(def.measure, Measure::PerSecond);
     with_reader(&state.db_path, move |reader| {
         let rows = bound_rows(reader, &sql)?;
-        let series = resample(&points(&rows), window.from_ns, window.to_ns, window.step_ns);
-        let lookup = ForecastLookup {
-            series_key: &cache.key,
-            model: cache.model,
-            step_ns: series.step_ns,
-            horizon: i64::try_from(fitted_horizon(cache.horizon)).unwrap_or_default(),
-            context_start_ns: series.start_ns,
-            context_end_ns: series.end_ns(),
+        let mut series = resample(&points(&rows), window.from_ns, window.to_ns, window.step_ns);
+        if is_rate {
+            service::fill_quiet_steps(&mut series.values);
+        }
+        let runs = match runs_of {
+            Some(envs) => reader
+                .run_times(&envs, window.from_ns, window.to_ns)
+                .map_err(|e| e.to_string())?,
+            None => Vec::new(),
         };
-        let cached = reader.latest_forecast(&lookup).unwrap_or_else(|e| {
-            tracing::warn!(
-                error.type = "cache_lookup",
-                error.message = %e,
-                "forecast cache lookup failed; fitting afresh"
-            );
-            None
-        });
-        Ok((series, cached))
+        let cached = cache.and_then(|cache| lookup(reader, &series, &cache));
+        Ok(Loaded {
+            series,
+            cached,
+            runs,
+        })
     })
     .await
+}
+
+fn lookup(
+    reader: &tumult_lake::Reader,
+    series: &RegularSeries,
+    cache: &CacheQuery,
+) -> Option<ForecastRow> {
+    let lookup = ForecastLookup {
+        series_key: &cache.key,
+        model: cache.model,
+        step_ns: series.step_ns,
+        horizon: i64::try_from(fitted_horizon(cache.horizon)).unwrap_or_default(),
+        context_start_ns: series.start_ns,
+        context_end_ns: series.end_ns(),
+    };
+    reader.latest_forecast(&lookup).unwrap_or_else(|e| {
+        tracing::warn!(
+            error.type = "cache_lookup",
+            error.message = %e,
+            "forecast cache lookup failed; fitting afresh"
+        );
+        None
+    })
 }
 
 /// Insert `row`, then keep its series at the row cap and delete a batch
@@ -365,13 +474,16 @@ async fn fresh(
     state: &ApiState,
     asked: &Asked,
     key: &str,
-    series: &RegularSeries,
+    loaded: &Loaded,
 ) -> Result<Answer, ApiError> {
-    if !series.values.iter().any(|v| v.is_finite()) {
-        return Err(not_found(no_points(asked, series.step_ns)));
-    }
+    let series = &loaded.series;
+    let context = service::usual(
+        &series.values,
+        &service::steps_of(&loaded.runs, series),
+        MIN_HISTORY,
+    );
     let fitted = fitted_horizon(asked.horizon);
-    let produced = produce(state, key, &series.values, fitted, None)
+    let produced = produce(state, key, &context, fitted, None)
         .await
         .map_err(|e| internal(e.to_string()))?;
     let row = row_from_forecast(key, series, &produced.forecast, now_ns());
@@ -385,15 +497,21 @@ async fn fresh(
 
 fn body(
     asked: &Asked,
-    description: Option<&str>,
+    def: &MetricDef,
     window: Window,
     series: &RegularSeries,
-    answer: &Answer,
+    answer: Option<&Answer>,
 ) -> Value {
-    let forecast = &answer.forecast;
+    let chart = match answer {
+        Some(answer) => chart_series(series, &answer.forecast, series.len()),
+        None => json!({ "ts": series.ts_ms(), "observed": nullable(&series.values) }),
+    };
     json!({
         "metric": asked.metric,
-        "description": description,
+        "description": def.description,
+        "unit": def.unit,
+        "service": asked.service.as_ref().map(|service| &service.name),
+        "route": asked.service.as_ref().and_then(|service| service.route.as_ref()),
         "target": asked.target,
         "env": asked.envs,
         "range": asked.range,
@@ -403,56 +521,61 @@ fn body(
         "to_ns": window.to_ns,
         "from_ms": window.from_ns / MS_NS,
         "to_ms": window.to_ns / MS_NS,
-        "series": chart_series(series, forecast, series.len()),
-        "forecast": {
+        "series": chart,
+        "forecast": answer.map(|Answer { forecast, .. }| json!({
             "levels": forecast.levels,
             "quantiles": forecast.quantiles.iter().map(|row| nullable(row)).collect::<Vec<_>>(),
             "context_points": forecast.context_points,
             "insufficient_history": forecast.insufficient_history,
             "degenerate_band": forecast.degenerate_band,
-        },
-        "provenance": provenance_json(forecast, answer.fallback_reason),
-        "cached": answer.cached,
+        })),
+        "provenance": answer.map(|a| provenance_json(&a.forecast, a.fallback_reason)),
+        "cached": answer.is_some_and(|answer| answer.cached),
     })
 }
 
-/// `GET /api/forecast?metric=&target=&env=&range=&horizon=`.
+/// `GET /api/forecast?metric=&service=&route=&target=&env=&range=&horizon=`.
 pub(crate) async fn forecast(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
     Query(q): Query<ForecastQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let asked = asked(q, &principal)?;
-    let defs = tumult_metrics::load_dir(&state.metrics_dir)
-        .map_err(|e| internal(format!("load metrics: {e}")))?;
-    let Some(def) = defs.iter().find(|d| d.name == asked.metric) else {
-        return Err(not_found(format!("metric {:?} not found", asked.metric)));
-    };
-    let window = window(asked.secs, now_ns());
-    let sql = series_sql(def, &asked, window)?;
+    let def = asked.definition(&state)?;
+    let window = asked.window(now_ns());
     let skip_reason = sidecar_skip_reason(&state);
     let key = series_key(&asked);
-    let cache = CacheQuery {
+    let cache = (asked.horizon != 0).then(|| CacheQuery {
         key: key.clone(),
         model: cache_filter(state.forecast_client().is_some() && skip_reason.is_none()),
         horizon: asked.horizon,
-    };
-    let (series, cached) = load(&state, sql, window, cache).await?;
+    });
+    let mut loaded = load_with(&state, &def, &asked, window, cache).await?;
+    let cached = loaded.cached.take();
+    if cached.is_none() && !loaded.series.values.iter().any(|v| v.is_finite()) {
+        return Err(not_found(no_points(&asked, window.step_ns)));
+    }
+    if asked.horizon == 0 {
+        return Ok(Json(body(&asked, &def, window, &loaded.series, None)));
+    }
     telemetry::cache_lookup(cached.is_some());
-    let answer = match cached {
+    let mut answer = match cached {
         Some(row) => Answer {
             forecast: first_steps(forecast_from_row(&row), asked.horizon),
             fallback_reason: skip_reason,
             cached: true,
         },
-        None => fresh(&state, &asked, &key, &series).await?,
+        None => fresh(&state, &asked, &key, &loaded).await?,
     };
+    if asked.service.is_some() {
+        service::keep_possible(&mut answer.forecast, def.unit);
+    }
     Ok(Json(body(
         &asked,
-        def.description.as_deref(),
+        &def,
         window,
-        &series,
-        &answer,
+        &loaded.series,
+        Some(&answer),
     )))
 }
 
@@ -462,8 +585,9 @@ pub(crate) async fn forecast(
 pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../metrics");
     let defs = tumult_metrics::load_dir(&shipped).expect("the shipped metrics");
-    let asked = Asked {
+    let asked = |service| Asked {
         metric: String::new(),
+        service,
         target: Some("checkout".to_string()),
         envs: vec!["prod".to_string()],
         range: "24h".to_string(),
@@ -477,9 +601,13 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
     };
     defs.iter()
         .map(|def| {
+            let service = service::is_of_a_service(def).then(|| Served {
+                name: "demo-app".to_string(),
+                route: Some("GET /orders".to_string()),
+            });
             tumult_test_utils::sql_corpus::Statement::new(
                 format!("{}:series_sql({})", file!(), def.name),
-                series_sql(def, &asked, window()).expect("the SQL of a shipped metric"),
+                series_sql(def, &asked(service), window()).expect("the SQL of a shipped metric"),
             )
         })
         .collect()
@@ -494,11 +622,22 @@ mod tests {
     fn asked_for(metric: &str, target: Option<&str>, envs: &[&str]) -> Asked {
         Asked {
             metric: metric.into(),
+            service: None,
             target: target.map(str::to_owned),
             envs: envs.iter().map(|e| (*e).to_string()).collect(),
             range: "24h".into(),
             secs: 86_400,
             horizon: 1,
+        }
+    }
+
+    fn of_service(metric: &str, name: &str, route: Option<&str>, envs: &[&str]) -> Asked {
+        Asked {
+            service: Some(Served {
+                name: name.into(),
+                route: route.map(str::to_owned),
+            }),
+            ..asked_for(metric, None, envs)
         }
     }
 
@@ -557,6 +696,9 @@ mod tests {
             asked_for("m", None, &["a", "b"]),
             asked_for("m", Some(""), &["b"]),
             asked_for("m", None, &["b"]),
+            of_service("m", "a", None, &["b"]),
+            of_service("m", "a", Some("b"), &[]),
+            of_service("m", "a\",\"b", None, &[]),
         ];
         let mut keys: Vec<String> = hostile.iter().map(series_key).collect();
         keys.push(plain);

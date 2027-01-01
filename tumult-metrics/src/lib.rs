@@ -89,10 +89,13 @@ pub enum Measure {
     /// `quantile_cont(column, quantile)` — e.g. the p95 of a duration is
     /// the quantile 0.95.
     Quantile { column: String, quantile: f64 },
+    /// The rows of the time that is asked for, per second of it.
+    PerSecond,
 }
 
 /// What the value of a metric measures. It says how to show the value: a
-/// duration with its unit, a ratio as a percentage, a count as it is.
+/// duration with its unit, a ratio as a percentage, a count as it is, a
+/// rate as so many a second.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Unit {
@@ -100,6 +103,7 @@ pub enum Unit {
     Nanoseconds,
     Ratio,
     Count,
+    PerSecond,
 }
 
 /// A semantic metric definition, one per YAML file.
@@ -121,6 +125,9 @@ pub struct MetricDef {
     /// Optional metric-level equality filter.
     #[serde(default)]
     pub condition: Option<Condition>,
+    /// Rows to leave out: each one for which any of these holds.
+    #[serde(default)]
+    pub exclude: Vec<Condition>,
 }
 
 fn default_time_col() -> String {
@@ -193,9 +200,16 @@ fn render_term(term: &Term, binds: &mut Binds) -> Result<String, MetricsError> {
     })
 }
 
-fn render_measure(measure: &Measure, binds: &mut Binds) -> Result<String, MetricsError> {
+/// The aggregate of `measure`. `length_ns` is the SQL of how many
+/// nanoseconds one value covers.
+fn render_measure(
+    measure: &Measure,
+    length_ns: &str,
+    binds: &mut Binds,
+) -> Result<String, MetricsError> {
     Ok(match measure {
         Measure::Count => "COUNT(*)".to_string(),
+        Measure::PerSecond => format!("COUNT(*) * 1e9 / NULLIF({length_ns}, 0)"),
         Measure::Sum { column } => {
             check_ident(column)?;
             format!("SUM({column})")
@@ -222,6 +236,28 @@ fn render_measure(measure: &Measure, binds: &mut Binds) -> Result<String, Metric
     })
 }
 
+/// The predicates of the rows of `def` in `time_range`.
+fn render_rows(
+    def: &MetricDef,
+    time_range: Option<(i64, i64)>,
+    binds: &mut Binds,
+) -> Result<Vec<String>, MetricsError> {
+    let mut wheres = Vec::new();
+    if let Some(cond) = &def.condition {
+        wheres.push(render_condition(cond, binds)?);
+    }
+    for left_out in &def.exclude {
+        check_ident(&left_out.column)?;
+        let literal = render_literal(&left_out.equals, binds)?;
+        wheres.push(format!("{} IS DISTINCT FROM {literal}", left_out.column));
+    }
+    if let Some((start, end)) = time_range {
+        wheres.push(format!("{} >= {start}", def.time_col));
+        wheres.push(format!("{} < {end}", def.time_col));
+    }
+    Ok(wheres)
+}
+
 /// Validate every identifier in a definition (also called by `load_dir`).
 pub fn validate(def: &MetricDef) -> Result<(), MetricsError> {
     check_ident(&def.name)?;
@@ -231,10 +267,8 @@ pub fn validate(def: &MetricDef) -> Result<(), MetricsError> {
         check_ident(dim)?;
     }
     let mut binds = Binds::new();
-    render_measure(&def.measure, &mut binds)?; // validates measure internals
-    if let Some(cond) = &def.condition {
-        render_condition(cond, &mut binds)?;
-    }
+    render_measure(&def.measure, "1", &mut binds)?; // validates measure internals
+    render_rows(def, None, &mut binds)?;
     Ok(())
 }
 
@@ -260,21 +294,19 @@ pub fn to_sql(
         dims.push((*dim).to_string());
     }
 
-    let measure_sql = render_measure(&def.measure, binds)?;
+    // With no time range the rows cover the time from the first to the last.
+    let length_ns = time_range.map_or_else(
+        || format!("(MAX({0}) - MIN({0}))", def.time_col),
+        |(start, end)| (end - start).to_string(),
+    );
+    let measure_sql = render_measure(&def.measure, &length_ns, binds)?;
     let select_dims = if dims.is_empty() {
         String::new()
     } else {
         format!("{}, ", dims.join(", "))
     };
 
-    let mut wheres = Vec::new();
-    if let Some(cond) = &def.condition {
-        wheres.push(render_condition(cond, binds)?);
-    }
-    if let Some((start, end)) = time_range {
-        wheres.push(format!("{} >= {start}", def.time_col));
-        wheres.push(format!("{} < {end}", def.time_col));
-    }
+    let wheres = render_rows(def, time_range, binds)?;
     let where_sql = if wheres.is_empty() {
         String::new()
     } else {
@@ -295,6 +327,11 @@ pub fn to_sql(
         "SELECT {select_dims}{measure_sql} AS value\nFROM {}{where_sql}{group_sql}",
         def.source_table
     ))
+}
+
+/// `ns` nanoseconds, bound in `binds`.
+fn bound_ns(ns: i64, binds: &mut Binds) -> String {
+    format!("CAST({} AS BIGINT)", binds.text(&ns.to_string()))
 }
 
 /// Compile a definition into a **time-bucketed series** SQL: the same measure
@@ -328,20 +365,17 @@ pub fn to_sql_bucketed(
         check_ident(dim)?;
         dims.push((*dim).to_string());
     }
-    let measure_sql = render_measure(&def.measure, binds)?;
+    let length_ns = match def.measure {
+        Measure::PerSecond => bound_ns(bucket_ns, binds),
+        _ => String::new(),
+    };
+    let measure_sql = render_measure(&def.measure, &length_ns, binds)?;
     let select_dims = if dims.is_empty() {
         String::new()
     } else {
         format!(", {}", dims.join(", "))
     };
-    let mut wheres = Vec::new();
-    if let Some(cond) = &def.condition {
-        wheres.push(render_condition(cond, binds)?);
-    }
-    if let Some((start, end)) = time_range {
-        wheres.push(format!("{} >= {start}", def.time_col));
-        wheres.push(format!("{} < {end}", def.time_col));
-    }
+    let wheres = render_rows(def, time_range, binds)?;
     let where_sql = if wheres.is_empty() {
         String::new()
     } else {
@@ -356,7 +390,7 @@ pub fn to_sql_bucketed(
             dims.join(", ")
         )
     };
-    let width = format!("CAST({} AS BIGINT)", binds.text(&bucket_ns.to_string()));
+    let width = bound_ns(bucket_ns, binds);
     Ok(format!(
         "SELECT ({} // {width}) * {width} // 1000000000 AS bucket_s{select_dims}, \
          {measure_sql} AS value\nFROM {}{where_sql}{group_sql}",
@@ -697,6 +731,7 @@ measure: { type: count_distinct, column: target_system }
             dimensions: Vec::new(),
             time_col: "ts_ns".into(),
             condition: None,
+            exclude: Vec::new(),
         }
     }
 
@@ -800,6 +835,9 @@ measure: { type: quantile, column: duration_ns, quantile: 0.95 }
                 ("experiment_duration_s", Some(Unit::Seconds)),
                 ("hypothesis_pass_rate", Some(Unit::Ratio)),
                 ("mttr", Some(Unit::Seconds)),
+                ("service_answer_time_p95", Some(Unit::Nanoseconds)),
+                ("service_error_share", Some(Unit::Ratio)),
+                ("service_requests_per_second", Some(Unit::PerSecond)),
             ]
         );
         for metric in &metrics {
@@ -823,6 +861,71 @@ measure: { type: quantile, column: duration_ns, quantile: 0.95 }
             "{sql}"
         );
         assert_eq!(p95.unit, Some(Unit::Nanoseconds));
+    }
+
+    fn rate_def() -> MetricDef {
+        serde_yaml::from_str(
+            r#"
+name: requests
+source_table: spans
+measure: { type: per_second }
+condition: { column: span_kind, equals: "Server" }
+exclude:
+  - { column: service_name, equals: "tumult" }
+  - { column: service_name, equals: "tumultd" }
+"#,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_rate_is_the_rows_over_the_time_that_is_asked_for() {
+        let mut binds = Binds::new();
+        let sql = to_sql(&rate_def(), &[], Some((10, 30)), &mut binds).unwrap();
+        assert_eq!(
+            sql,
+            "SELECT COUNT(*) * 1e9 / NULLIF(20, 0) AS value\nFROM spans\n\
+             WHERE span_kind = $1\n  \
+             AND service_name IS DISTINCT FROM $2\n  \
+             AND service_name IS DISTINCT FROM $3\n  \
+             AND ts_ns >= 10\n  AND ts_ns < 30"
+        );
+        assert_eq!(binds.params(), ["Server", "tumult", "tumultd"]);
+
+        let sql = to_sql(&rate_def(), &[], None, &mut Binds::new()).unwrap();
+        assert!(
+            sql.contains("NULLIF((MAX(ts_ns) - MIN(ts_ns)), 0)"),
+            "{sql}"
+        );
+    }
+
+    #[test]
+    fn a_rate_in_buckets_is_over_the_width_of_a_bucket() {
+        let mut binds = Binds::new();
+        let sql = to_sql_bucketed(&rate_def(), 60, &[], None, &mut binds).unwrap();
+        assert!(
+            sql.contains("COUNT(*) * 1e9 / NULLIF(CAST($1 AS BIGINT), 0) AS value"),
+            "{sql}"
+        );
+        assert_eq!(binds.params()[0], "60");
+    }
+
+    #[test]
+    fn the_columns_that_are_left_out_are_checked_like_every_identifier() {
+        let def: MetricDef = serde_yaml::from_str(
+            r#"
+name: evil
+source_table: spans
+measure: { type: per_second }
+exclude: [{ column: "1; DROP TABLE spans", equals: "x" }]
+"#,
+        )
+        .unwrap();
+
+        assert!(matches!(
+            validate(&def),
+            Err(MetricsError::InvalidIdentifier(_))
+        ));
     }
 
     #[test]

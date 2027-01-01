@@ -1,4 +1,4 @@
-// The panel of odd behaviour on the page Performance: how an odd time, a
+// The panel of odd behaviour on the page Metrics: how an odd time, a
 // forecast and a series with too little history read. Plain words come first,
 // then the numbers. A name comes from another tool and stays text.
 
@@ -51,7 +51,7 @@ export function oddTitle(odd: OddHours): string {
 export function oddNumbers(odd: OddHours): string {
     const value = (of: number) => seriesValue(odd.series, of);
     const spread = Math.round(odd.spread * 100);
-    return `${value(odd.value)}, where ${value(odd.usual)} is usual at this hour of the week. A typical hour is about ${spread} % off.`;
+    return `${value(odd.value)}, where ${value(odd.usual)} was usual at this hour in the weeks before. A typical hour is about ${spread} % off.`;
 }
 
 /** A day as a person writes it. The day of a forecast is one of UTC. */
@@ -111,4 +111,29 @@ export function comparedText(answer: OddBehaviour): string | null {
 export function missingText(row: OutsideSeries & { hours_missing: number }): string {
     const days = Math.ceil(row.hours_missing / HOURS_OF_A_DAY);
     return `${row.service}, ${seriesName(row.series)}: ${days} more day${days === 1 ? '' : 's'}`;
+}
+
+/** The model that predicted what a limit says, or `null` when the last day is
+    past it already: that was measured. */
+export const limitModel = ({ model, reach }: SeriesAhead): string | null =>
+    reach?.state === 'past' ? null : model;
+
+/** The model that predicted what `attentionText` begins with, or `null`. */
+export function attentionModel(answer: OddBehaviour): string | null {
+    const [limit] = urgent(answer.ahead);
+    return limit ? limitModel(limit) : null;
+}
+
+/** What needs attention, in one line: the first thing, and how many more there
+    are. `null` when all is as usual. */
+export function attentionText(answer: OddBehaviour): string | null {
+    const limits = urgent(answer.ahead);
+    const count = limits.length + answer.odd_total;
+    const [limit] = limits;
+    const [odd] = answer.odd;
+    const first = limit ? aheadTitle(limit) : odd ? oddTitle(odd) : null;
+    if (first === null) return null;
+    const rest = count > 1 ? `, and ${count - 1} more` : '';
+    const madeUp = [...limits, ...answer.odd].every((row) => row.made_up);
+    return `${first}${rest}.${madeUp ? ' These numbers are made up for this demo.' : ''}`;
 }

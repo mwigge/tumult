@@ -75,18 +75,26 @@ go to the traces of the same range.
 
 ### Metrics
 
-Route `/metrics`. How did one metric move during the runs?
+Route `/metrics`. How fast does my service answer, where is that heading, and
+did a test push it out of the expected band?
+
+![The panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up](../images/3.1.4/screenshots/odd-behaviour.png)
 
 ![Metrics](../images/3.0/screenshots/metrics.png)
 
 | Part | What it shows | Data from |
 |---|---|---|
+| Odd behaviour and limits | Which services are not as usual or will reach a limit. Not shown when no [connected tool](../operate/connect-your-tools.md) sends hourly numbers. A demo shows [three made-up services](../guides/odd-behaviour.md#see-it-in-the-demo). See [See odd behaviour early](../guides/odd-behaviour.md) | `GET /api/odd-behaviour`; `outside_series_hourly` |
+| Your services | The answer time (p95), the requests a second and the share of errors of a service or one of its routes, from its server spans. The spans of Tumult do not count | `GET /api/metrics/services`, `GET /api/forecast`; [`spans`](../operate/lake-tables.md#telemetry) |
+| Show forecast | After the line "now" the chart goes on as dashes, with a band that holds 8 of 10 readings. A sign at each predicted number names the model that made it. See [Forecasting](../guides/forecasting.md#the-numbers-of-a-service) | `GET /api/forecast` |
+| What the service did while a test ran | Five runs in the time, each with the band from the readings before it: those that left the band, then the newest. **Look closer** shows the time around the first | `GET /api/forecast/runs` |
 | Metric picker | Every metric the lake holds | `GET /api/metrics/catalog`; [`metric_sums`, `metric_gauges`, `metric_histograms`](../operate/lake-tables.md#telemetry) |
 | Chart | One metric as a line, area or bar chart, grouped by an attribute if you like, in buckets of `5m`, `1h` or `1d` | `GET /api/metrics/query` |
-| Run windows | The windows of the runs on top of the chart. The line at the start of a run is solid for a pass, dashed for a fail and dotted for no evidence | `GET /api/experiments/windows`; [`experiment_runs`](../operate/lake-tables.md#the-views) |
+| Tests in the chart | A thin line where a test began: solid for a pass, dashed for a fail and dotted for no evidence. Tests close together are one line with their count | `GET /api/experiments/windows`; [`experiment_runs`](../operate/lake-tables.md#the-views) |
 
-- **API:** `GET /api/metrics/catalog`, `GET /api/metrics/query`,
-  `GET /api/experiments/windows`.
+- **API:** `GET /api/odd-behaviour`, `GET /api/metrics/services`,
+  `GET /api/forecast`, `GET /api/forecast/runs`, `GET /api/metrics/catalog`,
+  `GET /api/metrics/query`, `GET /api/experiments/windows`.
 
 ### Ask
 

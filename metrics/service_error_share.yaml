@@ -1,0 +1,23 @@
+# The share of the requests to a service that ended in an error. A request is
+# a server span of the service, and OpenTelemetry marks the span of an answer
+# with a 5xx status as an error.
+# Tumult's own spans are left out: a run is not traffic of your service. If you
+# give a part of Tumult another OTEL_SERVICE_NAME, add that name here.
+name: service_error_share
+description: The share of the requests to a service that ended in an error.
+unit: ratio
+source_table: spans
+time_col: ts_ns
+measure:
+  type: rate
+  num:
+    column: "*"
+    condition: { column: status_code, equals: "Error" }
+  den:
+    column: "*"
+dimensions: [service_name]
+condition: { column: span_kind, equals: "Server" }
+exclude:
+  - { column: service_name, equals: "tumult" }
+  - { column: service_name, equals: "tumult-mcp" }
+  - { column: service_name, equals: "tumultd" }

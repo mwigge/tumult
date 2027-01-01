@@ -909,7 +909,8 @@ mod tests {
                 100.0 + f64::from(u8::try_from((state >> 56) & 0x0f).unwrap_or(0)) * 0.5
             })
             .collect();
-        values.extend([160.0, 170.0, 165.0, 120.0, 101.0, 100.0, 101.0, 100.0]);
+        // Back in the middle of what it was, which is 100 to 107.5.
+        values.extend([160.0, 170.0, 165.0, 120.0, 103.0, 104.0, 102.5, 104.0]);
         let impact = counterfactual(
             &HoltWinters::new(),
             &values,

@@ -20,6 +20,7 @@
     import type { OddBehaviour } from '#lib/types.js';
     import Badge from './Badge.svelte';
     import Panel from './Panel.svelte';
+    import SourceBadge from './SourceBadge.svelte';
     import State from './State.svelte';
 
     const SPACED = 'margin-bottom: var(--space-4)';
@@ -59,6 +60,7 @@
                     <strong>{aheadTitle(ahead)}</strong>
                     <span class="dim">{where(ahead)}</span>
                     <p>
+                        <SourceBadge model={ahead.model} />
                         Slowest hour of a day in the next 7 days: {aheadNumbers(ahead)}. The limit
                         is the SLO
                         <a href={`/slos/${encodeURIComponent(ahead.limit?.slo ?? '')}`}>
@@ -73,7 +75,10 @@
                     <span class="dim">
                         {fmtTs(odd.from_ns)} to {fmtTs(odd.to_ns)}, {where(odd)}
                     </span>
-                    <p>{oddNumbers(odd)}</p>
+                    <p>
+                        {#if !odd.made_up}<SourceBadge model={null} />{/if}
+                        {oddNumbers(odd)}
+                    </p>
                     {#if odd.runs.length > 0}
                         <p class="dim" data-testid="odd-runs">
                             Tumult ran in the same time, which does not say that it was the cause:
@@ -124,7 +129,10 @@
                                     <td>{row.service}</td>
                                     <td>{row.environment}</td>
                                     <td>{seriesName(row.series)}</td>
-                                    <td>{aheadNumbers(row)}</td>
+                                    <td>
+                                        {aheadNumbers(row)}
+                                        <SourceBadge model={row.model} />
+                                    </td>
                                     <td>{row.limit ? aheadTitle(row) : 'no SLO sets one'}</td>
                                 </tr>
                             {/each}

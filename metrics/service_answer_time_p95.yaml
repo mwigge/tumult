@@ -1,0 +1,20 @@
+# How fast a service answers: 95 of 100 requests are answered within this
+# time. A request is a server span of the service. The duration of a span is
+# kept in nanoseconds.
+# Tumult's own spans are left out: a run is not traffic of your service. If you
+# give a part of Tumult another OTEL_SERVICE_NAME, add that name here.
+name: service_answer_time_p95
+description: The time within which a service answers 95 of 100 requests.
+unit: nanoseconds
+source_table: spans
+time_col: ts_ns
+measure:
+  type: quantile
+  column: duration_ns
+  quantile: 0.95
+dimensions: [service_name]
+condition: { column: span_kind, equals: "Server" }
+exclude:
+  - { column: service_name, equals: "tumult" }
+  - { column: service_name, equals: "tumult-mcp" }
+  - { column: service_name, equals: "tumultd" }

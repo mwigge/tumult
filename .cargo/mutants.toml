@@ -180,4 +180,10 @@ exclude_re = [
     # `<=` differs at one instant only, and the pause is how often a reader
     # looks whether the writer is done: neither changes who goes first.
     "tumult-lake/src/lake_lock\\.rs.*replace (< with <=|/ with \\*) in let_a_writer_go_first",
+    # The sum of the least squares is the same when only one of the two factors
+    # is centred: what the other adds sums up to nothing. The line pins it.
+    "tumult-forecast/src/holt_winters\\.rs:349:.*replace - with \\+ in fit_line",
+    # `<=` differs only when two fits explain a series exactly as well. A
+    # constant one can do that, and both then go on with that constant.
+    "tumult-forecast/src/holt_winters\\.rs.*replace < with <= in best_fit",
 ]

@@ -66,6 +66,8 @@
 //! * `GET /api/metrics/query?name=&group_by=&range=&interval=` — bucketed
 //!   series for one raw metric (sums → SUM, gauges → AVG, histograms →
 //!   avg plus an interpolated p95), optionally split by an attribute key.
+//! * `GET /api/metrics/services?range=` — the services that answered
+//!   requests, each with its environments and routes, in the caller's scope.
 //! * `GET /api/topology?range=` — service/target call graph, kept as a
 //!   compatibility view of the Star Map: nodes from `service_name` and the
 //!   target system of the naming contract (ids as on the Star Map),
@@ -251,6 +253,11 @@
 //!   model's provenance in the body and the result cached in the lake's
 //!   `forecasts` table per series, model, step, horizon and context window.
 //!   `degenerate_band` marks a band that had no width and was floored.
+//!   With `service=` (and `route=`) it is a number of one service, in steps
+//!   that a chart can show, and `horizon=0` gives its readings alone.
+//! * `GET /api/forecast/runs?metric=&service=&route=&env=&range=` — the
+//!   newest runs in that time, each with the band expected from the readings
+//!   before it and what the readings in its time did.
 //! * `GET /api/runs/{id}/impact` — the run's counterfactual: each probe's
 //!   samples against what the metric would have done without the fault
 //!   (forecast forward from pre-fault samples, or backcast from the post
@@ -849,6 +856,7 @@ fn routes() -> Router<ApiState> {
         .route("/api/traces/{id}", get(trace_detail))
         .route("/api/metrics/catalog", get(metrics_catalog))
         .route("/api/metrics/query", get(metrics_query))
+        .route("/api/metrics/services", get(forecast::services))
         .route(
             "/api/topology",
             get(topology)
@@ -911,6 +919,7 @@ fn routes() -> Router<ApiState> {
             post(handlers::alerts::suggestions::put_away),
         )
         .route("/api/forecast", get(forecast::forecast))
+        .route("/api/forecast/runs", get(forecast::forecast_runs))
         .route("/api/runs/{id}/impact", get(forecast::run_impact))
         .route(
             "/api/otel/conformance",

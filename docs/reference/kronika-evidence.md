@@ -29,9 +29,10 @@ Route `/`. How did the runs of the last day or weeks go?
 
 | Part | What it shows | Data from |
 |---|---|---|
+| Line above the cards | The first service that is not as usual or [will reach a limit](../guides/odd-behaviour.md), and how many more. Not shown when there is none | `GET /api/odd-behaviour` |
 | Cards | Five counts of the runs that started in the range, with the change against the range before | `GET /api/overview`; [`run_roots`, `run_completions`](../operate/lake-tables.md#the-views), [`spans`](../operate/lake-tables.md#telemetry) |
 | Runs per day | At `24h`, one bar a day split by outcome. The failed part has stripes. At `7d` and `14d`, a calendar coloured by the number of runs a day | `GET /api/overview` |
-| Fault injections | A pie of fault steps by kind and plugin | `GET /api/overview` |
+| Fault injections | A ring of fault steps by kind and plugin, with the count and share of each | `GET /api/overview` |
 | Target systems | The ten targets with the most runs, with the run pass rate of each | `GET /api/overview` |
 
 | Card | What it counts |
@@ -54,7 +55,7 @@ Route `/`. How did the runs of the last day or weeks go?
   better. More or fewer experiments are neither.
 - A run is on the target list when its experiment names its target.
 
-- **API:** `GET /api/overview`.
+- **API:** `GET /api/overview`, `GET /api/odd-behaviour`.
 
 ### Resilience
 
@@ -144,23 +145,21 @@ The recovery part of the resilience score reads the same facts:
 
 Route `/performance`. Did a new version of a target get slower? Read
 [Performance regression](../guides/performance-regression.md) for how a
-verdict is made.
+verdict is made. What is not as usual is on the page
+[Metrics](kronika-telemetry.md#metrics).
 
 ![Performance: the stored verdicts of one target](../images/3.0/screenshots/performance-verdicts.png)
 
-![The panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up](../images/3.1.4/screenshots/odd-behaviour.png)
-
 | Part | What it shows | Data from |
 |---|---|---|
-| Odd behaviour and limits | Which services are not as usual or will reach a limit. Not shown when no [connected tool](../operate/connect-your-tools.md) sends hourly numbers. A demo shows [three made-up services](../guides/odd-behaviour.md#see-it-in-the-demo). See [See odd behaviour early](../guides/odd-behaviour.md) | `GET /api/odd-behaviour`; `outside_series_hourly` |
 | Target picker | The targets with runs | `GET /api/perf`; [`run_roots`](../operate/lake-tables.md#the-views) |
 | Verdict | Two versions, the difference at the compared quantile with its confidence interval | `GET /api/perf/{target}`; [`load_results`, `probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence), [`service_version_sightings`](../operate/lake-tables.md#telemetry) |
 | Distribution and tables | The latency of each `service.version` of the target in one environment | `GET /api/perf/{target}` |
 | Stored verdicts | The verdicts an operator stored | `GET /api/perf/{target}`; [`perf_verdicts`](../operate/lake-tables.md#analysis) |
 | Store a verdict | Keeps the verdict on show (Operator) | `POST /api/perf/{target}/verdicts`; writes `perf_verdicts` |
 
-- **API:** `GET /api/odd-behaviour`, `GET /api/perf`,
-  `GET /api/perf/{target}`, `POST /api/perf/{target}/verdicts`.
+- **API:** `GET /api/perf`, `GET /api/perf/{target}`,
+  `POST /api/perf/{target}/verdicts`.
 
 ### Scores
 

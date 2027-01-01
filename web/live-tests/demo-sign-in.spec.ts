@@ -1,6 +1,6 @@
 // The sign-in of the demo in the browser, against a real daemon: the page
 // says the name and the password, and they open the door with no change. Then
-// the page Performance has something to show, although no tool is connected.
+// the page Metrics has something to show, although no tool is connected.
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
@@ -49,10 +49,10 @@ test('a person signs in to a new demo with what the page says, and changes nothi
     await expect(page.locator('.user-chip .username')).toHaveText('carol');
 });
 
-test('the page Performance of a new demo shows what is odd, and says that it is made up', async ({
+test('the page Metrics of a new demo shows what is odd, and says that it is made up', async ({
     page,
 }, info) => {
-    await page.goto(`${daemon.base}/login?next=${encodeURIComponent('/performance')}`);
+    await page.goto(`${daemon.base}/login?next=${encodeURIComponent('/metrics')}`);
     await page.getByLabel('Username').fill('admin');
     await page.getByLabel('Password', { exact: true }).fill('admin');
     await page.getByRole('button', { name: 'Sign in' }).click();
@@ -81,9 +81,9 @@ test('the page Performance of a new demo shows what is odd, and says that it is 
     const odd = page.getByTestId('odd-time');
     await expect(odd).toHaveCount(1);
     await expect(odd).toContainText('made-up-shop answered slower than usual');
-    await page.screenshot({ path: info.outputPath('performance-1440.png'), fullPage: true });
+    await page.screenshot({ path: info.outputPath('metrics-1440.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.screenshot({ path: info.outputPath('performance-390.png'), fullPage: true });
+    await page.screenshot({ path: info.outputPath('metrics-390.png'), fullPage: true });
 
     await page.getByRole('link', { name: 'made-up-search-speed' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Made up');

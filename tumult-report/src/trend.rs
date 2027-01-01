@@ -52,7 +52,7 @@ pub(crate) fn point_of(row: &Value) -> Option<(i64, f64)> {
 pub(crate) fn counts(measure: &Measure) -> bool {
     matches!(
         measure,
-        Measure::Count | Measure::CountDistinct { .. } | Measure::Sum { .. }
+        Measure::Count | Measure::CountDistinct { .. } | Measure::Sum { .. } | Measure::PerSecond
     )
 }
 
@@ -128,6 +128,7 @@ mod tests {
         let column = || "c".to_string();
 
         assert!(counts(&Measure::Count));
+        assert!(counts(&Measure::PerSecond));
         assert!(counts(&Measure::CountDistinct { column: column() }));
         assert!(counts(&Measure::Sum { column: column() }));
         assert!(!counts(&Measure::Avg { column: column() }));

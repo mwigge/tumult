@@ -23,8 +23,11 @@ The guides follow that loop, grouped by task.
 | Turn an alert or an incident into a test, in six pictures | [From an alert to a passed test](alert-to-passed-test.md) |
 | See which alerts came during a test, and how fast they fired | [Receive alerts](receive-alerts.md) |
 | See which service is not as usual, and which test an incident asks for | [See odd behaviour early](odd-behaviour.md) |
+| See where a service is heading, and when a test pushed it off its way | [See where a service is heading](see-where-a-service-is-heading.md) |
 | Read scores, verdicts, forecasts and the Star Map | [Read the evidence](read-the-evidence.md) |
 | Let an agent use Tumult, or test an agent | [Work with AI agents](ai-agents.md) |
+
+![A forecast on the page Metrics: the measured line goes on as dashes in a shaded band](../images/3.2.0/screenshots/metrics-forecast-built-in.png)
 
 New here? Start with [Get started](../get-started/index.md). How a run works
 is under [Concepts](../concepts/index.md), every command under

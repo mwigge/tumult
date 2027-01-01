@@ -10,7 +10,7 @@ summary: "See which services behave in an odd way or will reach a limit, and rea
 
 A service often gets slow before it breaks. When Tumult is
 [connected to your tool](../operate/connect-your-tools.md), it compares each
-hour with the same hour of the weeks before. The page **Performance** says
+hour with the same hour of the weeks before. The page **Metrics** says
 which service is not as usual, and which one will reach its limit.
 
 After an incident, Tumult reads your post-mortem with you and says which test
@@ -33,7 +33,7 @@ flowchart TD
 ## See it in the demo
 
 Start [the demo](../get-started/other-ways-to-run.md#the-whole-platform-in-the-web-ui)
-and open **Performance**. You see three made-up services at once:
+and open **Metrics**. You see three made-up services at once:
 
 ![The panel Odd behaviour and limits of the demo: one service will reach its limit, one answered slower than usual, and a note that the numbers are made up](../images/3.1.4/screenshots/odd-behaviour.png)
 
@@ -42,6 +42,10 @@ and open **Performance**. You see three made-up services at once:
 | `made-up-shop` | It answered slower than usual yesterday, from 14:00 to 17:00 UTC |
 | `made-up-search` | It is expected to reach its limit of 500 ms within days |
 | `made-up-mail` | Nothing. It is as usual, and only in the table of all series |
+
+The **Overview** has one line about it, with a link:
+
+![The line at the top of the Overview: a service is expected to reach its limit, and a link to Metrics](../images/3.2.0/screenshots/overview-attention.png)
 
 - `tumultd` writes these numbers. No tool sent them, and the page says so.
 - They count back from today, so they are the same on each day of the demo.
@@ -59,6 +63,9 @@ and open **Performance**. You see three made-up services at once:
    a target of 99 % or more. Its threshold is the limit.
 
 ## How an hour is compared
+
+Nothing here is predicted. Tumult compares what was measured with what was
+measured before.
 
 | Word | Meaning |
 |---|---|
@@ -117,7 +124,9 @@ another noise than these, so your numbers will differ.
 ## The next seven days
 
 Tumult takes the slowest hour of each of the last 28 days and forecasts seven
-days with the [built-in model](forecasting.md). 21 whole days must be there.
+days. This part is predicted, always by the
+[built-in model](forecasting.md#the-two-models), also when
+[Timestral](turn-on-timestral.md) is on. 21 whole days must be there.
 Each value has a range that is made to hold 8 of 10 days.
 
 | The page says | It means |
@@ -163,6 +172,8 @@ Words can mislead: a proposal is a question, and you answer it.
 
 ## Next
 
+- [See where a service is heading](see-where-a-service-is-heading.md): the same page
+  shows a forecast of the next minutes to days, and what a test did to it
 - [Connect Tumult to your tools](../operate/connect-your-tools.md)
 - [From an alert to a test](alert-to-test.md): the same table of symptoms
 - [Incident rows](dora-incidents.md): import an incident

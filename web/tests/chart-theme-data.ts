@@ -190,6 +190,7 @@ export const bodies: Record<string, unknown> = {
             { ts: NOW_MS / 1000, severity: 'INFO', count: 2 },
         ],
     },
+    '/api/metrics/services': { range: '1h', services: [], notice: null },
     '/api/metrics/catalog': { metrics: [{ name: 'requests', types: ['gauge'], dimensions: [] }] },
     '/api/metrics/query': {
         name: 'requests',

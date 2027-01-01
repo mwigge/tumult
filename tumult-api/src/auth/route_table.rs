@@ -25,6 +25,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/traces/{id}", Role::Viewer),
     ("GET", "/api/metrics/catalog", Role::Viewer),
     ("GET", "/api/metrics/query", Role::Viewer),
+    ("GET", "/api/metrics/services", Role::Viewer),
     ("GET", "/api/topology", Role::Viewer),
     // A proposal to import: for those who can change what is declared.
     ("GET", "/api/topology/suggest", Role::Operator),
@@ -88,6 +89,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("GET", "/api/perf/{target}/version", Role::Viewer),
     ("POST", "/api/perf/{target}/verdicts", Role::Operator),
     ("GET", "/api/forecast", Role::Viewer),
+    ("GET", "/api/forecast/runs", Role::Viewer),
     ("GET", "/api/runs/{id}/impact", Role::Viewer),
     ("GET", "/api/manual/experiments", Role::Viewer),
     ("GET", "/api/manual/experiments/{id}", Role::Viewer),

@@ -64,8 +64,8 @@ time.
 | ![The page Alerts: a line for each connected tool, and the alerts with the test each one leads to](docs/images/3.1.4/screenshots/alerts.png) | ![The page Resilience: the suggested test at the top, then the risks and the coverage](docs/images/3.0/screenshots/posture.png) |
 |---|---|
 | **Something went wrong.** The alerts and incidents of the tools you have. | **Tumult suggests a test.** What it does, and when it passes. |
-| ![The page of a suggested test: the button Start this test, why, and what it does step by step](docs/images/3.1.4/screenshots/suggested-test.png) | ![The page Performance: a service that will reach its limit, and one that answered slower than usual](docs/images/3.0/screenshots/performance.png) |
-| **Read it, then start it.** Nothing happens before a person approves. | **[Odd behaviour](https://tumult.rs/guides/odd-behaviour.html).** What is not as usual, and what will reach its limit. |
+| ![The page of a suggested test: the button Start this test, why, and what it does step by step](docs/images/3.1.4/screenshots/suggested-test.png) | ![The page Metrics: a test pushed the shop out of the band that the forecast expected](docs/images/3.2.0/screenshots/metrics-left-the-band.png) |
+| **Read it, then start it.** Nothing happens before a person approves. | **[See it early](https://tumult.rs/guides/see-where-a-service-is-heading.html).** Where a service is heading, when a test pushed it off its way, and [what is not as usual](https://tumult.rs/guides/odd-behaviour.html). |
 
 The run says it in words, such as "back in time after 4.1 s, of 10 s allowed". It
 also shows [how fast your monitoring saw it](https://tumult.rs/guides/receive-alerts.html).

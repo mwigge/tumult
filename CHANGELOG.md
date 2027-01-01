@@ -9,9 +9,21 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 
 ## [Unreleased]
 
+### Added
+
+- The page **Metrics** shows how fast each of your services answers, how many requests it gets and how many fail, with a forecast. It says when a service left the expected band while a test ran, and **Look closer** shows that time. A test too short to tell is not blamed, and one failed request is no problem. Each predicted number names the model that made it. A server with a metrics folder of its own needs the new files `metrics/service_*.yaml`. See [The numbers of a service](docs/guides/forecasting.md#the-numbers-of-a-service).
+- New pages for forecasts: [a tour of seven steps in the demo](docs/guides/see-where-a-service-is-heading.md), [how to turn on Timestral](docs/guides/turn-on-timestral.md) in the demo, on your own server and on Kubernetes, and [how good the forecasts are](docs/guides/forecast-quality.md). The model has a [licence of its own](docs/guides/forecast-sidecar.md#the-licence-of-the-model), with a limit for large companies.
+
 ### Changed
 
+- **Odd behaviour and limits** moved from **Performance** to **Metrics**, and the **Overview** has a line when something needs attention. The digest of all metrics has the three new numbers too.
+- The chart of all metrics on **Metrics** shows tests that began close together as one thin line with their count, not as bars over each other.
+- The built-in forecast no longer takes noise or a short jump for a climb or a fall. After a jump its band is wide, since the number can go back or jump again. Its band holds about 8 of 10 readings also far ahead and when readings are missing. The usual range on the page of a run is narrower for that reason.
 - The database engine is DuckDB 2.0.1. The file format is the same: 3.1.4 can still open a lake that this version wrote.
+
+### Fixed
+
+- **Overview**: the legend of the fault injections no longer lies over the ring. It says the count and the share of each part.
 
 ## [3.1.4] - 2026-12-30
 

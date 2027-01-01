@@ -24,7 +24,7 @@ A number that the tool does not have stays empty.
 | `calls` | Which service calls which service or database, with the same numbers | Star Map, on the arrow | The same, 20,000 calls at most |
 | `alerts` | The alerts that are open now, 1,000 at most | Page **Alerts**, and the panel Detection of a run | One row for each alert, from its start to its end |
 | `incidents` | The open incidents and those of the last 30 days, with their post-mortems, 1,000 at a time. For incident.io: what changed in the last 30 days | Page **Incidents** | One row for each incident. An update in the tool changes it |
-| `metrics` | Two series: requests a second (spans a second from SigNoz) and p99, as the lowest, the mean and the highest value of each hour | Page **Performance**: [what is odd and what will reach a limit](../guides/odd-behaviour.md) | 50 services and 2,400 rows a day at most, for 400 days |
+| `metrics` | Two series: requests a second (spans a second from SigNoz) and p99, as the lowest, the mean and the highest value of each hour | Page **Metrics**: [what is odd and what will reach a limit](../guides/odd-behaviour.md) | 50 services and 2,400 rows a day at most, for 400 days |
 
 An example of each, from the lake:
 

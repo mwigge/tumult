@@ -377,6 +377,41 @@
       "border-left": "1px solid rgb(51, 64, 76)",
       "padding": "4px 12px"
     },
+    "div.shell > main[main].main > p[paragraph].attention": {
+      "display": "block",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "2px",
+      "padding": "8px 12px",
+      "margin": "0px 0px 16px"
+    },
+    "div.shell > main[main].main > p[paragraph].attention > span": {
+      "font-weight": "700",
+      "display": "inline",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > p[paragraph].attention > span.source": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "inline-block",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "999px",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > p[paragraph].attention > span.source > i.predicted": {
+      "display": "inline-block",
+      "border-top": "2px dashed rgb(94, 177, 239)",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > p[paragraph].attention > a[link] \"See Metrics\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
     "div.shell > main[main].main > div.grid.kpis": {
       "display": "grid",
       "grid-template-columns": "repeat(5, 1fr)",
@@ -498,6 +533,39 @@
     },
     "div.shell > main[main].main > div.grid.cols-2 > div.panel #2 > div[image] \"Fault injection steps per kind and plugi…\" > div #2": {
       "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel #2 > div.legend": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "flex",
+      "margin": "8px 0px 12px",
+      "gap": "8px 16px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel #2 > div.legend > span.item": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel #2 > div.legend > span.item > i.swatch.box": {
+      "display": "inline-block",
+      "background-color": "rgb(94, 177, 239)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "2px",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel #2 > div.legend > span.item #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > div.panel #2 > div.legend > span.item #2 > i.swatch.box": {
+      "display": "inline-block",
+      "background-color": "rgb(230, 159, 0)",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "2px",
+      "margin": "0px 4px 0px 0px"
     },
     "div.shell > main[main].main > div.panel": {
       "display": "block",

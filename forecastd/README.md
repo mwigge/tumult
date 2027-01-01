@@ -96,13 +96,18 @@ request.
 ## Weights and the licence
 
 The Timestral code is Apache-2.0; the weights are released under Mistral's
-modified MIT licence. Read the `LICENSE` in the weights repository before
-redistributing them. The container image therefore never bundles weights.
+modified MIT licence. It gives no rights to a company with a worldwide
+revenue of more than 20 million US dollars in the month before. Read the
+`LICENSE` in the weights repository before you use or redistribute them. The container image therefore never bundles weights.
 Fetch them yourself:
 
 ```sh
-pip install huggingface_hub
-huggingface-cli download mistralai/Timestral-5M --local-dir ./weights/Timestral-5M
+REV=bdd20cfc15a3fea0e4cb5ccef37f8d3ca7aa335f
+mkdir -p weights/Timestral-5M
+for f in config.json model.safetensors LICENSE; do
+  curl -fL -o "weights/Timestral-5M/$f" \
+    "https://huggingface.co/mistralai/Timestral-5M/resolve/$REV/$f"
+done
 ```
 
 For an air-gapped host, copy that directory across and mount it read-only:
@@ -174,7 +179,7 @@ the log format and `tests/test_loading.py`, which checks with a fake loader
 that weights are copied, hashed and compared before anything loads them.
 The real-model suite skips there (no Timestral, no weights); run it from
 the virtualenv or against the image before a release. Measured latency and
-memory are in `docs/guides/forecasting.md`.
+memory are in `docs/guides/forecast-sidecar.md`.
 
 ## Deployment
 

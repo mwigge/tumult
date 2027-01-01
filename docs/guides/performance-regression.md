@@ -127,4 +127,5 @@ stores the verdict. A retry with the same evidence stores nothing new.
 ## Next
 
 - [Load testing](load-testing-guide.md): write the soak that feeds the verdict.
-- [Forecasting](forecasting.md): where a metric is heading, and what a run did.
+- [Forecasting](forecasting.md): where a number of a service is heading.
+- [The impact of a run](run-impact.md): what a run did to its target.

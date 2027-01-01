@@ -52,6 +52,7 @@ pub(crate) fn value(unit: Option<Unit>, value: f64) -> String {
         Some(Unit::Seconds) => duration(value * 1e9),
         Some(Unit::Nanoseconds) => duration(value),
         Some(Unit::Ratio) => format!("{:.1}%", value * 100.0),
+        Some(Unit::PerSecond) => format!("{} a second", number(value)),
         Some(Unit::Count) | None => number(value),
     }
 }
@@ -87,6 +88,7 @@ pub(crate) fn bars(unit: Option<Unit>, values: &[f64]) -> (Vec<f64>, Option<&'st
         Some(Unit::Seconds) => 1e9,
         Some(Unit::Nanoseconds) => 1.0,
         Some(Unit::Ratio) => return (values.iter().map(|v| v * 100.0).collect(), Some("%")),
+        Some(Unit::PerSecond) => return (values.to_vec(), Some("a second")),
         Some(Unit::Count) | None => return (values.to_vec(), None),
     };
     let largest = values.iter().fold(0.0_f64, |largest, value| {
@@ -140,6 +142,17 @@ mod tests {
     #[test]
     fn a_ratio_is_a_percentage() {
         assert_eq!(value(Some(Unit::Ratio), 0.875), "87.5%");
+    }
+
+    #[test]
+    fn a_rate_is_so_many_a_second() {
+        let rate = Some(Unit::PerSecond);
+        assert_eq!(value(rate, 12.0), "12 a second");
+        assert_eq!(
+            change(rate, 12.5, Some(12.0)),
+            "+0.500 a second vs the period before"
+        );
+        assert_eq!(bars(rate, &[3.0]), (vec![3.0], Some("a second")));
     }
 
     #[test]

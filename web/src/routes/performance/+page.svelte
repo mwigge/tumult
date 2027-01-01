@@ -41,7 +41,6 @@
     } from '#lib/types.js';
     import Badge from '#lib/components/Badge.svelte';
     import EChart from '#lib/components/EChart.svelte';
-    import OddBehaviour from '#lib/components/OddBehaviour.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import State from '#lib/components/State.svelte';
@@ -240,7 +239,11 @@
     <span class="sub" role="status" aria-live="polite">{loading ? 'Loading…' : ''}</span>
 </PageHeader>
 
-<OddBehaviour />
+<p class="moved">
+    What is not as usual, and what will reach a limit, is on the page <a href="/metrics">
+        Metrics
+    </a>.
+</p>
 
 <div class="controls">
     {#if targetOptions.length > 0}
@@ -686,6 +689,11 @@
 {/if}
 
 <style>
+    .moved {
+        margin: 0 0 var(--space-4);
+        color: var(--text-dim);
+        font-size: var(--font-size-sm);
+    }
     .muted {
         color: var(--text-dim);
         font-size: var(--font-size-xs);

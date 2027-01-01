@@ -126,7 +126,7 @@ function framesIn(theme: Theme): Record<string, Frame> {
     const axes = { grid: c.grid, axis: c.axis, label: c.text, tooltip: c.tooltip };
     return {
         'per-day': axes,
-        faults: { legend: c.text, border: c.panel, tooltip: c.tooltip },
+        faults: { border: c.panel, tooltip: c.tooltip },
         'log-volume': { ...axes, legend: c.text },
         metric: { ...axes, legend: c.text },
         'trace-durations': axes,

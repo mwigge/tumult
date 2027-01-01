@@ -58,6 +58,8 @@ export interface ExperimentWindow {
     start_ns: number;
     end_ns: number;
     outcome: string | null;
+    /** The environment it was in, when it names one. */
+    environment?: string | null;
 }
 
 export interface Span {
@@ -1436,6 +1438,79 @@ export interface SeriesAhead extends OutsideSeries {
     /** The threshold of an SLO on the service. */
     limit: { value: number; slo: string } | null;
     reach: { state: ReachState; day_ns: number | null } | null;
+}
+
+/** One service of `GET /api/metrics/services`. */
+export interface ServiceRow {
+    name: string;
+    environments: string[];
+    /** The busiest first. */
+    routes: string[];
+    more_routes: number;
+}
+
+/** `GET /api/metrics/services`: the services that answered requests. */
+export interface ServiceList {
+    range: string;
+    services: ServiceRow[];
+    /** Why the server cannot list them, and what to do. */
+    notice: string | null;
+}
+
+/** `GET /api/forecast?service=`: a number of a service, and its forecast
+    unless the horizon was 0. */
+export interface ServiceSeries {
+    unit: 'nanoseconds' | 'per_second' | 'ratio' | null;
+    step_ns: number;
+    from_ms: number;
+    to_ms: number;
+    series: {
+        ts: number[];
+        observed: (number | null)[];
+        median?: (number | null)[];
+        bands?: { level: number; lower: (number | null)[]; upper: (number | null)[] }[];
+    };
+    forecast: { context_points: number; insufficient_history: boolean } | null;
+    provenance: ForecastProvenance | null;
+}
+
+/** What the readings in the time of a run did against the band from before it. */
+export type RunWent =
+    'above' | 'below' | 'stayed' | 'too_short' | 'no_readings' | 'too_little_history';
+
+/** One run of `GET /api/forecast/runs`. */
+export interface RunBand {
+    id: string;
+    name: string | null;
+    start_ms: number;
+    end_ms: number;
+    went: RunWent;
+    readings: number;
+    outside: number;
+    /** The reading farthest from the band, or the highest when none left it.
+        `other_runs`: how many more runs were on at that time. */
+    farthest: {
+        ts_ms: number;
+        value: number;
+        lower: number;
+        upper: number;
+        other_runs: number;
+    } | null;
+    band: {
+        ts: number[];
+        median: (number | null)[];
+        lower: (number | null)[];
+        upper: (number | null)[];
+    } | null;
+    provenance: ForecastProvenance | null;
+}
+
+/** `GET /api/forecast/runs`: the runs in whose time a number of a service left
+    its band, then the newest. */
+export interface RunBands {
+    step_ns: number;
+    runs: RunBand[];
+    more_runs: number;
 }
 
 /** `GET /api/odd-behaviour`. */
