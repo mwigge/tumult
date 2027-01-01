@@ -262,6 +262,31 @@ fn values(node: &StarNode, key: DetailKey) -> Vec<&str> {
         .unwrap_or_default()
 }
 
+/// Who told each detail of a node, none twice.
+fn sources(node: &StarNode) -> BTreeSet<DetailSource> {
+    node.details.iter().map(|d| d.source).collect()
+}
+
+#[test]
+fn one_key_told_by_two_sources_is_two_details() {
+    let mut node = StarNode::new("svc:checkout", StarKind::Service, "checkout");
+    let (own, told) = (["10.1.2.3".to_string()], ["10.0.0.4".to_string()]);
+    node.add_detail(DetailKey::Ip, DetailSource::EntityEvents, &told);
+    node.add_detail(DetailKey::Ip, DetailSource::OwnSpans, &own);
+    let said: Vec<(DetailSource, &[String])> = node
+        .details
+        .iter()
+        .map(|d| (d.source, d.values.as_slice()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (DetailSource::OwnSpans, own.as_slice()),
+            (DetailSource::EntityEvents, told.as_slice()),
+        ]
+    );
+}
+
 #[test]
 fn a_host_carries_what_its_entity_says_it_is() {
     let mut row = host("h-1", Some("node-a"), Some("prod"), Liveness::Live);
@@ -287,13 +312,19 @@ fn a_host_carries_what_its_entity_says_it_is() {
             DetailKey::Os
         ]
     );
+    assert_eq!(sources(node), [DetailSource::EntityEvents].into());
     assert_eq!(values(node, DetailKey::HostId), ["h-1"]);
     assert_eq!(values(node, DetailKey::HostName), ["node-a"]);
     assert_eq!(values(node, DetailKey::Ip), ["10.0.0.4", "fd00::4"]);
     let json = serde_json::to_value(node).unwrap();
     assert_eq!(
         json["details"][2],
-        serde_json::json!({"key": "ip", "values": ["10.0.0.4", "fd00::4"], "more": false})
+        serde_json::json!({
+            "key": "ip",
+            "source": "entity_events",
+            "values": ["10.0.0.4", "fd00::4"],
+            "more": false
+        })
     );
 }
 
@@ -330,6 +361,7 @@ fn a_service_carries_its_versions_and_where_it_runs() {
     };
     let map = map_of(&inputs, None);
     let node = find(&map, "svc:checkout").unwrap();
+    assert_eq!(sources(node), [DetailSource::OwnSpans].into());
     assert_eq!(values(node, DetailKey::Version), ["1.4.0", "1.5.0"]);
     assert_eq!(values(node, DetailKey::HostName), ["node-a", "node-b"]);
     assert_eq!(
@@ -369,6 +401,7 @@ fn an_external_peer_carries_where_its_callers_reached_it() {
         values(node, DetailKey::Endpoint),
         ["10.0.0.9:5432", "db.internal:5432"]
     );
+    assert_eq!(sources(node), [DetailSource::CallerSpans].into());
     assert_eq!(values(node, DetailKey::Database), ["orders"]);
     assert_eq!(values(node, DetailKey::DbInstance), ["pg-prod-1"]);
 }
@@ -379,17 +412,21 @@ fn a_detail_lists_its_smallest_values_and_says_when_there_are_more() {
         .map(|n| format!("10.0.0.{n:02}"))
         .collect();
     let mut forwards = StarNode::new("host:h", StarKind::Host, "h");
-    forwards.add_detail(DetailKey::Ip, &many);
+    forwards.add_detail(DetailKey::Ip, DetailSource::OwnSpans, &many);
     let mut backwards = StarNode::new("host:h", StarKind::Host, "h");
-    backwards.add_detail(DetailKey::Ip, many.iter().rev());
-    backwards.add_detail(DetailKey::Ip, &many);
+    backwards.add_detail(DetailKey::Ip, DetailSource::OwnSpans, many.iter().rev());
+    backwards.add_detail(DetailKey::Ip, DetailSource::OwnSpans, &many);
     assert_eq!(forwards.details, backwards.details);
     let ip = detail(&forwards, DetailKey::Ip).unwrap();
     assert_eq!(ip.values.len(), DETAIL_VALUES);
     assert_eq!(ip.values, many[..DETAIL_VALUES]);
     assert!(ip.more);
     let mut few = StarNode::new("host:h", StarKind::Host, "h");
-    few.add_detail(DetailKey::Ip, &many[..DETAIL_VALUES]);
+    few.add_detail(
+        DetailKey::Ip,
+        DetailSource::OwnSpans,
+        &many[..DETAIL_VALUES],
+    );
     assert!(!detail(&few, DetailKey::Ip).unwrap().more);
 }
 
@@ -460,6 +497,7 @@ fn every_entity_type_entity_events_report_is_a_node() {
     assert_eq!(values(pod, DetailKey::EntityType), vec!["k8s.pod"]);
     assert_eq!(values(pod, DetailKey::Namespace), vec!["shop"]);
     assert_eq!(values(pod, DetailKey::Node), vec!["node-a"]);
+    assert_eq!(sources(pod), [DetailSource::EntityEvents].into());
     let container = find(&map, CONTAINER_ID).expect("container");
     assert_eq!(values(container, DetailKey::Image), vec!["postgres:16"]);
 }

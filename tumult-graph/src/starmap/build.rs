@@ -13,7 +13,7 @@ use super::input::{
     ENTITY_LABEL,
 };
 use super::model::{
-    DetailKey, EdgeSource, Flag, Gap, Posture, SeenBy, StarKind, StarNode, StarRel,
+    DetailKey, DetailSource, EdgeSource, Flag, Gap, Posture, SeenBy, StarKind, StarNode, StarRel,
 };
 use crate::topology::sources_differ;
 
@@ -247,10 +247,10 @@ fn host_order(row: &HostRow) -> (&str, bool, Option<&str>, Option<&str>) {
     )
 }
 
-/// Put the details of a row on its node.
-fn add_details(node: &mut StarNode, details: &Details) {
+/// Put the details of a row on its node, with who told them.
+fn add_details(node: &mut StarNode, source: DetailSource, details: &Details) {
     for (key, values) in details {
-        node.add_detail(*key, values);
+        node.add_detail(*key, source, values);
     }
 }
 
@@ -471,8 +471,8 @@ impl<'a> Builder<'a> {
         keep_min(&mut node.conformance, row.conformance.as_deref());
         keep_max(&mut node.last_seen_ns, row.last_seen_ns);
         raise_tier(node, row.entity_tier.as_deref());
-        node.add_detail(DetailKey::Version, &row.version);
-        add_details(node, &row.details);
+        node.add_detail(DetailKey::Version, DetailSource::OwnSpans, &row.version);
+        add_details(node, DetailSource::OwnSpans, &row.details);
 
         let entity = row.entity_id.as_deref().map(|raw| {
             self.ensure_entity(
@@ -889,9 +889,9 @@ impl<'a> Builder<'a> {
         keep_min(&mut node.env, env);
         let held = node.liveness.unwrap_or(row.liveness);
         node.liveness = Some(held.min(row.liveness));
-        node.add_detail(DetailKey::HostId, [&row.id]);
-        node.add_detail(DetailKey::HostName, &row.name);
-        add_details(node, &row.details);
+        node.add_detail(DetailKey::HostId, DetailSource::EntityEvents, [&row.id]);
+        node.add_detail(DetailKey::HostName, DetailSource::EntityEvents, &row.name);
+        add_details(node, DetailSource::EntityEvents, &row.details);
         if known {
             return;
         }
@@ -931,14 +931,22 @@ impl<'a> Builder<'a> {
             keep_min(&mut node.env, row.environment.as_deref());
             let held = node.liveness.unwrap_or(row.liveness);
             node.liveness = Some(held.min(row.liveness));
-            node.add_detail(DetailKey::EntityType, [&row.entity_type]);
-            node.add_detail(DetailKey::Namespace, &row.namespace);
-            add_details(node, &row.details);
+            node.add_detail(
+                DetailKey::EntityType,
+                DetailSource::EntityEvents,
+                [&row.entity_type],
+            );
+            node.add_detail(
+                DetailKey::Namespace,
+                DetailSource::EntityEvents,
+                &row.namespace,
+            );
+            add_details(node, DetailSource::EntityEvents, &row.details);
             if row.entity_type == POD_TYPE {
                 if let Some(uid) = &row.pod_uid {
                     pods.entry(uid).or_insert_with(|| id.clone());
                 }
-                node.add_detail(DetailKey::Node, &row.node);
+                node.add_detail(DetailKey::Node, DetailSource::EntityEvents, &row.node);
             } else if row.entity_type == NODE_TYPE {
                 if let Some(name) = &row.node {
                     nodes.entry(name).or_insert_with(|| id.clone());
@@ -1050,7 +1058,7 @@ impl<'a> Builder<'a> {
             let node = self.graph.ensure(&id, StarKind::Ext, &row.peer, false);
             keep_min(&mut node.env, row.environment.as_deref());
             keep_min(&mut node.technology, row.technology.as_deref());
-            add_details(node, &row.details);
+            add_details(node, DetailSource::CallerSpans, &row.details);
             let edge = self
                 .graph
                 .link(&from, StarRel::Calls, &id, EdgeSource::Observed);
