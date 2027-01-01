@@ -58,6 +58,7 @@ probes[1]:
   - name: connection-count
     script: probes/connection-count.sh
     description: Count active nginx connections
+    layer: grey
     programs[2]: awk,curl
 ```
 
@@ -70,6 +71,7 @@ probes[1]:
 | `probes` | The readings, with the same three fields. The list may be empty. |
 | `arguments` | Of an action or a probe: each argument it takes, with its type. A step that gives another is refused. None declared means it takes none |
 | `programs` | Of an action or a probe: the programs its script starts. None declared means it finds no program, only the builtins of the shell |
+| `layer` | Of a probe: [where it looks from](../guides/experiment-format.md#where-a-probe-looks-from). `black` uses the service as a user does, `grey` reads what it says about itself, `white` looks inside its code, `none` looks at nothing |
 | `docker_socket` | Of an action or a probe: `true` when its script gives the socket of Docker to a container. The function then runs only where Docker is reached through a socket |
 
 `name`, `version`, `description`, `actions` and `probes` are required. A

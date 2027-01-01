@@ -91,6 +91,7 @@ probes[1]:
 | `name`, `script`, `description` | The function, its script in the folder, one line | `write-marker` |
 | `arguments` | Each argument it takes, as below | |
 | `programs` | Each program its script starts, by name | `programs[1]: date` |
+| `layer` | Of a probe: where it looks from, `black` (outside), `grey` (told), `white` (inside) or `none`. See [Where a probe looks from](../guides/experiment-format.md#where-a-probe-looks-from). Left out, Tumult says "Not said" | `grey` |
 | `on_a_service` | `listed`: a daemon or MCP server starts it only under a `service_functions` entry. Leave it out for a function that works only on its own target or folder | `listed` |
 | `docker_socket` | `true` when the script gives the socket of Docker to a container, as with `docker run -v`. Where Docker is reached another way, such as over `tcp://`, a plan with the function is refused before anyone approves it. Leave it out for a script that only calls `docker` | `true` |
 | `entry_names` | For the bundled functions only: a plugin of your own with it is refused. The argument whose value a `service_functions` entry names, as `plugin/function:<value>` | `pg_database` |

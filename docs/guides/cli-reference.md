@@ -246,13 +246,22 @@ Programs: WARNING, a run on this machine is refused: the function tumult-loadtes
 `tumult run`, also in a dry run, and `tumult gameday run` refuse it, before
 the first step of the run or of the first experiment of the day.
 
+It also says [where the checks look from](experiment-format.md#where-a-probe-looks-from).
+This is advice, and the file still passes:
+
+```text
+Looks from: Told (1 check)
+  No check looks from outside, as a user does: a health page is what the service says about itself. Add a check of a page or a request that a user makes
+```
+
 ## tumult discover
 
 `tumult discover [--plugin <PLUGIN>]` lists the script plugins a run may
 use and the native plugins built into the binary, with their actions and
 probes.
 `--plugin` shows one plugin in detail, with the description of each script
-action and probe. A name it does not know gets the list of known names.
+action and probe, and [where each probe looks from](experiment-format.md#where-a-probe-looks-from):
+`[Outside]`, `[Told]`, `[Inside]`, `[Nothing]` or `[Not said]`. A name it does not know gets the list of known names.
 
 ```bash
 tumult discover --plugin tumult-http

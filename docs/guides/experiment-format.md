@@ -149,6 +149,7 @@ written twice, is an error.
 | `pause_before_s`, `pause_after_s` | seconds | Wait before or after the step | `2.0` |
 | `background` | boolean | In `method` only: start the step and go on at once. See [Background steps](#background-steps) | `true` |
 | `label_selector` | map | Labels kept with the step. No provider reads it: to pick pods by label, pass `label_selector` as an argument of the plugin function | |
+| `layer` | text | On a probe only: where it looks from, when Tumult can not know. See [Where a probe looks from](#where-a-probe-looks-from) | `grey` |
 
 | Provider `type` | Fields | Runs | Example |
 |---|---|---|---|
@@ -162,6 +163,38 @@ written twice, is an error.
 | Where a script plugin is found | In the binary, or in a folder an admin allows with `tumult tools allow-plugin`. `tumult discover` lists them |
 | Script arguments | Environment variables: `dns_domain` becomes `TUMULT_DNS_DOMAIN` |
 | Where a step runs | On the machine that runs Tumult. Use [tumult-ssh](../plugins/tumult-ssh.md) (`execute`) or [tumult-kubernetes](../plugins/tumult-kubernetes.md) to reach further |
+
+### Where a probe looks from
+
+Each bundled probe already says it, so most files need no `layer`.
+
+| `layer` | Word on the page | The probe |
+|---|---|---|
+| `black` | Outside (black box) | Uses the service as a user or a neighbour does |
+| `grey` | Told (grey box) | Reads what the service, or the platform below it, says about itself: status, health, metrics, logs |
+| `white` | Inside (white box) | Sees the work inside the code, through traces |
+| `none` | Nothing | Does not look at the service, such as a wait |
+
+Write it for a `process` step, for `tumult-ssh`, for a plugin that does not
+say it, and where the plugin is wrong for your step: a `query-scalar` that
+asks `connection-count`, or `tumult-http` on a Prometheus server. The word
+of the step wins. Without one, Tumult says "Not said" and does not guess.
+
+```toon
+  - name: queue-length
+    activity_type: probe
+    layer: grey
+    provider:
+      type: process
+      path: /usr/local/bin/queue-length
+```
+
+An action has no layer: it acts, and does not look. `tumult validate` says
+where your checks look from, see
+[tumult validate](cli-reference.md#tumult-validate).
+
+A Tumult older than 3.2.0 refuses a file with `layer`, as a key it does not
+know. Take the line out for such a version.
 
 ### Background steps
 
