@@ -183,6 +183,9 @@
 //!   it reads, such as `SigNoz`. See `handlers::connectors`.
 //! * `GET /api/odd-behaviour?environment=` (Viewer): the services that are
 //!   not as usual or on their way to a limit. See `odd`.
+//! * `GET /api/alerts/expected?environment=&service=` (Viewer): the services
+//!   that are expected to pass their limit in seven days, each with the test
+//!   to run before that. See `odd::expected`.
 //! * `GET /api/dora?lei=&profile=&by=entity|org&env=` — DORA coverage per
 //!   article and function of one legal entity, each number with its
 //!   unknown share, the expectation table (expected against actual
@@ -905,6 +908,7 @@ fn routes() -> Router<ApiState> {
         .route("/api/alerts", get(handlers::alerts::list))
         .route("/api/connectors", get(handlers::connectors::list))
         .route("/api/odd-behaviour", get(odd::behaviour))
+        .route("/api/alerts/expected", get(odd::expected::expected))
         .route(
             "/api/alerts/alertmanager",
             post(handlers::alerts::receive)

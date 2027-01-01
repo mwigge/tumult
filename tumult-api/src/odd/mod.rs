@@ -26,6 +26,7 @@
 mod ahead;
 #[cfg(test)]
 mod answer_tests;
+pub(crate) mod expected;
 pub(crate) mod made_up;
 mod rhythm;
 #[cfg(test)]
@@ -330,14 +331,14 @@ fn answer(rows: Vec<SeriesHour>, runs: &[RunTime], slos: &[SloDefinition], now_n
     })
 }
 
-/// `GET /api/odd-behaviour`: see the module docs.
-pub(crate) async fn behaviour(
-    State(state): State<ApiState>,
-    Extension(principal): Extension<Principal>,
-    Query(query): Query<BehaviourQuery>,
-) -> Result<Json<Value>, ApiError> {
-    let envs = envs_for(&principal, query.environment)?;
-    let now = now_ns();
+/// The answer for the environments `envs`, of every service or of `service`
+/// alone.
+async fn behaviour_of(
+    state: &ApiState,
+    envs: Vec<String>,
+    service: Option<String>,
+    now: i64,
+) -> Result<Value, ApiError> {
     let read = move |reader: &Reader| {
         let until = now / HOUR_NS * HOUR_NS;
         let since = until - HOURS_READ * HOUR_NS;
@@ -355,6 +356,21 @@ pub(crate) async fn behaviour(
             slos: active,
         })
     };
-    let build = move |read: Read| Ok(answer(read.hours, &read.runs, &read.slos, now));
-    Ok(Json(read_then_build(&state.db_path, read, build).await?))
+    let build = move |mut read: Read| {
+        if let Some(service) = service {
+            read.hours.retain(|hour| hour.service == service);
+        }
+        Ok(answer(read.hours, &read.runs, &read.slos, now))
+    };
+    read_then_build(&state.db_path, read, build).await
+}
+
+/// `GET /api/odd-behaviour`: see the module docs.
+pub(crate) async fn behaviour(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    Query(query): Query<BehaviourQuery>,
+) -> Result<Json<Value>, ApiError> {
+    let envs = envs_for(&principal, query.environment)?;
+    Ok(Json(behaviour_of(&state, envs, None, now_ns()).await?))
 }
