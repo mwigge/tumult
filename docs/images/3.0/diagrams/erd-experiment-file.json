@@ -217,6 +217,10 @@
         {
           "name": "label_selector",
           "type": "map"
+        },
+        {
+          "name": "layer",
+          "type": "black, grey, white, none"
         }
       ],
       "sources": [
