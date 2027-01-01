@@ -563,6 +563,9 @@
       "border-left": "1px solid rgb(51, 64, 76)",
       "padding": "4px 12px"
     },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div": {
+      "display": "block"
+    },
     "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > p[paragraph].table-lead": {
       "color": "rgb(139, 152, 165)",
       "font-size": "12px",

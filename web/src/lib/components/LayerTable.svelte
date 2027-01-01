@@ -47,43 +47,45 @@
     ]);
 </script>
 
-<p class="table-lead">
-    Did a test use the service as a user does, or only ask how it feels? The service with most gaps
-    comes first.
-</p>
-{#if rows.length === 0}
-    <State kind="empty">
-        No run of an experiment names its target yet. A manual exercise has no check, so it does not
-        show here.
-    </State>
-{:else}
-    <div class="table-frame ruled">
-        <table class="data" aria-label="Coverage by layer">
-            <thead>
-                <tr>
-                    <th scope="col">Target</th>
-                    {#each ['black', 'grey', 'white'] as const as layer (layer)}
-                        <th scope="col">{layerWord(layer)}</th>
-                    {/each}
-                </tr>
-            </thead>
-            <tbody>
-                {#each shown as row, i (i)}
+<div data-testid="by-layer">
+    <p class="table-lead">
+        Did a test use the service as a user does, or only ask how it feels? The service with most
+        gaps comes first.
+    </p>
+    {#if rows.length === 0}
+        <State kind="empty">
+            No run of an experiment names its target yet. A manual exercise has no check, so it does
+            not show here.
+        </State>
+    {:else}
+        <div class="table-frame ruled">
+            <table class="data" aria-label="Coverage by layer">
+                <thead>
                     <tr>
-                        <th scope="row" class="mono">{row.label}</th>
-                        {#each row.places as place (place.layer)}
-                            <td><LayerState {place} /></td>
+                        <th scope="col">Target</th>
+                        {#each ['black', 'grey', 'white'] as const as layer (layer)}
+                            <th scope="col">{layerWord(layer)}</th>
                         {/each}
                     </tr>
-                {/each}
-            </tbody>
-        </table>
-    </div>
-    <MoreRows total={rows.length} what="services" bind:open />
-    <LayerGaps gaps={gapsTogether(coverage)} />
-    <LayerLegend />
-    <StateLegend items={LEGEND} />
-{/if}
+                </thead>
+                <tbody>
+                    {#each shown as row, i (i)}
+                        <tr>
+                            <th scope="row" class="mono">{row.label}</th>
+                            {#each row.places as place (place.layer)}
+                                <td><LayerState {place} /></td>
+                            {/each}
+                        </tr>
+                    {/each}
+                </tbody>
+            </table>
+        </div>
+        <MoreRows total={rows.length} what="services" bind:open />
+        <LayerGaps gaps={gapsTogether(coverage)} />
+        <LayerLegend />
+        <StateLegend items={LEGEND} />
+    {/if}
+</div>
 
 <style>
     /* A phone shows every place at once: a long state takes two lines. */

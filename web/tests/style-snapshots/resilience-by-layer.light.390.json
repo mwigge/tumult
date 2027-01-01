@@ -298,6 +298,9 @@
       "box-shadow": "rgb(197, 206, 214) -1px 0px 0px 0px",
       "padding": "4px 12px"
     },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div": {
+      "display": "block"
+    },
     "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > p[paragraph].table-lead": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",

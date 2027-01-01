@@ -4332,7 +4332,7 @@
      "click": "text=By layer"
     }
    ],
-   "crop": ".panel:has(h2:has-text(\"Coverage gaps\"))",
+   "crop": "[data-testid=by-layer]",
    "shows": [
     "[data-testid=layer-gaps]",
     "text=my-shop"
@@ -4372,7 +4372,7 @@
      "click": "text=By layer"
     }
    ],
-   "crop": ".panel:has(h2:has-text(\"Coverage gaps\"))",
+   "crop": "[data-testid=by-layer]",
    "shows": [
     "[data-testid=layer-gaps]"
    ]
@@ -4382,7 +4382,7 @@
    "file_in_docs": "docs/images/3.2.0/screenshots/starmap-layers.png",
    "group": "layers",
    "route": "/starmap?lens=layers",
-   "height": 1026,
+   "height": 1400,
    "shows": [
     "[data-testid=starmap-layer-key]"
    ]
