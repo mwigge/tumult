@@ -376,7 +376,8 @@ def entry_faults(shot: dict, source: str) -> Iterator[str]:
         fault = route_fault(shot)
         if fault:
             yield fault
-    if by in ("proof", "mock"):
+    # An old picture can stay for the page of an old release, and then nothing takes it.
+    if by in ("proof", "mock") and not shot.get("old"):
         fault = taken_by_fault(shot)
         if fault:
             yield fault

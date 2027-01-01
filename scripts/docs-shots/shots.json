@@ -1957,6 +1957,7 @@
   {
    "name": "starmap-entities",
    "group": "mock",
+   "old": "The page of 3.1.0 shows the drawer of its time. The new one is starmap-entities-sources.",
    "by": "mock",
    "script": "web/docs-shots/star-map-data.spec.ts"
   },
@@ -1969,6 +1970,7 @@
   {
    "name": "starmap-host",
    "group": "mock",
+   "old": "The page of 3.1.0 shows the drawer of its time. The new one is starmap-host-sources.",
    "by": "mock",
    "script": "web/docs-shots/star-map-data.spec.ts"
   },
