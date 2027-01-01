@@ -15,6 +15,8 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 - New pages for forecasts: [a tour of seven steps in the demo](docs/guides/see-where-a-service-is-heading.md), [how to turn on Timestral](docs/guides/turn-on-timestral.md) in the demo, on your own server and on Kubernetes, and [how good the forecasts are](docs/guides/forecast-quality.md). The model has a [licence of its own](docs/guides/forecast-sidecar.md#the-licence-of-the-model), with a limit for large companies.
 - Alert rules to copy for Prometheus and Grafana that warn before a service is too slow, with a test file that shows what they miss. See [Warn before a limit is reached](docs/guides/warn-before-a-limit.md).
 
+- Each release now starts its programs and runs a first experiment on Arch, Debian, Fedora, Rocky and Alpine before it goes out. One that does not start there stops the release. `tumult-net-proxyd --version` is new.
+
 ### Changed
 
 - **Odd behaviour and limits** moved from **Performance** to **Metrics**, and the **Overview** has a line when something needs attention. The digest of all metrics has the three new numbers too.
@@ -28,6 +30,8 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 
 ### Fixed
 
+- The first experiment of `tumult init` works on Alpine. It stopped there, because the `flock` of Alpine has no `-w`.
+- The `x86_64-unknown-linux-gnu` programs start on Debian 13 and Rocky Linux 10 again. Those of 3.1.4 need glibc 2.43, which these do not have. The `musl` programs always started.
 - **Overview**: the legend of the fault injections no longer lies over the ring. It says the count and the share of each part.
 
 ## [3.1.4] - 2026-12-30

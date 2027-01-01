@@ -7,6 +7,7 @@
 //! records its pid in the pidfile, then forwards traffic until the rollback
 //! action kills the process.
 
+use std::io::Write as _;
 use std::net::SocketAddr;
 use std::process::ExitCode;
 
@@ -21,6 +22,15 @@ const SERVICE_NAME: &str = "tumult-net-proxyd";
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["--version"] {
+        let said = writeln!(
+            std::io::stdout(),
+            "{SERVICE_NAME} {}",
+            env!("CARGO_PKG_VERSION")
+        );
+        return said.map_or(ExitCode::FAILURE, |()| ExitCode::SUCCESS);
+    }
     // stderr is the log file the spawning action reads back when the daemon
     // dies on arrival, so failures must be events on it. Nothing rotates
     // that file, so what goes to it is limited.
@@ -28,8 +38,6 @@ async fn main() -> ExitCode {
         logging::report_init_failure(SERVICE_NAME, &error);
         return ExitCode::FAILURE;
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
-
     let spec = match ProxySpec::from_argv(&args) {
         Ok(spec) => spec,
         Err(e) => {
