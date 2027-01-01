@@ -380,7 +380,7 @@ The HTML report is one file with every table and up to five charts, and
 needs no network. Its tables have a column for
 [where each check looked from](../concepts/where-the-test-looked-from.md).
 
-<!-- Screenshot to come: docs/images/3.2.0/screenshots/report-looked-from.png, the part What this test looked at of the HTML report: where the checks looked from, and that the report knows the checks only. -->
+![The part What this test looked at of the HTML report: where the checks looked from, and that the report knows the checks only](../images/3.2.0/screenshots/report-looked-from.png)
 
 In a chart, `✓`, `×` or `–` stands before the name of what
 succeeded, failed or was skipped, and a legend says so. Its header names the target system and the environment

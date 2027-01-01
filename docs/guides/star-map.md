@@ -192,7 +192,7 @@ on Resilience says of that service.
 [Where did the test look from?](../concepts/where-the-test-looked-from.md)
 explains the three places.
 
-<!-- Screenshot to come: docs/images/3.2.0/screenshots/starmap-layers.png, the Star Map with the lens Layers: the letters O, T and I under the name of each service, and a red ring at a gap. -->
+![The Star Map with the lens Layers: the letters O, T and I under the name of each service, and a red ring at a gap](../images/3.2.0/screenshots/starmap-layers.png)
 
 | Under the name | Means |
 |---|---|
@@ -214,7 +214,7 @@ explains the three places.
 - The list under the map says the same in words, also for a node whose name has
   no room on the map.
 
-<!-- Screenshot to come: docs/images/3.2.0/screenshots/starmap-layer-gap.png, the drawer of a service on the Star Map: How we see it, with a gap at Outside and what to do about it. -->
+![The drawer of a service on the Star Map: How we see it, with a gap at Outside and what to do about it](../images/3.2.0/screenshots/starmap-layer-gap.png)
 
 ## Keep the map up to date
 

@@ -73,7 +73,7 @@ Each bundled check knows its place, so most files say nothing about it.
 - A fault has no place to look from: it acts. The page of a run says what it
   **acts on**, such as a container.
 
-<!-- Screenshot to come: docs/images/3.2.0/screenshots/author-looks-from.png, the fault catalog with the column Looks from: Outside or Told for each check, and a line for a fault. -->
+![The fault catalog with the column Looks from: Outside or Told for each check, and a line for a fault](../images/3.2.0/screenshots/author-looks-from.png)
 
 ## Checked or recorded
 
@@ -91,7 +91,7 @@ Each run and each service has one of these signs for each place:
 
 "Not said" and "not recorded" are no gap: nobody knows what was looked at.
 
-<!-- Screenshot to come: docs/images/3.2.0/screenshots/run-looked-at.png, the panel What this test looked at on the page of a run: Outside and Told are checked, and what the test acted on. -->
+![The panel What this test looked at on the page of a run: Outside and Told are checked, and what the test acted on](../images/3.2.0/screenshots/run-looked-at.png)
 
 ## The two gaps
 
@@ -114,7 +114,7 @@ gap changes no score: three signs are no goal.
 | [Star Map](../guides/star-map.md#from-where-a-service-was-seen), lens **Layers** | `O`, `T` and `I` under each name |
 | [HTML report](../guides/cli-reference.md#tumult-report) | The checks only. It does not know what was recorded |
 
-<!-- Screenshot to come: docs/images/3.2.0/screenshots/resilience-by-layer.png, the table By layer on Resilience: a row for each service with Outside, Told and Inside, and below it what to do about each gap. -->
+![The table By layer on Resilience: a row for each service with Outside, Told and Inside, and below it what to do about each gap](../images/3.2.0/screenshots/resilience-by-layer.png)
 
 ## One limit
 

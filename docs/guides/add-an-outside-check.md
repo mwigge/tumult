@@ -114,7 +114,7 @@ Open **Resilience**. In the panel **Coverage gaps**, select **By layer**.
 
 Below the table it says what to do: "Add a check of a page or a request."
 
-<!-- Screenshot to come: docs/images/3.2.0/screenshots/outside-check-gap.png, the table By layer after the first test: my-shop has a gap at Outside, and below the table stands what to add. -->
+![The table By layer after the first test: my-shop has a gap at Outside, and below the table stands what to add](../images/3.2.0/screenshots/outside-check-gap.png)
 
 Some other services of the demo have a gap too. They are small stand-ins that
 have no page to ask.
@@ -144,7 +144,7 @@ Select **Validate & register**, and run it as in step 3.
 **You should see:** **deviated**. The step `orders-while-locked` failed. The fault
 is the same as before. Only now the test sees what a user sees.
 
-<!-- Screenshot to come: docs/images/3.2.0/screenshots/run-looked-at.png, the panel What this test looked at on the page of a run: Outside and Told are checked, and what the test acted on. -->
+![The panel What this test looked at on the page of a run: Outside and Told are checked, and what the test acted on](../images/3.2.0/screenshots/run-looked-at.png)
 
 ## 6. See that the gap is gone
 

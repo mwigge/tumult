@@ -693,8 +693,7 @@
    "height": 1400,
    "shows": [
     "h1"
-   ],
-   "old": "The report has the part What this test looked at"
+   ]
   },
   {
    "name": "report-dr-test",
@@ -1495,8 +1494,7 @@
    ],
    "shows": [
     "a:text-is(\"write-marker\")"
-   ],
-   "old": "The catalog has the column Looks from"
+   ]
   },
   {
    "name": "run-refused-tool-policy",
@@ -4403,10 +4401,13 @@
    "file_in_docs": "docs/images/3.2.0/screenshots/suggested-test-secret.png",
    "group": "secret",
    "route": "/resilience",
+   "made": [
+    "Run one query on demo-postgres"
+   ],
    "height": 1060,
    "steps": [
     {
-     "click": "[data-testid=alert-suggestions] li:has-text(\"slow\") a:text-is(\"See the test\")"
+     "click": "[data-testid=alert-suggestions] li:has-text(\"Run one query on demo-postgres\") a:text-is(\"See the test\")"
     },
     {
      "waitFor": "[data-testid=draft-why]"
@@ -4422,10 +4423,16 @@
    "file_in_docs": "docs/images/3.2.0/screenshots/suggested-test-not-listed.png",
    "group": "secret",
    "route": "/resilience",
+   "made": [
+    "Run one query on demo-postgres"
+   ],
    "height": 1060,
+   "may": [
+    "error"
+   ],
    "steps": [
     {
-     "click": "[data-testid=alert-suggestions] li:has-text(\"slow\") a:text-is(\"See the test\")"
+     "click": "[data-testid=alert-suggestions] li:has-text(\"Run one query on demo-postgres\") a:text-is(\"See the test\")"
     },
     {
      "waitFor": "[data-testid=draft-why]"

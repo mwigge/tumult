@@ -53,7 +53,7 @@ A test can pass while your users see an error: it asked `/health`, and the
 shop page was down. The panel **What this test looked at**, on the page of a
 run and of an experiment, shows that at once.
 
-<!-- Screenshot to come: docs/images/3.2.0/screenshots/run-looked-at.png, the panel What this test looked at on the page of a run: Outside and Told are checked, and what the test acted on. -->
+![The panel What this test looked at on the page of a run: Outside and Told are checked, and what the test acted on](../images/3.2.0/screenshots/run-looked-at.png)
 
 [Where did the test look from?](../concepts/where-the-test-looked-from.md)
 explains the three places and each sign.
@@ -77,7 +77,7 @@ Open **Resilience** and press **By layer** in the panel **Coverage gaps**. The
 switch counts the gaps. The table has a row for each service a run tested, and
 counts the last 30 days.
 
-<!-- Screenshot to come: docs/images/3.2.0/screenshots/resilience-by-layer.png, the table By layer on Resilience: a row for each service with Outside, Told and Inside, and below it what to do about each gap. -->
+![The table By layer on Resilience: a row for each service with Outside, Told and Inside, and below it what to do about each gap](../images/3.2.0/screenshots/resilience-by-layer.png)
 
 | Gap | What to do |
 |---|---|
