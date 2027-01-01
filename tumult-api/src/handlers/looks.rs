@@ -175,7 +175,7 @@ fn signals_sql(target: &Target<'_>, scopes: &[String]) -> Bound {
         .map(|rows| count_sql(rows, target, scopes, &mut binds))
         .collect();
     let sql = format!(
-        "SELECT {} AS spans, {} AS logs, {} AS metrics",
+        "SELECT {} AS spans, {} AS \"logs\", {} AS metrics",
         counts[0],
         counts[1],
         counts[2..].join(" + ")

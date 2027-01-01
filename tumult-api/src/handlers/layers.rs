@@ -390,7 +390,7 @@ fn tested_sql(asked: &Asked<'_>) -> Bound {
     let last = |layer: &str| format!("max(ts_ns) FILTER (WHERE list_contains(layers, '{layer}'))");
     let sql = format!(
         "SELECT target, environment, \
-         greatest({}, max(ts_ns) FILTER (WHERE load)) AS black_ns, \
+         greatest({}, max(ts_ns) FILTER (WHERE under_load)) AS black_ns, \
          {} AS grey_ns, {} AS white_ns, \
          bool_or(recent AND proves) AS ended, \
          bool_or(recent AND verdict = '{fail}') AS failed, \
@@ -404,7 +404,7 @@ fn tested_sql(asked: &Asked<'_>) -> Bound {
          s.ts_ns >= {from_ns} AS recent, {} AS verdict, \
          json_extract_string(e.looks, '$[*].layer') AS layers, \
          json_array_length(e.looks) AS checks, \
-         s.experiment_id IN (SELECT experiment_id FROM load_results) AS load \
+         s.experiment_id IN (SELECT experiment_id FROM load_results) AS under_load \
          FROM run_roots AS s {} \
          LEFT JOIN experiments AS e ON s.experiment_id = e.experiment_id \
          WHERE s.target_system <> '' AND s.ts_ns <= {}{scope}{only})) \
@@ -466,7 +466,7 @@ fn signals_sql(asked: &Asked<'_>) -> Bound {
                 "grey"
             };
             format!(
-                "SELECT [{}] AS names, {environment} AS environment, '{layer}' AS layer, \
+                "SELECT [{}] AS services, {environment} AS environment, '{layer}' AS layer, \
                  max(ts_ns) AS last_ns FROM {} \
                  WHERE ts_ns BETWEEN {} AND {} AND {}{}{} GROUP BY ALL",
                 names.join(", "),
@@ -496,7 +496,7 @@ fn signals(reader: &Reader, asked: &Asked<'_>) -> Result<BTreeMap<String, Vec<Si
         let Some(last_ns) = row["last_ns"].as_i64() else {
             continue;
         };
-        let names = row["names"].as_array().into_iter().flatten();
+        let names = row["services"].as_array().into_iter().flatten();
         for name in names.filter_map(Value::as_str) {
             found.entry(name.to_string()).or_default().push(Signal {
                 environment: text(&row, "environment"),
