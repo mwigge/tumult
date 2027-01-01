@@ -23,6 +23,14 @@ CYCLES = {
         {"cycle": "3.24", "latest": "3.24.4", "releaseDate": "2026-06-09"},
         {"cycle": "3.25", "latest": "3.25.1", "releaseDate": "2026-12-03"},
     ],
+    "fedora": [
+        {"cycle": "45", "latest": "45", "releaseDate": "2026-11-03"},
+        {"cycle": "44", "latest": "44", "releaseDate": "2026-04-28"},
+    ],
+    "rocky-linux": [
+        {"cycle": "9", "latest": "9.9", "releaseDate": "2022-07-14"},
+        {"cycle": "10", "latest": "10.3", "releaseDate": "2025-06-11"},
+    ],
     "python": [
         {"cycle": "3.13", "eol": "2029-10-31", "releaseDate": "2024-10-07"},
         {"cycle": "3.1", "eol": "2012-04-09", "releaseDate": "2009-06-27"},
@@ -40,6 +48,12 @@ CYCLES = {
 }
 # The tags of an image, each with the day it came out.
 TAGS = {
+    "library/archlinux": {
+        "base": "2026-12-22",
+        "base-20261101.0.620000": "2026-11-01",
+        "base-20261220.0.641360": "2026-12-20",
+        "base-devel-20261221.0.641360": "2026-12-21",
+    },
     "grafana/tempo": {
         "3.1.0": "2026-09-29",
         "3.1.1": "2026-10-21",
@@ -69,6 +83,9 @@ class Rules(unittest.TestCase):
             "debian:trixie-slim",
             "rust:1.92.0-trixie",
             "alpine:3.25.1",
+            "fedora:45",
+            "rockylinux/rockylinux:10.3",
+            "archlinux:base-20261220.0.641360",
             "python:3.13-slim",
             f"python:3.13-slim@{NEW}",
             "redis:7.4-alpine",
@@ -92,6 +109,24 @@ class Rules(unittest.TestCase):
         for tag in ("3.24.4", "3.25.0"):
             found = self.check.faults(f"alpine:{tag}")
             self.assertEqual(found, ["the newest Alpine is 3.25.1"])
+
+    def test_an_older_fedora_or_rocky_is_a_fault(self):
+        for ref, newest in (
+            ("fedora:44", "the newest Fedora is 45"),
+            ("rockylinux/rockylinux:9.9", "the newest Rocky Linux is 10.3"),
+            ("rockylinux/rockylinux:10.2", "the newest Rocky Linux is 10.3"),
+        ):
+            with self.subTest(ref=ref):
+                self.assertEqual(self.check.faults(ref), [newest])
+
+    def test_an_arch_of_more_than_30_days_ago_is_a_fault(self):
+        # Arch has no versions: its image is made new each week.
+        newest = "behind for more than 30 days: the newest is base-20261220.0.641360"
+        self.assertEqual(
+            self.check.faults("archlinux:base-20261101.0.620000"), [newest]
+        )
+        self.assertEqual(self.check.faults("archlinux:base-20261125.0.630000"), [])
+        self.assertIn("name a day", self.check.faults("archlinux:base")[0])
 
     def test_a_version_with_no_security_fixes_is_a_fault(self):
         self.assertEqual(
@@ -170,6 +205,17 @@ class Files(unittest.TestCase):
         self.assertGreater(len(named), 20)
         for ref in named:
             self.assertIsNotNone(distributions.REF.fullmatch(ref), ref)
+
+    def test_the_images_of_the_install_check_each_have_a_rule(self):
+        path = distributions.ROOT / "scripts/install-check/Dockerfile"
+        self.assertIn(path, distributions.files())
+        names = [
+            distributions.REF.fullmatch(ref)["name"]
+            for ref in distributions.images(path.read_text())
+        ]
+        ruled = {"debian", "archlinux", *distributions.NEWEST}
+        self.assertEqual(len(names), 5)
+        self.assertLessEqual(set(names), ruled)
 
     def test_each_tool_of_the_observability_stacks_is_followed(self):
         # Such an image that no rule covers grows old without a word.

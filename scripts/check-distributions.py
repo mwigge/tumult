@@ -8,7 +8,9 @@ It reads each Dockerfile and each compose file of the repository, and asks
 endoflife.date and Docker Hub:
 
 - an image built on Debian names the newest stable release, such as trixie;
-- an image built on Alpine names the newest release and its newest patch;
+- an image built on Alpine, Fedora or Rocky Linux names the newest release and
+  its newest patch;
+- an image of Arch Linux, which has no releases, names a day of the last 30;
 - a Python, Node, PostgreSQL, Redis, MySQL, ClickHouse or Grafana still gets
   security fixes;
 - an image of the observability stacks (SigNoz, the collectors, Grafana,
@@ -60,6 +62,12 @@ PRODUCTS = {
     "clickhouse/clickhouse-server": "clickhouse",
     "grafana/grafana": "grafana",
 }
+# The distribution whose image names the newest release, and its product.
+NEWEST = {
+    "alpine": ("Alpine", "alpine-linux"),
+    "fedora": ("Fedora", "fedora"),
+    "rockylinux/rockylinux": ("Rocky Linux", "rocky-linux"),
+}
 # The images that follow the newest stable version, and how many days an
 # image may stay behind it.
 FOLLOWED = {
@@ -73,6 +81,7 @@ FOLLOWED = {
     "signoz/signoz-otel-collector",
 }
 DAYS = 30
+ARCH = re.compile(r"base-(\d{8})\.\d+\.\d+")
 STABLE = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
 TAGS = "https://registry-1.docker.io/v2/{}/tags/list?n=10000"
 TAG = "https://hub.docker.com/v2/repositories/{}/tags/{}"
@@ -163,7 +172,8 @@ class Check:
         name, tag, digest = parts["name"], parts["tag"] or "", parts["digest"]
         found = [
             *self.debian(tag),
-            *self.alpine(name, tag),
+            *self.newest(name, tag),
+            *self.arch(name, tag),
             *self.product(name, tag),
             *self.followed(name, tag),
         ]
@@ -183,11 +193,25 @@ class Check:
             return []
         return [f"{named} is not the newest stable Debian: move to {names[0]}"]
 
-    def alpine(self, name: str, tag: str) -> list[str]:
-        if name != "alpine":
+    def newest(self, name: str, tag: str) -> list[str]:
+        if name not in NEWEST:
             return []
-        latest = self.of("alpine-linux")[0]["latest"]
-        return [] if tag == latest else [f"the newest Alpine is {latest}"]
+        title, product = NEWEST[name]
+        latest = self.of(product)[0]["latest"]
+        return [] if tag == latest else [f"the newest {title} is {latest}"]
+
+    def arch(self, name: str, tag: str) -> list[str]:
+        """Arch has no releases: its image is made new each week."""
+        if name != "archlinux":
+            return []
+        ours = ARCH.fullmatch(tag)
+        if ours is None:
+            return ["name a day, such as base-20261227.0.654923"]
+        limit = self.today - datetime.timedelta(days=DAYS)
+        if ours[1] >= limit.strftime("%Y%m%d"):
+            return []
+        latest = max(filter(ARCH.fullmatch, self.tags("library/archlinux")))
+        return [f"behind for more than {DAYS} days: the newest is {latest}"]
 
     def product(self, name: str, tag: str) -> list[str]:
         if name not in PRODUCTS or not tag[:1].isdigit():

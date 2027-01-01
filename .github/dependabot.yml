@@ -142,6 +142,7 @@ updates:
       - /forecastd
       - /labs/engine
       - /perf-lab/targets/shop
+      - /scripts/install-check
     schedule:
       interval: quarterly
     cooldown:
