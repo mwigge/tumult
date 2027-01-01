@@ -22,6 +22,7 @@ flowchart LR
 | Page | What it covers |
 |---|---|
 | [Experiment format](experiment-format.md) | How to write an experiment file: its parts, their fields, and what a run makes of it |
+| [Add an outside check](add-an-outside-check.md) | In the demo: make a test see what your users see, and not only `/health` |
 | [Variables and secrets](variables-and-secrets.md) | Run one experiment file in many places, with no secret in it |
 | [Objectives](objectives.md) | Say which numbers a run must meet |
 | [SLIs and SLOs](slis-and-slos.md) | Find the numbers users feel, set targets for them, and read an outage against DORA |

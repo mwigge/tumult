@@ -44,14 +44,14 @@ image: /images/tumult-banner.png
 <!-- ════════════════════════════════════════════════════ -->
 <nav class="features glance four" aria-label="On this page">
   <a class="feature-card" href="#alert-to-test">
-    <span class="piece">New in 3.1.4</span>
+    <span class="piece">Start from</span>
     <h3>From an alert to a tested fix</h3>
     <p>Your tools say what went wrong. Tumult suggests the test for it.</p>
   </a>
   <a class="feature-card" href="#labs">
     <span class="piece">Learn</span>
     <h3>Break a small system first</h3>
-    <p>A tour and four labs in your browser. Nothing of yours is at risk.</p>
+    <p>A tour and four labs in your browser.</p>
   </a>
   <a class="feature-card" href="#sli-to-dora">
     <span class="piece">Prove</span>
@@ -71,8 +71,8 @@ image: /images/tumult-banner.png
 <section class="arch-section">
   <h2>How it works</h2>
   <p class="lead">
-    You write an experiment: what to break, and what should still work. Tumult
-    runs it, keeps the result with the telemetry, and shows what to test next.
+    You write what to break, and what should still work. Tumult runs it, keeps
+    the result, and shows what to test next.
   </p>
   <div class="wide-diagram" tabindex="0" role="region" aria-label="Diagram, scroll sideways on a small screen">
     <img src="/images/3.0/diagrams/flow-evidence-loop.svg" alt="The evidence loop: plan, run, observe, store, score, find risks, pick the next test">
@@ -81,13 +81,38 @@ image: /images/tumult-banner.png
 </section>
 
 <!-- ════════════════════════════════════════════════════ -->
-<!-- New: from an alert to a tested fix                   -->
+<!-- New in 3.2.0                                         -->
+<!-- ════════════════════════════════════════════════════ -->
+<section class="arch-section" id="new">
+  <h2>New in 3.2.0</h2>
+</section>
+<section class="shots shots-even">
+  <div class="shot-card">
+    <!-- Screenshot to come: docs/images/3.2.0/screenshots/alerts-expected.png, the panel Expected in the next 7 days on the page Alerts: which service is expected to reach its limit, when, and which test to run before that. -->
+    <div class="caption"><b><a href="/guides/odd-behaviour.html#the-test-to-run-before-that">A warning seven days ahead</a></b>Which service is expected to reach its limit, and which test to run first. It is a forecast, and it misses some.</div>
+  </div>
+  <div class="shot-card">
+    <img src="/images/3.2.0/screenshots/metrics-left-the-band.png" alt="The page Metrics: a test pushed the shop out of the band that the forecast expected" loading="lazy">
+    <div class="caption"><b><a href="/guides/see-where-a-service-is-heading.html">Forecasts on Metrics</a></b>Where a service is heading, and when a test pushed it out of the expected band. Measured on one small shop so far.</div>
+  </div>
+  <div class="shot-card">
+    <!-- Screenshot to come: docs/images/3.2.0/screenshots/resilience-by-layer.png, the table By layer on Resilience: a row for each service with Outside, Told and Inside, and below it what to do about each gap. -->
+    <div class="caption"><b><a href="/concepts/where-the-test-looked-from.html">Where a test looked from</a></b>A good health page does not say that users get what they ask for. See which services nobody tested as a user.</div>
+  </div>
+  <div class="shot-card">
+    <!-- Screenshot to come: docs/images/3.2.0/screenshots/suggested-test-secret.png, the page of a suggested test for a database with a password: the button Start this test, and which variable it reads. -->
+    <div class="caption"><b><a href="/concepts/suggested-experiments.html#a-database-with-a-password">A database with a password</a></b>An alert on it now leads to a test too. Tumult keeps the name of the secret, never its value.</div>
+  </div>
+</section>
+
+<!-- ════════════════════════════════════════════════════ -->
+<!-- From an alert to a tested fix                        -->
 <!-- ════════════════════════════════════════════════════ -->
 <section class="arch-section" id="alert-to-test">
   <h2>From an alert to a tested fix</h2>
   <p class="lead">
     Last night the database was down. Would you cope next time? Tumult suggests
-    a test that repeats it. You read it, start it and approve it.
+    a test that repeats it.
   </p>
   <div class="wide-diagram" tabindex="0" role="region" aria-label="Diagram, scroll sideways on a small screen">
     <img src="/images/3.0/diagrams/flow-alert-to-test.svg" alt="From an alert to a passed test: an alert or an incident leads to a suggested test, you read it, start it and approve it, and the run passes">
@@ -99,16 +124,8 @@ image: /images/tumult-banner.png
     <div class="caption"><b>Something went wrong</b>The alerts and incidents of the tools you have.</div>
   </div>
   <div class="shot-card">
-    <img src="/images/3.0/screenshots/posture.png" alt="The page Resilience: the suggested test at the top, then the risks and the coverage" loading="lazy">
-    <div class="caption"><b>Tumult suggests a test</b>Two lines: what it does, and when it passes.</div>
-  </div>
-  <div class="shot-card">
     <img src="/images/3.1.4/screenshots/suggested-test.png" alt="The page of a suggested test: the button Start this test, why, and what it does step by step" loading="lazy">
     <div class="caption"><b>Read it, then start it</b>Nothing happens before a person approves the run.</div>
-  </div>
-  <div class="shot-card">
-    <img src="/images/3.2.0/screenshots/metrics-left-the-band.png" alt="The page Metrics: a test pushed the shop out of the band that the forecast expected" loading="lazy">
-    <div class="caption"><b><a href="/guides/see-where-a-service-is-heading.html">See it early</a></b>Where a service is heading, and when a test pushed it out of the expected band.</div>
   </div>
 </section>
 <section class="features glance">
@@ -129,10 +146,6 @@ image: /images/tumult-banner.png
   </a>
 </section>
 <section class="arch-section after-cards">
-  <p class="lead">
-    A finished run says it in words, such as "back in time after 4.1 s, of 10 s
-    allowed".
-  </p>
   <p class="more"><a href="/guides/alert-to-passed-test.html">Try it in the demo: six steps, a picture each</a></p>
 </section>
 
@@ -142,8 +155,7 @@ image: /images/tumult-banner.png
 <section class="arch-section" id="labs">
   <h2>Learn by breaking something small</h2>
   <p class="lead">
-    Predict what a fault does. Run it with the real engine. See if you were
-    right. The labs start with the demo, on your own machine.
+    Predict what a fault does, run it, and see if you were right.
   </p>
 </section>
 <section class="shots shots-even">
@@ -180,8 +192,7 @@ image: /images/tumult-banner.png
 </section>
 <section class="arch-section after-cards">
   <p class="lead">
-    A lab run is real evidence. It shows on the same pages as the runs of your
-    own systems.
+    A lab run is real evidence, on the same pages as your own runs.
   </p>
   <div class="wide-diagram" tabindex="0" role="region" aria-label="Diagram, scroll sideways on a small screen">
     <img src="/images/3.0/diagrams/flow-labs-platform.svg" alt="How the labs fit the platform: a lesson runs the real engine, and its run goes to Krönika, the SLO page and the DORA view">
@@ -196,7 +207,7 @@ image: /images/tumult-banner.png
   <h2>From SLI to DORA</h2>
   <p class="lead">
     DORA is the EU law that asks financial firms to test their systems and to
-    show it. Tumult takes you there in six steps, with four words to know.
+    show it. It takes six steps and four words.
   </p>
   <dl class="words">
     <div><dt>SLI</dt><dd>A number your users feel, such as the share of orders that work.</dd></div>
@@ -237,8 +248,8 @@ image: /images/tumult-banner.png
 <section class="arch-section" id="safe">
   <h2>A tool that breaks things needs limits</h2>
   <p class="lead">
-    This is the way of a run you start in Krönika, the web UI, or that your
-    AI agent asks for over HTTP. A plan that fails a check starts nothing.
+    The way of a run you start in the web UI, or that your AI agent asks for.
+    A plan that fails a check starts nothing.
   </p>
   <div class="wide-diagram" tabindex="0" role="region" aria-label="Diagram, scroll sideways on a small screen">
     <img src="/images/3.0/diagrams/flow-safe-run.svg" alt="What stands between a request and a fault: a risk tier, an approval by a person, a check of the plan, the run, its rollbacks and the audit log">
@@ -300,9 +311,8 @@ image: /images/tumult-banner.png
 <section class="arch-section">
   <h2>More in the box</h2>
   <p class="lead">
-    The web UI, Krönika, shows it all. An AI agent can use Tumult too,
-    through 56 MCP tools. It acts as the user who starts it, with that
-    user's role and no more.
+    An AI agent can use Tumult too, through 56 MCP tools. It acts as the user
+    who starts it, with that user's role and no more.
   </p>
 </section>
 <section class="shots shots-even">

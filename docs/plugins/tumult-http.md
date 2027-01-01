@@ -39,9 +39,9 @@ flowchart LR
 | `health`, `healthz`, `ready`, `readyz`, `live`, `livez` or `metrics` | Told (grey box): the service speaks about itself |
 | Any other | Outside (black box): what a user asks for |
 
-A test that asks only `/health` does not show what a user gets. Add a check
-of a real page or request. To say it yourself, such as for a Prometheus
-server, write [`layer`](../guides/experiment-format.md#where-a-probe-looks-from)
+A test that asks only `/health` does not show what a user gets:
+[add an outside check](../guides/add-an-outside-check.md). To say it yourself, such
+as for a Prometheus server, write [`layer`](../guides/experiment-format.md#where-a-probe-looks-from)
 in the step.
 
 ### Arguments of check and send

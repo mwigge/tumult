@@ -47,28 +47,28 @@ tumult run examples/redis-chaos.toon
 
 ![The evidence loop: plan, run, observe, store, score, find risks, pick the next test](docs/images/3.0/diagrams/flow-evidence-loop.svg)
 
-You write an experiment, and Tumult runs it against your system. It keeps the
-result, with the telemetry, in one DuckDB file, the lake. The web UI Krönika
-shows what the result means and what to test next. The
-[platform walkthrough](https://tumult.rs/guides/platform-walkthrough.html)
-shows every page.
+You write an experiment, and Tumult runs it. It keeps the result and the telemetry
+in one DuckDB file, the lake. The web UI Krönika shows what to test next: see
+[every page](https://tumult.rs/guides/platform-walkthrough.html).
+
+## New in 3.2.0
+
+| <!-- Screenshot to come: docs/images/3.2.0/screenshots/alerts-expected.png, the panel Expected in the next 7 days on the page Alerts: which service is expected to reach its limit, when, and which test to run before that. --> | ![The page Metrics: a test pushed the shop out of the band that the forecast expected](docs/images/3.2.0/screenshots/metrics-left-the-band.png) |
+|---|---|
+| **A warning seven days ahead.** Alerts says which service is expected to reach its limit, and which test to run first. It is a forecast, and [it misses some](https://tumult.rs/guides/odd-behaviour.html#how-sure-a-warning-is). | **Forecasts on Metrics.** See [where a service is heading](https://tumult.rs/guides/see-where-a-service-is-heading.html), and when a test pushed it off its way. So far we measured [how good they are](https://tumult.rs/guides/forecast-quality.html) on one small shop only. |
+| <!-- Screenshot to come: docs/images/3.2.0/screenshots/resilience-by-layer.png, the table By layer on Resilience: a row for each service with Outside, Told and Inside, and below it what to do about each gap. --> | <!-- Screenshot to come: docs/images/3.2.0/screenshots/suggested-test-secret.png, the page of a suggested test for a database with a password: the button Start this test, and which variable it reads. --> |
+| **Where a test looked from.** A good `/health` page does not say that your users get what they ask for. Tumult shows [which services nobody tested as a user](https://tumult.rs/concepts/where-the-test-looked-from.html). | **A test for a database with a password.** An alert on it now [leads to a test too](https://tumult.rs/concepts/suggested-experiments.html#a-database-with-a-password). Tumult keeps the name of the secret, never its value. |
 
 ## From an alert to a tested fix
 
-New in 3.1.4. Something went wrong. Tumult suggests a test that repeats it, in
-words that need no manual. You start it, approve it, and see if you cope next
-time.
+Something went wrong. Tumult suggests a test that repeats it. You start it,
+approve it, and see if you cope next time.
 
 ![From an alert to a passed test: an alert or an incident leads to a suggested test, you read it, start it and approve it, and the run passes](docs/images/3.0/diagrams/flow-alert-to-test.svg)
 
-| ![The page Alerts: a line for each connected tool, and the alerts with the test each one leads to](docs/images/3.1.4/screenshots/alerts.png) | ![The page Resilience: the suggested test at the top, then the risks and the coverage](docs/images/3.0/screenshots/posture.png) |
+| ![The page Alerts: a line for each connected tool, and the alerts with the test each one leads to](docs/images/3.1.4/screenshots/alerts.png) | ![The page of a suggested test: the button Start this test, why, and what it does step by step](docs/images/3.1.4/screenshots/suggested-test.png) |
 |---|---|
-| **Something went wrong.** The alerts and incidents of the tools you have. | **Tumult suggests a test.** What it does, and when it passes. |
-| ![The page of a suggested test: the button Start this test, why, and what it does step by step](docs/images/3.1.4/screenshots/suggested-test.png) | ![The page Metrics: a test pushed the shop out of the band that the forecast expected](docs/images/3.2.0/screenshots/metrics-left-the-band.png) |
-| **Read it, then start it.** Nothing happens before a person approves. | **[See it early](https://tumult.rs/guides/see-where-a-service-is-heading.html).** Where a service is heading, when a test pushed it off its way, and [what is not as usual](https://tumult.rs/guides/odd-behaviour.html). |
-
-The run says it in words, such as "back in time after 4.1 s, of 10 s allowed". It
-also shows [how fast your monitoring saw it](https://tumult.rs/guides/receive-alerts.html).
+| **Something went wrong.** The alerts and incidents of the tools you have. | **Read it, then start it.** Nothing happens before a person approves. |
 
 Try it in the demo, with made-up incidents, and follow
 [six steps with a picture each](https://tumult.rs/guides/alert-to-passed-test.html):
@@ -89,9 +89,7 @@ can also [send their alerts](https://tumult.rs/guides/receive-alerts.html).
 
 ## Learn labs
 
-Predict what a fault does. Run it with the real Tumult engine. See if you were
-right. Each run is kept as evidence, on the same pages you use for your own
-systems.
+Predict what a fault does, run it, and see if you were right.
 
 ```bash
 make demo   # then open http://localhost:8088/ and take the tour first
@@ -134,8 +132,8 @@ Go deeper: [From SLI to DORA, one step a page](https://tumult.rs/sli-to-dora/).
 
 ## How Tumult stays safe
 
-A tool that breaks things needs limits of its own. This is the way of a run
-you start in Krönika, or that your agent asks for over HTTP:
+This is the way of a run you start in Krönika, or that your agent asks for over
+HTTP:
 
 ![What stands between a request and a fault: a risk tier, an approval, a check of the plan, the run, its rollbacks and the audit log](docs/images/3.0/diagrams/flow-safe-run.svg)
 
@@ -162,10 +160,9 @@ error: Tumult starts nothing, because 1 step may not run:
   step 'shop-health' starts a program of its own. Tumult runs only the tools it provides and the programs an admin allowed. ...
 ```
 
-Approvals hold for runs of the daemon, also those an agent asks for over HTTP.
-A run with the CLI, or with the MCP server over stdio, starts on your own
-machine and asks no one. Try each fault and its rollback in a test environment
-first.
+Approvals hold for runs of the daemon. A run with the CLI, or with the MCP server
+over stdio, starts on your own machine and asks no one. Try each fault and its
+rollback in a test environment first.
 Reports are not legal or audit statements.
 
 Go deeper: [Security](https://tumult.rs/security/). To report a flaw, read
@@ -194,10 +191,9 @@ TUMULT_DAEMON_URL="$DAEMON" tumult mcp serve --transport http --port 3100
 Over HTTP each user makes a [token for MCP](docs/guides/mcp-guide.md#tokens-for-agents)
 in the daemon.
 
-Ask "what broke, what is due, and what should we test next?" and the agent
-answers from the facts in your lake, with a link to each. Seven
-[prompts](docs/guides/mcp-guide.md#prompts) start the common jobs. None of
-this starts or approves a run.
+Ask "what broke, and what should we test next?" The agent answers from your lake,
+with links. Seven [prompts](docs/guides/mcp-guide.md#prompts) start the common
+jobs. None of them starts or approves a run.
 
 <details>
 <summary>All 56 tools</summary>
@@ -369,7 +365,7 @@ make demo
 |---|---|
 | Start | [Get started](https://tumult.rs/get-started/) |
 | Run the web UI on my own machine, without Docker | [Your own server](https://tumult.rs/get-started/your-own-server.html) |
-| Learn the ideas | [Concepts](https://tumult.rs/concepts/): [kinds of testing](https://tumult.rs/concepts/kinds-of-testing.html), [regulations](https://tumult.rs/concepts/regulations.html) |
+| Learn the ideas | [Concepts](https://tumult.rs/concepts/): [kinds of testing](https://tumult.rs/concepts/kinds-of-testing.html), [where a test looks from](https://tumult.rs/concepts/where-the-test-looked-from.html), [regulations](https://tumult.rs/concepts/regulations.html) |
 | Find a guide | [Guides](https://tumult.rs/guides/) |
 | Look up a command | [CLI reference](https://tumult.rs/guides/cli-reference.html) |
 | Run it for real | [Operate](https://tumult.rs/operate/) |

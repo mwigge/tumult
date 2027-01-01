@@ -261,6 +261,12 @@ method[1]:
 | 2 | `tumult tools allow-env ORDERS_DB_PASSWORD --policy <file>` | The daemon reads only what its tool policy lists |
 | 3 | Register the experiment | Its database now gets suggested tests |
 
+<!-- Screenshot to come: docs/images/3.2.0/screenshots/suggested-test-secret.png, the page of a suggested test for a database with a password: the button Start this test, and which variable it reads. -->
+
+Without step 2 the page says so, and has the command:
+
+<!-- Screenshot to come: docs/images/3.2.0/screenshots/suggested-test-not-listed.png, the page of a suggested test that cannot start yet: the tool policy does not list its variable, and the page has the command that allows it. -->
+
 | Rule | What it means |
 |---|---|
 | Only a name | Tumult keeps the name of the variable or the path of the file. No draft, page or log holds the value |
