@@ -14,8 +14,8 @@ pub(super) fn look_of(probe: &Activity, executor: &dyn ActivityExecutor) -> Look
     }
 }
 
-/// The looks of the run of `experiment` that ended as `journal`: the probes of
-/// the steady state, the guards, then the probes of the method, only those
+/// The looks of the run of `experiment` that ended as `journal`: the checks of
+/// the steady state, whatever their file calls them, the guards, then the probes of the method, only those
 /// that ran. The looks of the guards are in `journal` already, for no result
 /// of a step tells of them.
 pub(super) fn of_run(
@@ -39,14 +39,16 @@ pub(super) fn of_run(
         let at = ran.iter().position(|name| *name == step.name);
         at.map(|at| ran.remove(at)).is_some()
     });
-    let looks = |step: &Activity| {
-        (step.activity_type == ActivityType::Probe).then(|| look_of(step, executor))
-    };
+    let looks = |step: &Activity| look_of(step, executor);
     let guards = journal.looks.iter().flatten().cloned();
     steady_state
-        .filter_map(looks)
+        .map(looks)
         .chain(guards)
-        .chain(method.filter_map(looks))
+        .chain(
+            method
+                .filter(|step| step.activity_type == ActivityType::Probe)
+                .map(looks),
+        )
         .collect()
 }
 
@@ -115,5 +117,34 @@ mod tests {
 
         let layers: Vec<_> = looks.iter().map(|look| look.layer).collect();
         assert_eq!(layers, [Some(Layer::Black), Some(Layer::White)]);
+    }
+
+    #[test]
+    fn a_check_of_the_steady_state_looks_also_when_its_file_calls_it_an_action() {
+        let act = |name: &str| Activity {
+            activity_type: ActivityType::Action,
+            ..probe(name, Layer::Black)
+        };
+        let experiment = Experiment {
+            steady_state_hypothesis: Some(crate::types::Hypothesis {
+                title: "it answers".into(),
+                probes: vec![act("alive")],
+            }),
+            method: vec![act("fault")],
+            ..Experiment::default()
+        };
+        let mut journal =
+            Journal::for_experiment(&experiment, "e".into(), ExperimentStatus::Completed, 0);
+        journal.steady_state_before = Some(crate::types::HypothesisResult {
+            title: "it answers".into(),
+            met: true,
+            probe_results: vec![result("alive", ActivityStatus::Succeeded)],
+        });
+        journal.method_results = vec![result("fault", ActivityStatus::Succeeded)];
+
+        let looks = of_run(&experiment, &Silent, &journal);
+
+        let steps: Vec<_> = looks.iter().map(|look| look.step.as_str()).collect();
+        assert_eq!(steps, ["alive"]);
     }
 }

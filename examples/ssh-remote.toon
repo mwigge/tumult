@@ -12,7 +12,8 @@ steady_state_hypothesis:
   title: SSH host is reachable
   probes[1]:
     - name: ssh-check
-      activity_type: action
+      activity_type: probe
+      layer: black
       provider:
         type: native
         plugin: tumult-ssh

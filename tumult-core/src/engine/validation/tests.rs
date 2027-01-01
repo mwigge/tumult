@@ -1612,4 +1612,16 @@ fn a_layer_belongs_on_a_probe_and_not_on_an_action() {
         .to_string();
     assert!(said.contains("'look or act' has a layer"), "{said}");
     assert!(said.contains("Take the line `layer:` away"), "{said}");
+
+    let mut undone = with(ActivityType::Probe);
+    undone.rollbacks = with(ActivityType::Action).method;
+    assert!(validate_experiment(&undone).is_err());
+
+    // A step of the steady state is a check, whatever its file calls it.
+    let mut steady = with(ActivityType::Probe);
+    steady.steady_state_hypothesis = Some(Hypothesis {
+        title: "it answers".into(),
+        probes: with(ActivityType::Action).method,
+    });
+    assert!(validate_experiment(&steady).is_ok());
 }

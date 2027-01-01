@@ -13,7 +13,8 @@ steady_state_hypothesis:
   title: demo-sshd is reachable over SSH
   probes[1]:
     - name: ssh-alive
-      activity_type: action
+      activity_type: probe
+      layer: black
       provider:
         type: native
         plugin: tumult-ssh
@@ -33,7 +34,8 @@ guards[1]:
   - name: ssh-guard
     probe:
       name: ssh-watch
-      activity_type: action
+      activity_type: probe
+      layer: black
       provider:
         type: native
         plugin: tumult-ssh

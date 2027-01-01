@@ -198,6 +198,16 @@ pub fn validate_experiment(experiment: &Experiment) -> Result<(), EngineError> {
         validate_timeout(&format!("control '{}'", control.name), &control.provider)?;
     }
 
+    // A step of the steady state is a check, also when its file calls it an
+    // action, so it may say where it looks from.
+    for activity in experiment.method.iter().chain(&experiment.rollbacks) {
+        if activity.layer.is_some() && activity.activity_type == ActivityType::Action {
+            return Err(EngineError::LayerOnAnAction {
+                activity: activity.name.clone(),
+            });
+        }
+    }
+
     // Validate all regex tolerance patterns compile, and every script
     // provider names a well-formed plugin and function.
     let all_activities = experiment
@@ -213,11 +223,6 @@ pub fn validate_experiment(experiment: &Experiment) -> Result<(), EngineError> {
                 .flatten(),
         );
     for activity in all_activities {
-        if activity.layer.is_some() && activity.activity_type == ActivityType::Action {
-            return Err(EngineError::LayerOnAnAction {
-                activity: activity.name.clone(),
-            });
-        }
         match &activity.tolerance {
             Some(Tolerance::Regex { pattern }) => {
                 if regex_lite::Regex::new(pattern).is_err() {
