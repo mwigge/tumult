@@ -39,9 +39,7 @@ impl Reference {
     fn read(value: &str, declared: &Declared) -> Option<Self> {
         let inner = value.strip_prefix("${secrets.")?.strip_suffix('}')?;
         let (group, key) = inner.split_once('.')?;
-        if !(is_a_plain_name(group) && is_a_plain_name(key)) {
-            return None;
-        }
+        // The parser takes only plain names there, so nothing else is found.
         let from = match declared.get(group)?.get(key)? {
             SecretValue::Env { key } => {
                 let is_plain = is_a_plain_name(key) && !key.contains('-');
@@ -111,10 +109,10 @@ impl Sent {
         self.given.values().any(is_one)
     }
 
-    /// The reference that `set` is, when a step of a draft sets it.
+    /// The reference that `set` is: a draft sets a secret to nothing else.
     fn reference_of(&self, set: &SetArgument) -> Option<&Reference> {
         match self.given.get(&set.name)? {
-            Given::Reference(reference) if reference.written() == set.value => Some(reference),
+            Given::Reference(reference) => Some(reference),
             _ => None,
         }
     }

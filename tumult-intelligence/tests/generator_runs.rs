@@ -527,11 +527,16 @@ fn each_candidate_of_the_shipped_files_reaches_its_target_as_the_file_does() {
     ];
     let mut of_postgres = containers.to_vec();
     of_postgres.push("tumult-db-postgres::kill-connections");
-    for file in ["demo-postgres.toon", "demo-container.toon"] {
-        assert_eq!(offered(file), of_postgres, "{file}");
-    }
+    assert_eq!(offered("demo-container.toon"), of_postgres);
+    // It also logs in from outside, with the password of a declared secret.
+    let from_outside = [
+        "tumult-db-postgres::exhaust-connections",
+        "tumult-db-postgres::inject-latency",
+    ];
+    of_postgres.splice(2..2, from_outside);
+    assert_eq!(offered("demo-postgres.toon"), of_postgres);
     assert_eq!(offered("demo-process.toon"), containers);
-    // Its tools get in with a password, so a person writes such a fault.
+    // Its tools get in with a password that is written out.
     assert_eq!(offered("mysql-chaos.toon"), containers);
 }
 
