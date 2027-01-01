@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use tumult_core::looks;
 use tumult_core::types::{Activity, ActivityType, Experiment, Layer, Provider};
 use tumult_plugin::discovery::DiscoveryReport;
 
@@ -80,22 +81,8 @@ pub fn looks_from(
     }
 
     let load = written.load.is_some();
-    let mut places: Vec<String> = found
-        .iter()
-        .map(|(layer, count)| {
-            let checks = if *count == 1 { "check" } else { "checks" };
-            let load = if load && *layer == Layer::Black {
-                " and the load test"
-            } else {
-                ""
-            };
-            format!("{} ({count} {checks}{load})", layer.word())
-        })
-        .collect();
+    let places = looks::places(&found, load);
     let outside = load || found.contains_key(&Layer::Black);
-    if load && !found.contains_key(&Layer::Black) {
-        places.insert(0, format!("{} (the load test)", Layer::Black.word()));
-    }
 
     let all_known = not_said.is_empty() && !not_filled;
     let mut lines = vec![match (places.is_empty(), all_known) {
@@ -116,9 +103,9 @@ pub fn looks_from(
     }
     if !not_said.is_empty() {
         lines.push(format!(
-            "  Not said: Tumult can not know what {} looks at. Add a line to the step: \
-             layer: black (outside), grey (told), white (inside) or none (it looks at nothing)",
-            not_said.join(", ")
+            "  Not said: Tumult can not know what {} looks at. {}",
+            not_said.join(", "),
+            looks::HOW_TO_SAY
         ));
     }
     if not_filled {

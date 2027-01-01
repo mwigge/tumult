@@ -10,7 +10,7 @@ use tumult_core::runner::{run_experiment, ActivityExecutor, RunConfig};
 use tumult_core::tool_policy::{
     HttpRule, Rule, Seat, ToolPolicy, CARRIES_SERVER_VALUE, HTTP_PLUGIN,
 };
-use tumult_core::types::{Activity, ActivityType, Experiment, Provider};
+use tumult_core::types::{Activity, ActivityType, Experiment, Layer, Provider};
 use tumult_exec::ProviderExecutor;
 use tumult_test_utils::{HttpStub, Reply};
 
@@ -117,6 +117,54 @@ async fn hold_stops_at_once_when_the_run_is_stopped() {
     assert!(started.elapsed() < Duration::from_secs(10), "it waited");
     let hold = &journal.method_results[0];
     assert_eq!(hold.error.as_deref(), Some("stopped before it finished"));
+}
+
+/// The executor of a real run knows the plugin of each probe, so the journal
+/// has its layer. A `process` step is the one nobody can know.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_keeps_the_layer_that_the_plugin_of_each_probe_says() {
+    let probe = |name: &str, step: Activity| Activity {
+        name: name.into(),
+        activity_type: ActivityType::Probe,
+        ..step
+    };
+    let asks = |path: &str| {
+        let url = format!("http://127.0.0.1:1{path}");
+        native(HTTP_PLUGIN, "check", serde_json::json!({ "url": url }))
+    };
+    let experiment = Experiment {
+        title: "looks".into(),
+        method: vec![
+            probe("page", asks("/checkout")),
+            probe("health", asks("/health")),
+            probe("wait", native("tumult-hold", "noop", serde_json::json!({}))),
+        ],
+        ..Experiment::default()
+    };
+    let executor: Arc<dyn ActivityExecutor> = Arc::new(executor(cli()));
+
+    let journal = tokio::task::spawn_blocking(move || {
+        run_experiment(
+            &experiment,
+            &executor,
+            &Arc::new(ControlRegistry::new()),
+            &RunConfig::without_policy_file(),
+        )
+    })
+    .await
+    .unwrap()
+    .unwrap();
+
+    let layers: Vec<Option<Layer>> = journal
+        .looks
+        .expect("a run of today says it")
+        .iter()
+        .map(|look| look.layer)
+        .collect();
+    assert_eq!(
+        layers,
+        [Some(Layer::Black), Some(Layer::Grey), Some(Layer::Nothing)]
+    );
 }
 
 /// A check of the server at `url` that carries a server value.

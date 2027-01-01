@@ -673,6 +673,10 @@ impl ActivityExecutor for ProviderExecutor {
         self.dispatch(activity, Some(stop))
     }
 
+    fn layer_of(&self, step: &Activity) -> Option<tumult_core::types::Layer> {
+        layer::layer_of(step, self.plugins())
+    }
+
     /// The step of the control is judged as declared; a `process` step then
     /// gets the event in its environment.
     fn execute_control(&self, activity: &Activity, identity: &ControlIdentity) -> ActivityOutcome {

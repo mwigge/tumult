@@ -47,6 +47,7 @@ pub fn journal() -> Journal {
         tool_policy: None,
         people: None,
         planned_outages: vec![],
+        looks: None,
     }
 }
 

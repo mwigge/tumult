@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
 use super::definition::{Estimate, Experiment, ExperimentTarget, RegulatoryMapping};
-use super::enums::{ActivityStatus, ActivityType, ExperimentStatus, TestKind};
+use super::enums::{ActivityStatus, ActivityType, ExperimentStatus, Layer, TestKind};
 use super::ids::{SpanId, TraceId};
 use super::results::{
     AnalysisResult, BaselineResult, DuringResult, LoadResult, ObjectiveOutcome, PostResult,
@@ -62,6 +62,27 @@ pub struct PlannedOutage {
     /// the target was not seen back in its time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back_after_s: Option<f64>,
+}
+
+/// Where one probe of a run looked from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    /// The name of the probe step.
+    pub step: String,
+    /// `None` is "not said": nobody told Tumult what the probe looks at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<Layer>,
+    /// Who said the layer, when it was not the plugin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<SaidBy>,
+}
+
+/// Who said where a probe looks from, when it was not its plugin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SaidBy {
+    /// The author of the test, with the key `layer` of the step.
+    Step,
 }
 
 /// Record of an auto-halt: which guard breached, what it observed, and the
@@ -469,6 +490,11 @@ pub struct Journal {
     /// 3.1.4.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub planned_outages: Vec<PlannedOutage>,
+    /// Where each probe that ran looked from: those of the steady state, of
+    /// the guards, then of the method. Empty when none ran. `None` in a
+    /// journal written before 3.2.0, which does not say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub looks: Option<Vec<Look>>,
 }
 
 impl Journal {
@@ -514,6 +540,7 @@ impl Journal {
             tool_policy: None,
             people: None,
             planned_outages: vec![],
+            looks: Some(vec![]),
         }
     }
 
@@ -764,6 +791,7 @@ mod tests {
             tool_policy: None,
             people: None,
             planned_outages: vec![],
+            looks: None,
         };
         let decoded: Journal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);
@@ -944,6 +972,7 @@ mod tests {
             tool_policy: None,
             people: None,
             planned_outages: vec![],
+            looks: None,
         };
         let decoded: Journal = toon_round_trip(&journal);
         assert_eq!(decoded, journal);
