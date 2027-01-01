@@ -108,6 +108,9 @@ fine, so there are two gaps only:
 
 - A gap changes no score.
 - "Not said" and "not recorded" are never a gap: nobody knows what was looked at.
+  They come from the last run of each test. "Not recorded" is a run older than
+  3.2.0: run the test again, and it goes away. A test with a new title is
+  another test.
 - A service without traces is no gap. A bought database never sends any.
 - **▲ stale**: the last check is older than 30 days. Run the test again.
 - A manual exercise has no check, so it is not in this table.

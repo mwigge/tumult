@@ -41,7 +41,7 @@
         },
         {
             look: PLACE_STATES.not_recorded,
-            means: 'a run is older than 3.2.0, or the lake has no journal of it. It is no gap.',
+            means: 'the last run of a test is older than 3.2.0, or the lake has no journal of it. Run the test again. It is no gap.',
         },
     ]);
 </script>

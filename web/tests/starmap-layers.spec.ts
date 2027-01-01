@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 
 import { EVIL, expectShownAsText, installChartHooks, showTip } from './charts';
 import { layerCoverage, outsideGap, service } from './layer-coverage-data';
-import { edge, node } from './starmap-demo';
+import { busyStar, edge, node } from './starmap-demo';
 import { PAGES } from './style-snapshot-pages';
 
 // How each service was seen, on the Star Map: the letters of the lens Layers,
@@ -54,11 +54,16 @@ function mapOf(services: Service[]) {
     };
 }
 
-async function open(page: Page, path: string, services: Service[] = COVERAGE.targets) {
+async function open(
+    page: Page,
+    path: string,
+    services: Service[] = COVERAGE.targets,
+    drawn: object = {},
+) {
     await installChartHooks(page);
     const api: Record<string, unknown> = {
         ...PAGES.find(({ name }) => name === 'resilience')?.api,
-        '/api/starmap': mapOf(services),
+        '/api/starmap': { ...mapOf(services), ...drawn },
         '/api/coverage/layers': { ...COVERAGE, targets: services },
     };
     await page.route('**/api/**', async (route) => {
@@ -98,8 +103,14 @@ test('GIVEN services that were seen from other places WHEN the lens is on THEN l
 
     await expect(page).toHaveURL(/lens=layers/);
     await expect
-        .poll(() => captions(page))
-        .toEqual(['(company)', 'worker-1', 'O×TI orders', 'O payments', 'O?T?I▲ legacy']);
+        .poll(async () => flat(await captions(page)))
+        .toEqual([
+            '(company)',
+            'worker-1',
+            'orders {kind|O×TI}',
+            'payments {kind|O}',
+            'legacy {kind|O?T?I▲}',
+        ]);
     await expect(nodeButton(page, 'orders')).toContainText(
         'Outside gap · Told checked · Inside recorded',
     );
@@ -111,7 +122,9 @@ test('GIVEN services that were seen from other places WHEN the lens is on THEN l
     const key = page.getByTestId('starmap-layer-key');
     await expect(key).toContainText('in the last 30 days, whatever range the map shows');
     await expect(key).toContainText('O outside, T told, I inside. A node');
-    await expect(key).toContainText('O?: not said or not recorded. It is no gap.');
+    await expect(key).toContainText(
+        'O?: not said, or not recorded until the test runs again. It is no gap.',
+    );
     await expect(key).toContainText('Outside (black box)');
     await expect(page.getByTestId('starmap-key')).toContainText('× a gap in how it was seen');
 });
@@ -188,6 +201,78 @@ test('GIVEN a phone of 412 px WHEN the lens is on and a drawer is open THEN the 
     expect(await page.locator('html').evaluate(wider)).toBe(0);
     expect(await page.getByTestId('starmap-drawer').evaluate(wider)).toBe(0);
 });
+
+/** The names written on the map, in pixels, as the font of the chart measures them. */
+const writtenNames = (page: Page) =>
+    page.evaluate(() => {
+        interface Item {
+            x: number;
+            y: number;
+            symbolSize: number;
+            label: { show: boolean };
+        }
+        interface Series {
+            data: Item[];
+            left: number;
+            top: number;
+            label: { fontSize: number; formatter: (p: unknown) => string };
+        }
+        interface Option {
+            series?: Series[];
+            textStyle?: { fontFamily?: string };
+        }
+        const option = (window as Window & { __tumultCharts?: Record<string, Option> })
+            .__tumultCharts?.starmap;
+        const series = option?.series?.[0];
+        const chart = document.querySelector('[data-chart=starmap]');
+        const pen = document.createElement('canvas').getContext('2d');
+        if (!series || !chart || !pen) return null;
+        const span = (v: number[]) => Math.max(...v) - Math.min(...v);
+        const [w, h] = [span(series.data.map((d) => d.x)), span(series.data.map((d) => d.y))];
+        const scale = Math.min(
+            (chart.clientWidth - 2 * series.left) / w,
+            (chart.clientHeight - 2 * series.top) / h,
+        );
+        const names = series.data
+            .filter((d) => d.label.show)
+            .map((data) => {
+                const [name] = series.label.formatter({ data }).split('\n');
+                pen.font = `${series.label.fontSize}px ${option?.textStyle?.fontFamily}`;
+                const y = data.y * scale + data.symbolSize / 2;
+                return { name, x: data.x * scale, y, w: pen.measureText(name).width };
+            });
+        const over = names.flatMap((a, i) =>
+            names
+                .slice(0, i)
+                .filter((b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < 11)
+                .map((b) => `${a.name} over ${b.name}`),
+        );
+        return { count: names.length, over, across: w * scale, down: h * scale };
+    });
+
+for (const [width, height, count] of [
+    [412, 600, 35],
+    [1440, 500, 85],
+]) {
+    test(`GIVEN the map of the demo WHEN the page is ${width} px wide THEN no name lies over another, and the map takes the height`, async ({
+        page,
+    }) => {
+        await page.setViewportSize({ width, height: 915 });
+        const { nodes, edges } = busyStar(NOW_NS);
+        await open(page, '/starmap', [], { nodes, edges });
+
+        for (const lens of ['evidence', 'layers']) {
+            await page
+                .getByRole('group', { name: 'lens' })
+                .getByRole('button', { name: lens })
+                .click();
+            await expect.poll(async () => (await writtenNames(page))?.count).toBeGreaterThan(count);
+            const map = await writtenNames(page);
+            expect(map?.over, lens).toEqual([]);
+            expect(map?.down, lens).toBeGreaterThan(height);
+        }
+    });
+}
 
 test('GIVEN a service with markup in its name WHEN the lens is on THEN its tooltip has the words, as text', async ({
     page,

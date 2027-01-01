@@ -273,23 +273,27 @@ export function statusOf(n: StarNode, lens: Lens, seen?: ServiceLayers): Status 
 export const STATUS_MARK: Record<Status, string> = { ok: '\u2713', warn: '!', fail: '\u2715' };
 const RING: Record<Status, number> = { ok: 2.5, warn: 3.5, fail: 4.5 };
 
-/** What the lens writes before a name: the mark of the status, or the
-    letters of the places a service was seen from. */
-export function markOf(n: StarNode, lens: Lens, seen?: ServiceLayers): string {
-    if (lens === 'layers') return seen ? layerLetters(seen.places) : '';
-    const status = statusOf(n, lens);
-    return status ? STATUS_MARK[status] : '';
-}
-
 /**
  * The caption under a node: the mark of the lens, then its name, cut to
- * `limit` characters. The full name is in the tooltip.
+ * `limit` characters. The full name is in the tooltip. The lens of the
+ * layers has its letters on the line below, see `noteOf`.
  */
-export function caption(n: StarNode, lens: Lens, limit = CAPTION, seen?: ServiceLayers): string {
-    const mark = markOf(n, lens, seen);
+export function caption(n: StarNode, lens: Lens, limit = CAPTION): string {
+    const status = lens === 'layers' ? null : statusOf(n, lens);
+    const mark = status ? STATUS_MARK[status] : '';
     const name = n.label.length > limit ? `${n.label.slice(0, limit - 1)}\u2026` : n.label;
     const text = labelText({ ...n, label: name });
     return mark ? `${mark} ${text}` : text;
+}
+
+/**
+ * The small line under a name: the letters of the places a service was seen
+ * from, and its kind when a neighbour has the same name (`twin`).
+ */
+export function noteOf(n: StarNode, c: StyleContext, twin: boolean): string {
+    const seen = c.lens === 'layers' ? c.layers?.[n.id] : undefined;
+    const kind = twin ? (thingWord(n) ?? KIND_NAME[n.kind]) : '';
+    return [seen ? layerLetters(seen.places) : '', kind].filter(Boolean).join(' · ');
 }
 
 function ring(n: StarNode, c: StyleContext): Partial<ItemStyle> {
