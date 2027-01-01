@@ -62,6 +62,11 @@ load.
 
 ![Test gaps by target and kind](../images/3.0/screenshots/posture.png)
 
+## Where a test looks from
+
+[Where did the test look from?](where-the-test-looked-from.md) says why a good
+health page is not enough, and what Outside, Told and Inside mean.
+
 ## Regulations
 
 [Regulations and standards](regulations.md) says which test counts for

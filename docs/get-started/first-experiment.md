@@ -84,6 +84,9 @@ rollbacks[1]:
 | `method` | Stop the dependency, then wait 5 seconds. |
 | `rollbacks` | Start the dependency again. |
 
+This test asks only what the service says about itself. Later, also ask for what
+a user asks for: [add an outside check](../guides/add-an-outside-check.md).
+
 Arrays carry their length: `probes[1]` has one item.
 
 ## Check it, then run it
