@@ -84,7 +84,7 @@
                             <td><Badge kind="catalog" value={a.kind} /></td>
                             <td>{a.kind === 'probe' ? looksFrom(a) : '–'}</td>
                             <td style="color: var(--text-dim)">{a.description}</td>
-                            <td style="color: var(--accent)">Use →</td>
+                            <td style="color: var(--accent)">Use&nbsp;→</td>
                         </tr>
                     {/each}
                 </tbody>
