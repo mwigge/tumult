@@ -109,10 +109,18 @@ test('GIVEN a run with a gap WHEN its page is open THEN it says what to do, betw
         rule: 'never_from_outside',
         text: 'In the last 30 days, no test of orders used it as a user does.',
         what_to_do: 'Add a check of a page or a request.',
-        guide: 'https://tumult.rs/guides/read-the-evidence.html#add-a-check-from-outside',
+        guide: 'https://tumult.rs/guides/add-an-outside-check.html',
     };
-    const panel = await open(page, '/experiments/run-1', { ...LOOKS, gaps: [gap] });
+    const checks = [{ step: 'healthy', layer: 'grey' }];
+    const panel = await open(page, '/experiments/run-1', {
+        ...LOOKS,
+        checks,
+        load: false,
+        gaps: [gap],
+    });
 
+    await expect(panel.getByRole('row', { name: /^Outside/ })).toContainText('× gap');
+    await expect(panel).toContainText('something to do, see below the table.');
     const told = panel.getByTestId('layer-gaps').getByRole('listitem');
     await expect(told).toContainText(`${gap.text} ${gap.what_to_do}`);
     await expect(told.getByRole('link', { name: 'Show me how' })).toHaveAttribute(
