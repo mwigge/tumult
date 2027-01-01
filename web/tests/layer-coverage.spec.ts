@@ -85,7 +85,7 @@ test('GIVEN no run with a target, or a daemon that fails WHEN the switch is pres
     await expect(failed.getByRole('alert')).toContainText('Failed to load the coverage by layer');
 });
 
-test('GIVEN many services WHEN the table is open THEN it shows 15, and the rest with their gaps on request', async ({
+test('GIVEN many services WHEN the table is open THEN it shows 15, and the gap is said once with every name', async ({
     page,
 }) => {
     const targets = Array.from({ length: 30 }, (_, i) =>
@@ -97,10 +97,14 @@ test('GIVEN many services WHEN the table is open THEN it shows 15, and the rest 
     const rows = panel.getByRole('table', { name: 'Coverage by layer' }).locator('tbody tr');
     const told = panel.getByTestId('layer-gaps').getByRole('listitem');
     await expect(rows).toHaveCount(15);
-    await expect(told).toHaveCount(15);
+    await expect(told).toHaveCount(1);
+    await expect(told).toContainText('no test used these 30 services in staging as a user does');
+    await expect(told).toContainText('svc-0, svc-1,');
+    await expect(told).toContainText('svc-29. Add a check of a page or a request.');
+    await expect(told.getByRole('link', { name: 'Show me how' })).toHaveCount(1);
     await panel.getByRole('button', { name: 'Show all 30 services' }).click();
     await expect(rows).toHaveCount(30);
-    await expect(told).toHaveCount(30);
+    await expect(told).toHaveCount(1);
 });
 
 test('GIVEN a service with markup in its name WHEN the table is open THEN it is text', async ({

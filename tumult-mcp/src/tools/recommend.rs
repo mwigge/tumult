@@ -194,14 +194,24 @@ fn layers_of(path: &std::path::Path) -> Result<layers::Coverage, String> {
     Ok(layers::Coverage::of(&seen, as_of_ns))
 }
 
-/// A line for each service: from where it was looked at, then what to do
-/// about its gaps. A name comes from a run, so it is written as a value.
+/// A line for each service: from where it was looked at. Then each kind of
+/// gap once, and what to do about it. A name comes from a run, so it is
+/// written as a value.
 fn layer_lines(coverage: &layers::Coverage) -> String {
     let mut lines = format!("\nCoverage by layer, the last {} days:\n", coverage.days);
     if coverage.targets.is_empty() {
         lines.push_str("  No run names its target yet.\n");
     }
-    for service in &coverage.targets {
+    let named: Vec<layers::Service> = coverage
+        .targets
+        .iter()
+        .map(|service| layers::Service {
+            target: sanitise::lake_value(&service.target),
+            environment: service.environment.as_deref().map(sanitise::lake_value),
+            ..service.clone()
+        })
+        .collect();
+    for service in &named {
         let places: Vec<String> = service
             .places
             .iter()
@@ -211,17 +221,21 @@ fn layer_lines(coverage: &layers::Coverage) -> String {
             .environment
             .as_ref()
             .map_or_else(String::new, |env| format!(" in {env}"));
-        let name = sanitise::lake_value(&format!("{}{environment}", service.target));
-        writeln!(lines, "  {name}: {}", places.join(", ")).ok();
-        for gap in &service.gaps {
-            let text = sanitise::lake_value(&gap.text);
-            writeln!(
-                lines,
-                "    Gap: {text} {} See {}",
-                gap.what_to_do, gap.guide
-            )
-            .ok();
-        }
+        writeln!(
+            lines,
+            "  {}{environment}: {}",
+            service.target,
+            places.join(", ")
+        )
+        .ok();
+    }
+    for gap in layers::gaps_together(&named) {
+        writeln!(
+            lines,
+            "  Gap: {} {} See {}",
+            gap.text, gap.what_to_do, gap.guide
+        )
+        .ok();
     }
     lines
 }
@@ -631,7 +645,7 @@ mod tests {
         assert_eq!(
             layers,
             ", the last 30 days:\n  \
-             ordersGap: none in staging: Outside gap, Told checked, Inside none\n    \
+             ordersGap: none in staging: Outside gap, Told checked, Inside none\n  \
              Gap: In the last 30 days, no test of ordersGap: none in staging used it as a user \
              does. Add a check of a page or a request. See \
              https://tumult.rs/guides/add-an-outside-check.html\n"
@@ -640,6 +654,35 @@ mod tests {
         assert_eq!(row["environment"], "staging");
         assert_eq!(row["places"][0]["state"], "gap");
         assert_eq!(row["gaps"][0]["rule"], "never_from_outside");
+
+        let long = "a-very-long-name-of-a-service-".repeat(4);
+        for target in ["cart", &long] {
+            let mut journal = journal.clone();
+            journal.experiment_id = target.into();
+            let mut definition = definition.clone();
+            definition.target.as_mut().unwrap().system = target.into();
+            tumult_lake::AnalyticsStore::open(&db)
+                .unwrap()
+                .ingest_journal_with_experiment(&journal, Some(&definition))
+                .unwrap();
+        }
+
+        let report = coverage(db.to_str().unwrap()).unwrap();
+
+        assert_eq!(report.text.matches("  Gap: ").count(), 1, "{}", report.text);
+        assert!(
+            report.text.ends_with(&format!(
+                "  Gap: In the last 30 days, no test used these 3 services in staging as a user \
+                 does: {long}, cart, ordersGap: none. Add a check of a page or a request. See \
+                 https://tumult.rs/guides/add-an-outside-check.html\n"
+            )),
+            "{}",
+            report.text
+        );
+        let rows = report.structured["layers"]["targets"].as_array().unwrap();
+        assert!(rows
+            .iter()
+            .all(|row| row["gaps"][0]["rule"] == "never_from_outside"));
     }
 
     #[test]

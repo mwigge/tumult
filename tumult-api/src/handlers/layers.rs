@@ -132,6 +132,70 @@ impl Gap {
     }
 }
 
+impl Gap {
+    /// The same gap of several services, in one sentence. The environment
+    /// stands once when they share it, else behind each name.
+    fn of_several(rule: Rule, services: &[&Service]) -> Self {
+        let count = services.len();
+        let first = services[0].environment.as_deref();
+        let shared = services.iter().all(|s| s.environment.as_deref() == first);
+        let place = first
+            .filter(|_| shared)
+            .map_or_else(String::new, |env| format!(" in {env}"));
+        let names: Vec<String> = services
+            .iter()
+            .map(|service| {
+                if shared {
+                    return service.target.clone();
+                }
+                let environment = service.environment.as_deref();
+                let environment = environment.unwrap_or("no environment");
+                format!("{} ({environment})", service.target)
+            })
+            .collect();
+        let names = names.join(", ");
+        let one = Self::of(rule, "", None);
+        match rule {
+            Rule::NeverFromOutside => Self {
+                text: format!(
+                    "In the last {DAYS} days, no test used these {count} services{place} as a \
+                     user does: {names}."
+                ),
+                ..one
+            },
+            Rule::NothingSaysWhy => Self {
+                text: format!(
+                    "Tests of these {count} services{place} failed in the last {DAYS} days, and \
+                     Tumult has no metrics, logs or traces of them: {names}."
+                ),
+                what_to_do: "Send telemetry under these names, or add a check of their status.",
+                ..one
+            },
+        }
+    }
+}
+
+/// Each kind of gap of `services` once, for a person to read: with the names
+/// of its services when there are several.
+#[must_use]
+pub fn gaps_together(services: &[Service]) -> Vec<Gap> {
+    let of = |rule: Rule| {
+        let with: Vec<&Service> = services
+            .iter()
+            .filter(|service| service.gaps.iter().any(|gap| gap.rule == rule))
+            .collect();
+        match with[..] {
+            [] => None,
+            [one] => Some(Gap::of(rule, &one.target, one.environment.as_deref())),
+            _ => Some(Gap::of_several(rule, &with)),
+        }
+    };
+    [Rule::NeverFromOutside, Rule::NothingSaysWhy]
+        .into_iter()
+        .filter_map(of)
+        .collect()
+}
+
 /// How one service was seen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Service {
