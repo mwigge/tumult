@@ -341,6 +341,7 @@ probes[8]:
   - name: file-state
     script: probes/file-state.sh
     description: "Whether a file or a folder of an area is there: present or missing"
+    layer: grey
     programs[1]: dirname
     arguments[4]:
       - name: area
@@ -365,6 +366,7 @@ probes[8]:
   - name: read-file
     script: probes/read-file.sh
     description: "The text of a file of an area, or missing"
+    layer: grey
     programs[2]: dirname,head
     arguments[2]:
       - name: area
@@ -380,6 +382,7 @@ probes[8]:
   - name: line-value
     script: probes/line-value.sh
     description: "The value of the line KEY=VALUE of a file of an area, or missing"
+    layer: grey
     programs[2]: awk,dirname
     arguments[3]:
       - name: area
@@ -400,6 +403,7 @@ probes[8]:
   - name: count-files
     script: probes/count-files.sh
     description: "How many files of an area have names that start with a prefix"
+    layer: grey
     programs[1]: dirname
     arguments[2]:
       - name: area
@@ -415,6 +419,7 @@ probes[8]:
   - name: disk-used
     script: probes/disk-used.sh
     description: "The share of the file system of the run in use, in percent"
+    layer: grey
     programs[3]: awk,df,dirname
     arguments[1]:
       - name: area
@@ -425,6 +430,7 @@ probes[8]:
   - name: worker-state
     script: probes/worker-state.sh
     description: "Whether the stand-in worker of an area runs: running or missing"
+    layer: grey
     programs[3]: cat,dirname,ps
     arguments[1]:
       - name: area
@@ -435,6 +441,7 @@ probes[8]:
   - name: heartbeat-age
     script: probes/heartbeat-age.sh
     description: "How long ago the stand-in worker of an area last beat; it can wait until the age is low enough"
+    layer: grey
     programs[4]: cat,date,dirname,sleep
     arguments[5]:
       - name: area
@@ -467,6 +474,7 @@ probes[8]:
   - name: markers-lost
     script: probes/markers-lost.sh
     description: "The seconds of markers the ledger confirmed that the store of an area no longer has; fails while the store is gone"
+    layer: black
     programs[2]: dirname,tail
     arguments[3]:
       - name: area

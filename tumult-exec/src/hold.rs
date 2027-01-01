@@ -12,6 +12,7 @@
 use std::time::Duration;
 
 use tumult_plugin::native::{NativeArgs, NativeArgument, NativeError, NativeExecutor};
+use tumult_plugin::Layer;
 
 /// The name of the plugin, as a step writes it.
 pub const PLUGIN: &str = "tumult-hold";
@@ -50,6 +51,11 @@ impl NativeExecutor for HoldExecutor {
 
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
+    }
+
+    fn layer(&self, _function: &str, _args: &NativeArgs) -> Option<Layer> {
+        // It waits, or gives back a fixed text.
+        Some(Layer::Nothing)
     }
 
     fn arguments(&self, function: &str) -> &'static [NativeArgument] {

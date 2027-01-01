@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use tumult_core::types::Layer;
 
 /// The kind of value an argument takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +188,10 @@ pub struct ScriptProbe {
     pub name: String,
     pub script: PathBuf,
     pub description: String,
+    /// Where it looks from: `black`, `grey`, `white`, or `none` when it
+    /// looks at nothing. Left out, Tumult says that it is not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<Layer>,
     /// The arguments it takes. A step that gives another is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arguments: Vec<ScriptArgument>,

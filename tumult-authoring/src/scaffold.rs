@@ -199,6 +199,8 @@ mod tests {
             name: name.into(),
             description: String::new(),
             kind,
+            layer: None,
+            layer_note: None,
             args: vec![CatalogArg {
                 name: "delay_ms".into(),
                 kind: String::new(),

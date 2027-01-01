@@ -9,6 +9,7 @@ use tumult_plugin::manifest::TargetKind;
 use tumult_plugin::native::{
     arg_num, arg_opt_str, arg_str, NativeArgs, NativeArgument, NativeError, NativeExecutor,
 };
+use tumult_plugin::Layer;
 
 use crate::inject::{self, StressKind};
 use crate::{actions, probes};
@@ -252,6 +253,11 @@ impl NativeExecutor for KubernetesExecutor {
 
     fn probes(&self) -> &'static [&'static str] {
         PROBES
+    }
+
+    fn layer(&self, function: &str, _args: &NativeArgs) -> Option<Layer> {
+        // The cluster says it of the service.
+        self.is_probe(function).then_some(Layer::Grey)
     }
 
     fn arguments(&self, function: &str) -> &'static [NativeArgument] {

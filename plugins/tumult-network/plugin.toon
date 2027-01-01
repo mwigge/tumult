@@ -196,6 +196,7 @@ probes[4]:
   - name: ping-latency
     script: probes/ping-latency.sh
     description: Measure round-trip latency to a host
+    layer: black
     fits[1]: host
     programs[4]: awk,dirname,ping,uname
     arguments[3]:
@@ -219,6 +220,7 @@ probes[4]:
   - name: dns-resolve
     script: probes/dns-resolve.sh
     description: Check if DNS resolution works for a hostname
+    layer: black
     programs[4]: awk,"dig|nslookup|host",dirname,head
     arguments[1]:
       - name: target_host
@@ -230,6 +232,7 @@ probes[4]:
   - name: host-lookup
     script: probes/host-lookup.sh
     description: The first address the system resolver gives a host name (getent hosts)
+    layer: black
     programs[3]: awk,dirname,getent
     arguments[1]:
       - name: target_host
@@ -241,6 +244,7 @@ probes[4]:
   - name: dns-latency
     script: probes/dns-latency.sh
     description: Measure DNS resolution time in milliseconds
+    layer: black
     programs[5]: awk,date,"dig|nslookup",dirname,sh
     arguments[2]:
       - name: dns_server

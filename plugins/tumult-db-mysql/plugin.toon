@@ -88,6 +88,7 @@ probes[1]:
   - name: connection-count
     script: probes/connection-count.sh
     description: Count active MySQL connections
+    layer: grey
     fits[1]: mysql
     programs[2]: dirname,"mysql|docker|podman"
     arguments[6]:

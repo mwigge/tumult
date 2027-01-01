@@ -69,6 +69,7 @@ async fn dry_run_renders_all_optional_sections_without_executing() {
                 pause_after_s: None,
                 background: false,
                 label_selector: None,
+                layer: None,
             }],
         }),
         method: vec![
@@ -81,6 +82,7 @@ async fn dry_run_renders_all_optional_sections_without_executing() {
                 pause_after_s: None,
                 background: false,
                 label_selector: None,
+                layer: None,
             },
             Activity {
                 name: "background-step".into(),
@@ -91,6 +93,7 @@ async fn dry_run_renders_all_optional_sections_without_executing() {
                 pause_after_s: None,
                 background: true,
                 label_selector: None,
+                layer: None,
             },
         ],
         rollbacks_only_after_method: false,
@@ -103,6 +106,7 @@ async fn dry_run_renders_all_optional_sections_without_executing() {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
         estimate: Some(Estimate {
             expected_outcome: ExpectedOutcome::Recovered,

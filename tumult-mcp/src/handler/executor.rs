@@ -120,6 +120,7 @@ mod tests {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         };
 
         let outcome = allowing(&activity, HashMap::new()).execute(&activity);
@@ -219,6 +220,7 @@ mod tests {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         };
 
         let outcome = allowing(&activity, HashMap::new()).execute(&activity);
@@ -259,6 +261,7 @@ mod tests {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         };
 
         let outcome = allowing(&activity, injected).execute(&activity);
@@ -326,6 +329,7 @@ mod tests {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }
     }
 

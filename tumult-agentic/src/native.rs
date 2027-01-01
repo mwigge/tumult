@@ -6,6 +6,7 @@
 use std::fmt::Write as _;
 
 use tumult_plugin::native::{NativeArgs, NativeArgument, NativeError, NativeExecutor};
+use tumult_plugin::Layer;
 
 use crate::smoke::{SmokeReport, TrajectorySmokeReport};
 
@@ -32,6 +33,11 @@ impl NativeExecutor for AgenticExecutor {
 
     fn functions(&self) -> &'static [&'static str] {
         FUNCTIONS
+    }
+
+    fn layer(&self, _function: &str, _args: &NativeArgs) -> Option<Layer> {
+        // It runs a bundled stand-in, no system of the user.
+        Some(Layer::Nothing)
     }
 
     fn arguments(&self, function: &str) -> &'static [NativeArgument] {

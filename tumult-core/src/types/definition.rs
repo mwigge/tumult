@@ -7,7 +7,7 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 use super::enums::{
-    ActivityType, BaselineMethod, Confidence, DegradationLevel, ExpectedOutcome, LoadTool,
+    ActivityType, BaselineMethod, Confidence, DegradationLevel, ExpectedOutcome, Layer, LoadTool,
     NfrCriticality, NfrKind, NfrOperator, TestKind,
 };
 use super::target::{ConfigValue, Provider, SecretValue, Tolerance};
@@ -43,6 +43,10 @@ pub struct Activity {
     /// Optional label selector for targeting specific pods or containers by labels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_selector: Option<HashMap<String, String>>,
+    /// Where a probe looks from, in the words of its author. It wins over
+    /// what the plugin says. Only a probe may have it: a fault does not look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<Layer>,
 }
 
 impl Default for Activity {
@@ -61,6 +65,7 @@ impl Default for Activity {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }
     }
 }
@@ -808,6 +813,7 @@ mod tests {
             pause_after_s: None,
             background: false,
             label_selector: Some(selector),
+            layer: None,
         };
         let decoded: Activity = toon_round_trip(&activity);
         assert_eq!(decoded, activity);
@@ -832,6 +838,7 @@ mod tests {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         };
         let decoded: Activity = toon_round_trip(&activity);
         assert_eq!(decoded, activity);
@@ -855,6 +862,7 @@ mod tests {
             pause_after_s: Some(5.0),
             background: true,
             label_selector: None,
+            layer: None,
         };
         let decoded: Activity = toon_round_trip(&activity);
         assert_eq!(decoded, activity);
@@ -880,6 +888,7 @@ mod tests {
                 pause_after_s: None,
                 background: false,
                 label_selector: None,
+                layer: None,
             }],
         };
         let decoded: Hypothesis = toon_round_trip(&hypothesis);
@@ -1048,6 +1057,7 @@ mod tests {
                 pause_after_s: None,
                 background: false,
                 label_selector: None,
+                layer: None,
             },
             min_breaches: 3,
             back_within_s: None,

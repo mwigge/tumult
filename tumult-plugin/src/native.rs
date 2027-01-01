@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use thiserror::Error;
+use tumult_core::types::Layer;
 
 use crate::arguments::{refuse_operator_settings, ArgumentRefused};
 
@@ -349,6 +350,19 @@ pub trait NativeExecutor: Send + Sync {
     /// Whether `function` is one of [`Self::probes`].
     fn is_probe(&self, function: &str) -> bool {
         self.probes().contains(&function)
+    }
+
+    /// Where `function` looks from when a step gives it `args`. `None`, the
+    /// default, is "not said": the author did not say it, or only the author
+    /// of the step can know.
+    fn layer(&self, _function: &str, _args: &NativeArgs) -> Option<Layer> {
+        None
+    }
+
+    /// When the layer of `function` changes with the arguments of a step:
+    /// when it does, in words, for a list that has no step. None by default.
+    fn layer_note(&self, _function: &str) -> Option<&'static str> {
+        None
     }
 
     /// The arguments `function` takes, for `tumult discover` and the fault

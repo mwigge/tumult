@@ -94,6 +94,7 @@ fn drill() -> Experiment {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     };
     Experiment {
         title: "connections drill".into(),

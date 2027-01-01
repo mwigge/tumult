@@ -101,6 +101,7 @@ impl ProbeSpec {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }
     }
 }
@@ -248,6 +249,7 @@ pub fn build_experiment_unvalidated(
         pause_after_s: Some(3.0),
         background: false,
         label_selector: None,
+        layer: None,
     };
 
     Experiment {
@@ -291,6 +293,7 @@ fn rollback_step(
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     })
 }
 
@@ -396,6 +399,8 @@ mod tests {
             name: name.into(),
             description: String::new(),
             kind: ActionKind::Action,
+            layer: None,
+            layer_note: None,
             args: args
                 .iter()
                 .map(|arg| CatalogArg {

@@ -63,6 +63,7 @@ impl PluginRegistry {
                     ProbeDescriptor {
                         name: probe.name.clone(),
                         description: probe.description.clone(),
+                        layer: probe.layer,
                         arguments: probe.arguments.iter().map(|a| a.name.clone()).collect(),
                     },
                 ));
@@ -82,6 +83,7 @@ impl Default for PluginRegistry {
 mod tests {
     use super::*;
     use crate::manifest::{ScriptAction, ScriptProbe};
+    use crate::Layer;
     use std::path::PathBuf;
 
     fn script_manifest() -> ScriptPluginManifest {
@@ -103,6 +105,7 @@ mod tests {
                 name: "is-up".into(),
                 script: PathBuf::from("probes/is-up.sh"),
                 description: "Check the thing".into(),
+                layer: Some(Layer::Grey),
                 arguments: Vec::new(),
                 programs: Vec::new(),
                 on_a_service: crate::manifest::OnAService::default(),
@@ -133,6 +136,7 @@ mod tests {
         assert_eq!(plugin, "mock-script");
         assert_eq!(descriptor.name, "is-up");
         assert_eq!(descriptor.description, "Check the thing");
+        assert_eq!(descriptor.layer, Some(Layer::Grey));
         assert!(descriptor.arguments.is_empty());
     }
 

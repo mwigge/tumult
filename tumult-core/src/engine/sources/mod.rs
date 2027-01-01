@@ -500,6 +500,7 @@ fn own_provider(step: &mut Activity) -> &mut Provider {
         pause_after_s: _,
         background: _,
         label_selector: _,
+        layer: _,
     } = step;
     provider
 }

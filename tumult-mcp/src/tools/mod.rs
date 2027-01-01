@@ -582,6 +582,7 @@ pub(crate) mod test_support {
                 pause_after_s: None,
                 background: false,
                 label_selector: None,
+                layer: None,
             }],
             ..Default::default()
         }

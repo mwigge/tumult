@@ -240,6 +240,7 @@ probes[5]:
   - name: redis-ping
     script: probes/redis-ping.sh
     description: Check if Redis is responsive (PING)
+    layer: black
     fits[1]: redis
     programs[2]: dirname,"redis-cli|docker|podman"
     arguments[6]:
@@ -276,6 +277,7 @@ probes[5]:
   - name: redis-info
     script: probes/redis-info.sh
     description: Get Redis connection and memory stats
+    layer: grey
     programs[6]: awk,cut,dirname,grep,redis-cli,tr
     arguments[3]:
       - name: redis_auth
@@ -294,6 +296,7 @@ probes[5]:
   - name: get-key
     script: probes/get-key.sh
     description: "The value of a key, or an empty line"
+    layer: black
     programs[2]: dirname,"redis-cli|docker|podman"
     arguments[7]:
       - name: container_id
@@ -334,6 +337,7 @@ probes[5]:
   - name: key-exists
     script: probes/key-exists.sh
     description: "Whether a key exists: 1 or 0"
+    layer: black
     programs[2]: dirname,"redis-cli|docker|podman"
     arguments[7]:
       - name: container_id
@@ -374,6 +378,7 @@ probes[5]:
   - name: dbsize
     script: probes/dbsize.sh
     description: "The number of keys of a database (DBSIZE)"
+    layer: grey
     programs[2]: dirname,"redis-cli|docker|podman"
     arguments[6]:
       - name: container_id

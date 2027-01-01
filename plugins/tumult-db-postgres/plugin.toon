@@ -453,6 +453,7 @@ probes[7]:
   - name: connection-count
     script: probes/connection-count.sh
     description: Count active database connections
+    layer: grey
     fits[1]: postgres
     programs[6]: date,dirname,mktemp,psql,rm,sed
     arguments[5]:
@@ -479,6 +480,7 @@ probes[7]:
   - name: replication-lag
     script: probes/replication-lag.sh
     description: Measure replication lag in seconds
+    layer: grey
     programs[6]: date,dirname,mktemp,psql,rm,sed
     arguments[4]:
       - name: pg_host
@@ -505,6 +507,7 @@ probes[7]:
   - name: pool-utilization
     script: probes/pool-utilization.sh
     description: Check connection pool utilization percentage
+    layer: grey
     programs[6]: date,dirname,mktemp,psql,rm,sed
     arguments[4]:
       - name: pg_host
@@ -531,6 +534,7 @@ probes[7]:
   - name: markers-lost
     script: probes/markers-lost.sh
     description: Seconds of confirmed writes lost (the RPO) from the markers and the ledger
+    layer: black
     programs[7]: awk,date,dirname,mktemp,psql,rm,sed
     arguments[6]:
       - name: ledger_path
@@ -566,6 +570,7 @@ probes[7]:
   - name: ready
     script: probes/ready.sh
     description: Whether the server accepts connections, as pg_isready says
+    layer: black
     programs[6]: date,dirname,"pg_isready|docker|podman",mktemp,rm,sed
     arguments[7]:
       - name: container_id
@@ -604,6 +609,7 @@ probes[7]:
   - name: server-version
     script: probes/server-version.sh
     description: The version of the server, as SELECT version() gives it
+    layer: grey
     programs[6]: date,dirname,mktemp,"psql|docker|podman",rm,sed
     arguments[7]:
       - name: container_id
@@ -642,6 +648,7 @@ probes[7]:
   - name: query-scalar
     script: probes/query-scalar.sh
     description: "The answer to a named read-only question: select-one, connection-count, in-recovery or row-count"
+    layer: black
     fits[1]: postgres
     programs[6]: date,dirname,mktemp,"psql|docker|podman",rm,sed
     arguments[9]:

@@ -498,6 +498,7 @@ fn example_plugin(name: &str) -> tumult_plugin::manifest::ScriptPluginManifest {
             name: "thing-is-up".into(),
             script: "probes/thing-is-up.sh".into(),
             description: "Say if the thing is up".into(),
+            layer: None,
             arguments: Vec::new(),
             programs: Vec::new(),
             on_a_service: tumult_plugin::manifest::OnAService::default(),

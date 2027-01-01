@@ -78,6 +78,7 @@ mod tests {
                     pause_after_s: None,
                     background: false,
                     label_selector: None,
+                    layer: None,
                 }],
             }),
             method: vec![Activity {
@@ -96,6 +97,7 @@ mod tests {
                 pause_after_s: Some(5.0),
                 background: false,
                 label_selector: None,
+                layer: None,
             }],
             rollbacks_only_after_method: false,
             rollbacks: vec![Activity {
@@ -111,6 +113,7 @@ mod tests {
                 pause_after_s: None,
                 background: false,
                 label_selector: None,
+                layer: None,
             }],
             estimate: Some(Estimate {
                 expected_outcome: ExpectedOutcome::Recovered,
