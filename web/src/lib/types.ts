@@ -2335,12 +2335,20 @@ export interface CatalogArg {
     kind?: string;
 }
 
+/** Where a check looks from: outside the service (black box), told by the
+    service (grey box), inside its code (white box), or at nothing. */
+export type Layer = 'black' | 'grey' | 'white' | 'none';
+
 /** A single fault action or probe in the fault catalog. */
 export interface CatalogAction {
     plugin: string;
     name: string;
     description: string;
     kind: 'action' | 'probe';
+    /** Absent on an action, and on a probe whose plugin does not say it. */
+    layer?: Layer;
+    /** The rule in words, when the layer changes with the arguments. */
+    layer_note?: string;
     args: CatalogArg[];
     /** Its manifest declares no argument, so a step of it takes none. */
     takes_no_arguments?: boolean;

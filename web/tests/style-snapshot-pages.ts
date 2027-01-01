@@ -347,6 +347,7 @@ const catalog: CatalogResponse = {
                     name: 'ping',
                     description: 'Check that a host answers',
                     kind: 'probe',
+                    layer: 'black',
                     args: [],
                 },
             ],
