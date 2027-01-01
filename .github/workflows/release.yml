@@ -40,9 +40,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Linux (GNU — x86_64 only, ARM64 uses musl for DuckDB compat)
+          # Linux (GNU — x86_64 only, ARM64 uses musl for DuckDB compat). It
+          # needs the glibc of this runner or a newer one, so the runner is
+          # not the latest: that one has a newer glibc than Debian and Rocky.
           - target: x86_64-unknown-linux-gnu
-            os: ubuntu-latest
+            os: ubuntu-24.04
 
           # Linux (musl — fully static)
           - target: x86_64-unknown-linux-musl
@@ -181,6 +183,31 @@ jobs:
           name: tumultd-${{ matrix.target }}
           path: ${{ env.ARCHIVE_D }}
           if-no-files-found: error
+
+  # The programs start, and run a first experiment, in a clean Arch, Debian,
+  # Fedora, Rocky and Alpine. docker-merge and the release wait for this, so a
+  # program that does not start gets no tag and no download.
+  install:
+    name: Start on five distributions (${{ matrix.runner }})
+    needs: build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          path: archives/
+          pattern: tumult*
+          merge-multiple: true
+      - name: Start the programs and run a first experiment
+        run: python3 scripts/check-install.py "${GITHUB_REF#refs/tags/v}" archives
 
   # The images of tumult and tumultd, for linux/amd64 and linux/arm64. Each
   # platform builds on a runner of its own architecture: a Rust build under
@@ -384,7 +411,7 @@ jobs:
 
   docker-merge:
     name: Publish ${{ matrix.image }} image
-    needs: [docker, docker-daemon]
+    needs: [docker, docker-daemon, install]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

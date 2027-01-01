@@ -4982,7 +4982,7 @@ class ReleaseImageTests(unittest.TestCase):
 
     def test_one_index_of_both_platforms_gets_the_version_and_latest(self):
         block = workflow_job("release.yml", "docker-merge")
-        self.assertIn("    needs: [docker, docker-daemon]\n", block)
+        self.assertIn("    needs: [docker, docker-daemon, install]\n", block)
         self.assertIn("        image: [tumult, tumultd]\n", block)
         self.assertIn("pattern: image-digest-${{ matrix.image }}-*\n", block)
         self.assertIn(
@@ -5227,15 +5227,37 @@ class LinuxOnlyTests(unittest.TestCase):
     def test_a_release_has_the_archives_of_the_linux_targets(self):
         build = workflow_job("release.yml", "build")
         self.assertEqual(re.findall(r"- target: (\S+)", build), RELEASE_TARGETS)
+        # The gnu build needs the glibc of its runner: 2.39 on ubuntu-24.04.
+        # Debian 13 and Rocky Linux 10 have no newer one than 2.41 and 2.39.
+        self.assertIn(
+            "- target: x86_64-unknown-linux-gnu\n            os: ubuntu-24.04\n", build
+        )
 
     def test_the_images_and_the_release_wait_for_every_build(self):
         for job in ("docker", "docker-daemon"):
             with self.subTest(job=job):
                 self.assertIn("    needs: build\n", workflow_job("release.yml", job))
         # With no condition GitHub skips a job whose need failed.
-        for job in ("docker", "docker-daemon", "docker-merge", "docker-mcp", "release"):
+        for job in (
+            "docker",
+            "docker-daemon",
+            "install",
+            "docker-merge",
+            "docker-mcp",
+            "release",
+        ):
             with self.subTest(job=job):
                 self.assertNotRegex(workflow_job("release.yml", job), r"(?m)^    if: ")
+
+    def test_the_programs_start_on_five_distributions_before_a_tag_is_set(self):
+        # docker-merge gives the images their tags, and the release waits for
+        # it. A program that does not start stops both.
+        job = workflow_job("release.yml", "install")
+        self.assertIn("    needs: build\n", job)
+        self.assertIn("runner: [ubuntu-24.04, ubuntu-24.04-arm]", job)
+        self.assertIn("python3 scripts/check-install.py", job)
+        self.assertNotIn("continue-on-error", job)
+        self.assertIn("install]\n", workflow_job("release.yml", "docker-merge"))
 
     def test_an_archive_that_is_missing_stops_its_build(self):
         steps = steps_of(workflow_job("release.yml", "build"))

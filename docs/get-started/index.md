@@ -74,8 +74,10 @@ No Rust? Each [release](https://github.com/mwigge/tumult/releases) has
 
 The `musl` archives start on every Linux, old or new. The
 `x86_64-unknown-linux-gnu` archive needs glibc 2.39 or newer: it starts on
-Arch Linux and Fedora 43, and not on Debian 12, Ubuntu 22.04 or Rocky
-Linux 9.
+Arch Linux, Debian 13, Fedora and Rocky Linux 10, and not on Alpine, Debian
+12, Ubuntu 22.04 or Rocky Linux 9. From 3.2.0 on, each release starts its
+programs and runs a first experiment on the newest Arch, Debian, Fedora, Rocky
+and Alpine before it goes out.
 
 Put `tumult` and `tumult-net-proxyd` from the archive on your `PATH`, and
 clone the repository for the examples.
