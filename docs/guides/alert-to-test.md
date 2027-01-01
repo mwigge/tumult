@@ -60,6 +60,7 @@ A Viewer reads the same page, without the button.
 | An alert that Tumult read | [Connect Tumult to your tools](../operate/connect-your-tools.md) |
 | An incident of PagerDuty or incident.io | [By its title](../operate/incidents-of-your-tools.md#from-an-incident-to-a-test) |
 | A post-mortem, once you confirm what went wrong | [Read the cause from a post-mortem](odd-behaviour.md#read-the-cause-from-a-post-mortem) |
+| A forecast that a service will pass its limit | [The test to run before that](odd-behaviour.md#the-test-to-run-before-that), on the page **Alerts** |
 
 ## When an alert leads to a test
 

@@ -41,7 +41,7 @@ acts as an admin.
 | `/dr` | Which target needs its next DR test, and did the last one meet its RTO and RPO? | Viewer | [Disaster recovery](kronika-recovery.md#disaster-recovery) |
 | `/incidents` | Which incidents did your tools and a legal entity have, and which test is missing? | Viewer | [Incidents](kronika-recovery.md#incidents) |
 | `/incidents/{lei}/{ref}` | What happened in one incident, and is its loop closed? | Viewer (Operator links it) | [Incident](kronika-recovery.md#incident) |
-| `/alerts` | Which alerts did my monitoring send, which came during a test, and which test do they lead to? | Viewer (Operator reads the labels and makes a test) | [Alerts](kronika-recovery.md#alerts) |
+| `/alerts` | Which alerts did my monitoring send, which came during a test, which test do they lead to, and what is expected in the next 7 days? | Viewer (Operator reads the labels and makes a test) | [Alerts](kronika-recovery.md#alerts) |
 | `/slos` | Which SLO is met, and how much error budget is left? | Viewer | [SLOs](kronika-recovery.md#slos) |
 | `/slos/{id}` | How does one SLO stand, and which runs tested it? | Viewer (Operator edits, Approver decides) | [SLO detail](kronika-recovery.md#slo-detail) |
 | `/slos/new` | How do I write a new SLO? | Viewer (Operator saves) | [New SLO](kronika-recovery.md#new-slo) |

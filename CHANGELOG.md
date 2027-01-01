@@ -17,6 +17,7 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 
 - Each release now starts its programs and runs a first experiment on Arch, Debian, Fedora, Rocky and Alpine before it goes out. One that does not start there stops the release. `tumult-net-proxyd --version` is new.
 - **Star Map**: a pod, a container and a Kubernetes node now say what they are, in the drawer, the list and the search. The drawer puts each fact under who told it: entity events, its own traces or its callers. In `GET /api/starmap` each detail has a `source`; ids and kinds are the same.
+- The page **Alerts** shows which service is expected to pass the limit of its SLO in the next 7 days, and which test to run before that. It is marked as a forecast, apart from the alerts that came, and [says how sure it is](docs/guides/odd-behaviour.md#how-sure-a-warning-is).
 
 ### Changed
 

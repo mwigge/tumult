@@ -236,6 +236,252 @@
       "border-radius": "6px",
       "padding": "8px"
     },
+    "div.shell > main[main].main > section.panel": {
+      "display": "block",
+      "background-color": "rgb(21, 27, 33)",
+      "border-top": "1px solid rgb(36, 45, 54)",
+      "border-right": "1px solid rgb(36, 45, 54)",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "border-left": "1px solid rgb(36, 45, 54)",
+      "border-radius": "6px",
+      "padding": "16px",
+      "margin": "0px 0px 16px"
+    },
+    "div.shell > main[main].main > section.panel > h2[heading] \"EXPECTED IN THE NEXT 7 DAYS\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > section.panel > p[paragraph].dim": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > p[paragraph].dim > span": {
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > p[paragraph].dim > a[link] \"See Metrics\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list]": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem]": {
+      "display": "list-item",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "12px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph]": {
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] > span.badge.warn": {
+      "color": "rgb(245, 158, 11)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.205333 0.177804 0.117333)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] > strong[strong]": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] > span.dim": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] #2": {
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] #2 > span.source": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "inline-block",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "999px",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] #2 > span.source > i.predicted": {
+      "display": "inline-block",
+      "border-top": "2px dashed rgb(94, 177, 239)",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] #2 > a[link] \"orders-fast\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] #3": {
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] #3 > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] #3 > a[link] \"See the test\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2": {
+      "display": "list-item",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "12px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph]": {
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph] > span.badge.warn": {
+      "color": "rgb(245, 158, 11)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.205333 0.177804 0.117333)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph] > strong[strong]": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph] > span.dim": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph] #2": {
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph] #2 > span.source": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "inline-block",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "999px",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph] #2 > span.source > i.predicted": {
+      "display": "inline-block",
+      "border-top": "2px dashed rgb(94, 177, 239)",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph] #2 > a[link] \"orders-fast\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph] #3": {
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #2 > p[paragraph] #3 > a[link] \"See its experiments\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #3": {
+      "display": "list-item",
+      "border-bottom": "1px solid rgb(36, 45, 54)",
+      "padding": "12px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #3 > p[paragraph]": {
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #3 > p[paragraph] > span.badge.warn": {
+      "color": "rgb(245, 158, 11)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.205333 0.177804 0.117333)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #3 > p[paragraph] > span.badge.neutral": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "rgb(28, 36, 44)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #3 > p[paragraph] > strong[strong]": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #3 > p[paragraph] > span.dim": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #3 > p[paragraph] #2": {
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #3 > p[paragraph] #2 > span.source": {
+      "font-size": "12px",
+      "font-weight": "600",
+      "display": "inline-block",
+      "border-top": "1px solid rgb(51, 64, 76)",
+      "border-right": "1px solid rgb(51, 64, 76)",
+      "border-bottom": "1px solid rgb(51, 64, 76)",
+      "border-left": "1px solid rgb(51, 64, 76)",
+      "border-radius": "999px",
+      "padding": "0px 8px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #3 > p[paragraph] #2 > span.source > i.predicted": {
+      "display": "inline-block",
+      "border-top": "2px dashed rgb(94, 177, 239)",
+      "margin": "0px 4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #3 > p[paragraph] #2 > a[link] \"orders-fast\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #3 > p[paragraph] #3": {
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] #3 > p[paragraph] #3 > a[link] \"Connect Tumult to your tools\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > p[paragraph].dim #2": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel > p[paragraph].dim #2 > a[link] \"How sure this is\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > p[paragraph].dim #3": {
+      "color": "rgb(139, 152, 165)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "4px 0px 0px"
+    },
     "div.shell > main[main].main > p[paragraph].receiver": {
       "font-size": "12px",
       "display": "block",

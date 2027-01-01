@@ -368,10 +368,13 @@ fn first_test(
 }
 
 /// The causes of one incident: the symptoms that a person confirmed, the
-/// services it was about, and when it was over.
+/// services it was about, and when it was over. Or what is expected of a
+/// service in one environment.
 pub(super) struct Confirmed<'a> {
     pub(super) symptoms: &'a [String],
     pub(super) services: &'a [String],
+    /// `None`: in every one.
+    pub(super) environment: Option<&'a str>,
     pub(super) since_ns: i64,
 }
 
@@ -399,8 +402,12 @@ pub(super) fn from_causes(
         .flat_map(|symptom| confirmed.services.iter().map(move |on| (symptom, on)))
         .map(|(symptom, service)| {
             let label = crate::sanitise::lake_value(service);
-            let its_own: Vec<&Target> = targets.iter().filter(|t| t.label == label).collect();
-            let tested = tested_at_ns(&knowledge, symptom, &label, None);
+            let is_there = |target: &&Target| {
+                let of_it = target.environment.as_deref();
+                target.label == label && confirmed.environment.is_none_or(|at| of_it == Some(at))
+            };
+            let its_own: Vec<&Target> = targets.iter().filter(is_there).collect();
+            let tested = tested_at_ns(&knowledge, symptom, &label, confirmed.environment);
             let state = match tested.filter(|at| *at > confirmed.since_ns) {
                 Some(at_ns) => TestState::Tested { at_ns },
                 None => test_of_cause(symptom, &its_own, &read, plugins),

@@ -32,6 +32,22 @@ a link in an alert, never writes a silence and never starts a test. What it does
 
 ![The page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to](../images/3.1.4/screenshots/alerts.png)
 
+## What is only expected
+
+Above the list, the panel **Expected in the next 7 days** names each service
+that is expected to pass the limit of its SLO, and the test to run before that.
+
+| | An alert in the list | A row in the panel |
+|---|---|---|
+| What it is | Your tool sent it, or Tumult read it there | A [forecast](odd-behaviour.md#the-next-seven-days) by Tumult, marked **Expected** |
+| When it ends | When the tool says so | When the numbers no longer say it |
+| Filters that count | All | Service and environment |
+| How sure | It happened | Not measured on real numbers yet. [How sure a warning is](odd-behaviour.md#how-sure-a-warning-is) |
+
+With nothing expected there is one line in its place. It says how many
+services Tumult looked at, or what is missing. No warning does not mean that all
+is well.
+
 ## 1. Make a token for alerts
 
 Sign in to Krönika as an admin, open **Users**, and make a token. Choose

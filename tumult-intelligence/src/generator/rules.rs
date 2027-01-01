@@ -16,7 +16,7 @@ const DAY_NS: i64 = tumult_risk::model::DAY_NS;
 
 /// A fault whose last run is older than this, from the newest run of the
 /// lake, is due again: 30 days, the window of the risk scan.
-const LONG_AGO_NS: i64 = tumult_risk::model::STALE_AFTER_NS;
+pub(super) const LONG_AGO_NS: i64 = tumult_risk::model::STALE_AFTER_NS;
 
 /// The rules, the most urgent first. The order of a candidate is the order
 /// of the first rule that fired for it.

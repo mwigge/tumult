@@ -42,6 +42,7 @@ mod events;
 mod events_list;
 mod evidence;
 mod evidence_status;
+mod expected;
 mod experiments_list;
 mod faults;
 mod forecast;

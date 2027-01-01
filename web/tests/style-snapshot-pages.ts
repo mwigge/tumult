@@ -47,7 +47,7 @@ import {
     toolIncident,
 } from './incidents-data';
 import { manualApi } from './manual-data';
-import { CAUSES, NO_CAUSES, ODD } from './odd-data';
+import { CAUSES, EXPECTED, NO_CAUSES, NOTHING_EXPECTED, ODD } from './odd-data';
 import { experiment as evidenceRun, FULL } from './run-evidence-data';
 import { ordersDetail, ordersTests, proposals, sloList } from './slo-data';
 import { demoStar } from './starmap-demo';
@@ -784,6 +784,7 @@ export const PAGES: SnapshotPage[] = [
         heading: 'Alerts',
         api: {
             '/api/alerts': alertList([OPEN, noticed('exp-1', 42)]),
+            '/api/alerts/expected': EXPECTED,
             '/api/connectors': SIGNOZ,
         },
     },
@@ -1102,7 +1103,11 @@ export const STATES: SnapshotPage[] = [
         shows: 'no alert yet',
         phoneToo: true,
         heading: 'Alerts',
-        api: { '/api/alerts': NO_ALERTS, '/api/connectors': NO_CONNECTORS },
+        api: {
+            '/api/alerts': NO_ALERTS,
+            '/api/alerts/expected': NOTHING_EXPECTED,
+            '/api/connectors': NO_CONNECTORS,
+        },
     },
     stateOf('manual', {
         name: 'manual-plans-open',

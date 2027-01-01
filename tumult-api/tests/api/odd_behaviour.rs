@@ -20,7 +20,7 @@ fn this_hour() -> i64 {
 
 /// `hours` hours of `series` of `service`, up to the last whole one, with
 /// `value` of the start of each.
-fn hours_of(
+pub(crate) fn hours_of(
     service: &str,
     series: &str,
     hours: i64,
@@ -44,7 +44,7 @@ fn hours_of(
         .collect()
 }
 
-async fn keep(srv: &TestServer, environment: &str, hours: Vec<OutsideHour>) {
+pub(crate) async fn keep(srv: &TestServer, environment: &str, hours: Vec<OutsideHour>) {
     let feed = ConnectorFeed {
         connector: "signoz-team".into(),
         environment: environment.into(),
@@ -194,13 +194,19 @@ async fn a_series_that_no_longer_comes_is_counted_as_silent() {
     assert_eq!(body["too_little"], json!([]));
 }
 
-/// Save an active SLO that wants `target` of the answers of checkout under
+/// Save an active SLO that wants `target` of the answers of `service` under
 /// `threshold_ms`.
-async fn latency_slo(srv: &TestServer, id: &str, target: f64, threshold_ms: u32) {
+pub(crate) async fn latency_slo(
+    srv: &TestServer,
+    service: &str,
+    id: &str,
+    target: f64,
+    threshold_ms: u32,
+) {
     let spec: SloSpec = serde_json::from_value(json!({
         "id": id,
-        "name": "Checkout is fast",
-        "service": "checkout",
+        "name": "It is fast",
+        "service": service,
         "sli": {"kind": "latency", "source": "spans", "good": {"threshold_ms": threshold_ms}},
         "objective": {"target": target, "window_days": 28},
     }))
@@ -239,8 +245,8 @@ async fn a_service_that_gets_slower_reaches_the_threshold_of_its_slo_with_a_rang
     .await;
     // Only 90 % of the answers must be under 100 ms: no limit for the slowest
     // one of a hundred.
-    latency_slo(&srv, "loose", 0.9, 100).await;
-    latency_slo(&srv, "strict", 0.99, 475).await;
+    latency_slo(&srv, "checkout", "loose", 0.9, 100).await;
+    latency_slo(&srv, "checkout", "strict", 0.99, 475).await;
 
     let body = read(&srv).await;
 
