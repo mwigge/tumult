@@ -1408,3 +1408,32 @@ fn on_a_small_system_a_step_waits_for_the_lock_of_another_step() {
     assert!(started.elapsed() >= Duration::from_millis(400), "no wait");
     assert!(!held.exists());
 }
+
+#[test]
+fn a_step_waits_for_the_lock_with_the_flock_of_busybox_too() {
+    // The flock of Alpine knows no -w.
+    let run = Run::new();
+    let small = run.dir.path().join("programs");
+    programs_of_a_small_system(&small);
+    let flock = format!(
+        "#!/bin/sh\ncase \"$1\" in -*w*) echo \"unrecognized option: w\" >&2; exit 1 ;; esac\n\
+         exec {} \"$@\"\n",
+        program_here("flock").display()
+    );
+    tumult_test_utils::write_executable(small.join("flock"), &flock);
+    let held = std::fs::File::create(run.folder().join("rehearsal.lock")).expect("a lock file");
+    held.lock().expect("the lock of another step");
+    let given_back = std::thread::spawn(move || {
+        // sleep: the other step holds the lock this long.
+        std::thread::sleep(Duration::from_millis(500));
+        drop(held);
+    });
+
+    let started = Instant::now();
+    let env = [("TUMULT_AREA", "cfg"), ("TUMULT_NAME", "app.conf")];
+    let (code, _, stderr) = run_on(&run, &small, "actions/write-file.sh", &env);
+
+    given_back.join().expect("the other step");
+    assert_eq!(code, 0, "{stderr}");
+    assert!(started.elapsed() >= Duration::from_millis(400), "no wait");
+}
