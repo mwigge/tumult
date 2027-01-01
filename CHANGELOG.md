@@ -21,6 +21,10 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 - The built-in forecast no longer takes noise or a short jump for a climb or a fall. After a jump its band is wide, since the number can go back or jump again. Its band holds about 8 of 10 readings also far ahead and when readings are missing. The usual range on the page of a run is narrower for that reason.
 - The database engine is DuckDB 2.0.1. The file format is the same: 3.1.4 can still open a lake that this version wrote.
 
+### Security
+
+- An SSH server that a test connects to can no longer fill the memory of Tumult by opening channels, and a server that changes its host key during a connection is cut off. Both came from the SSH library, which is now russh 0.67. Tumult reaches the same servers as before.
+
 ### Fixed
 
 - **Overview**: the legend of the fault injections no longer lies over the ring. It says the count and the share of each part.

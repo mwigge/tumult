@@ -176,12 +176,10 @@ async fn spawn_server_with(reject_auth: bool, change: impl FnOnce(&mut server::C
     let port = listener.local_addr().expect("local addr").port();
 
     let host_key = russh::keys::decode_secret_key(HOST_KEY, None).expect("parse host key");
-    let mut config = server::Config {
-        auth_rejection_time: Duration::ZERO,
-        auth_rejection_time_initial: Some(Duration::ZERO),
-        keys: vec![host_key],
-        ..Default::default()
-    };
+    let mut config = server::Config::default();
+    config.auth_rejection_time = Duration::ZERO;
+    config.auth_rejection_time_initial = Some(Duration::ZERO);
+    config.keys = vec![host_key];
     change(&mut config);
     let config = Arc::new(config);
 
@@ -479,6 +477,7 @@ async fn a_server_with_only_aes_or_a_classic_key_exchange_is_reached() {
         (russh::cipher::AES_256_GCM, russh::kex::CURVE25519),
         (russh::cipher::AES_256_CTR, russh::kex::DH_G16_SHA512),
         (russh::cipher::AES_128_CTR, russh::kex::DH_G14_SHA256),
+        (russh::cipher::AES_256_GCM, russh::kex::DH_G18_SHA512),
         (
             russh::cipher::AES_256_GCM,
             russh::kex::MLKEM768X25519_SHA256,
@@ -759,12 +758,11 @@ async fn spawn_shell_server(bin: PathBuf, got: PathBuf) -> u16 {
         .expect("bind loopback");
     let port = listener.local_addr().expect("local addr").port();
     let host_key = russh::keys::decode_secret_key(HOST_KEY, None).expect("parse host key");
-    let config = Arc::new(server::Config {
-        auth_rejection_time: Duration::ZERO,
-        auth_rejection_time_initial: Some(Duration::ZERO),
-        keys: vec![host_key],
-        ..Default::default()
-    });
+    let mut config = server::Config::default();
+    config.auth_rejection_time = Duration::ZERO;
+    config.auth_rejection_time_initial = Some(Duration::ZERO);
+    config.keys = vec![host_key];
+    let config = Arc::new(config);
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             let handler = ShellHandler {

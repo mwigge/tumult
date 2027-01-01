@@ -45,6 +45,20 @@ impl CommandResult {
     }
 }
 
+/// What the client offers a server. russh leaves out the large classic key
+/// exchanges, since each one costs CPU time. A hardened host may take nothing
+/// else, so they come last: only such a host uses them.
+fn client_config() -> client::Config {
+    let mut config = client::Config::default();
+    config.preferred.kex.to_mut().extend([
+        russh::kex::DH_G16_SHA512,
+        russh::kex::DH_G18_SHA512,
+        russh::kex::DH_G17_SHA512,
+        russh::kex::DH_G15_SHA512,
+    ]);
+    config
+}
+
 /// An active SSH session to a remote host.
 pub struct SshSession {
     handle: client::Handle<ClientHandler>,
@@ -72,9 +86,7 @@ impl SshSession {
         };
         let _span = crate::telemetry::begin_connect(&config.host, config.port, auth_label);
 
-        let ssh_config = Arc::new(client::Config {
-            ..Default::default()
-        });
+        let ssh_config = Arc::new(client_config());
 
         let known_hosts_path = resolve_known_hosts_path(config.known_hosts_path.as_deref());
         let handler = ClientHandler {
