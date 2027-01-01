@@ -51,7 +51,7 @@ Route `/experiments/{id}`. What happened in one run?
 
 | Part | What it shows | Data from |
 |---|---|---|
-| What this test looked at | [Where its checks looked from](../concepts/where-the-test-looked-from.md), what the lake recorded besides, and what the run acted on | `GET /api/experiments/{id}`; `experiments`, [`spans`, `logs`, `metric_sums`, `metric_gauges`, `metric_histograms`](../operate/lake-tables.md#telemetry) |
+| What this test looked at | [Where its checks looked from](../concepts/where-the-test-looked-from.md), what the lake recorded besides, and what the run acted on | `GET /api/experiments/{id}`; `experiments`, [`spans`, `logs`, `metric_sums`, `metric_gauges`, `metric_histograms`](../operate/lake-tables.md#telemetry), and the plan in [`runs`, `run_registry`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Steady state, objectives, steps | The hypothesis before and after, each objective, each step | `GET /api/experiments/{id}`; [`experiments`, `activity_results`, `nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Recovery | The RTO and RPO the run declares, against what it measured | `GET /api/experiments/{id}`; `experiments` |
 | Detection | The [alerts](../guides/receive-alerts.md#alerts-during-a-test) on the service of the run after its fault, and the time to detect. Not shown when no tool sends alerts | `GET /api/alerts`; [`alert_events`](../operate/lake-tables.md#telemetry) |

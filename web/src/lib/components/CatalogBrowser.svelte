@@ -5,7 +5,7 @@
     import Badge from './Badge.svelte';
     import Panel from './Panel.svelte';
     import State from './State.svelte';
-    import { looksFrom } from '#lib/layer.js';
+    import { LAYER_CONCEPT_URL, looksFrom } from '#lib/layer.js';
     import { onRow } from '#lib/rows.js';
 
     let {
@@ -61,6 +61,8 @@
     <b>Looks from</b> says where a probe stands. <b>Outside</b> (black box): it uses the service as
     a user does. <b>Told</b> (grey box): it reads what the service says about itself. <b>Inside</b>
     (white box): it sees the work inside the code. A fault does not look: –.
+    <code>tumult-http</code> is not in this list: it is Told when it asks <code>/health</code>, and
+    Outside when it asks a page. <a href={LAYER_CONCEPT_URL}>Where did the test look from?</a>
 </p>
 
 {#if filtered.length === 0}

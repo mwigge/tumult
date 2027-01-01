@@ -280,6 +280,13 @@ test('the fault catalog says where each probe looks from', async ({ page }) => {
     await page.goto('/author');
 
     await expect(page.getByTestId('layer-legend')).toContainText('Told (grey box)');
+    await expect(page.getByTestId('layer-legend')).toContainText(
+        'tumult-http is not in this list: it is Told when it asks /health, and Outside when it asks a page.',
+    );
+    await expect(page.getByRole('link', { name: 'Where did the test look from?' })).toHaveAttribute(
+        'href',
+        'https://tumult.rs/concepts/where-the-test-looked-from.html',
+    );
     await expect(page.getByRole('row', { name: /^ping/ })).toContainText('Outside');
     await expect(page.getByRole('row', { name: /^add-latency/ })).toContainText('–');
 });

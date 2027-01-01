@@ -146,6 +146,20 @@
       "font-weight": "700",
       "display": "inline"
     },
+    "div.shell > main[main].main > p[paragraph].legend > code[code]": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > p[paragraph].legend > code[code] #2": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > p[paragraph].legend > a[link] \"Where did the test look from?\"": {
+      "color": "rgb(94, 177, 239)",
+      "display": "inline"
+    },
     "div.shell > main[main].main > div.panel #2": {
       "display": "block",
       "background-color": "rgb(21, 27, 33)",

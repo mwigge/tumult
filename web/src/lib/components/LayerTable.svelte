@@ -2,9 +2,10 @@
     // From where each tested service was looked at: a row for each service
     // and a column for each place. Each cell says its state in a word and a
     // sign, so the table reads without its colours. Below it, what to do
-    // about each gap.
+    // about each kind of gap.
     import { coverageLabels } from '#lib/coverage.js';
     import { layerWord, PLACE_STATES } from '#lib/layer.js';
+    import { gapsTogether } from '#lib/layer-table.js';
     import type { LayerCoverage } from '#lib/types.js';
     import LayerGaps from './LayerGaps.svelte';
     import LayerLegend from './LayerLegend.svelte';
@@ -79,7 +80,7 @@
         </table>
     </div>
     <MoreRows total={rows.length} what="services" bind:open />
-    <LayerGaps gaps={shown.flatMap(({ gaps }) => gaps)} />
+    <LayerGaps gaps={gapsTogether(coverage)} />
     <LayerLegend />
     <StateLegend items={LEGEND} />
 {/if}

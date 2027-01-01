@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { actsOn, lookRows, notSaid } from './run-looks';
-import type { RunLooks } from './types';
+import type { LayerGap, RunLooks } from './types';
 
 // What the page of a run says of where its test looked from, in words.
 
@@ -85,6 +85,43 @@ describe('what a run looked at', () => {
             'Outside | ? not recorded | the lake has no journal of this run',
         );
         expect(notSaid(looks({ checks: null }))).toEqual([]);
+    });
+});
+
+describe('a place with a gap of the target', () => {
+    const gap = (rule: LayerGap['rule']): LayerGap => ({
+        rule,
+        text: 't',
+        what_to_do: 'w',
+        guide: 'g',
+    });
+    const OUTSIDE = gap('never_from_outside');
+    const WHY = gap('nothing_says_why');
+    const signs = (over: Partial<RunLooks>) => said(over).map((line) => line.split(' | ')[1]);
+
+    it('GIVEN a gap WHEN told THEN the row has the word of the table on Resilience, and why', () => {
+        expect(said({ gaps: [OUTSIDE] })[0]).toBe(
+            'Outside | × gap | no check used the service as a user does',
+        );
+        expect(signs({ gaps: [WHY] })).toEqual(['– none', '× gap', '– none']);
+        expect(signs({ gaps: [OUTSIDE, WHY] })).toEqual(['× gap', '× gap', '– none']);
+    });
+
+    it('GIVEN an older run or a silent check WHEN the target has a gap THEN the row says gap too', () => {
+        expect(signs({ checks: null, gaps: [OUTSIDE] })[0]).toBe('× gap');
+        expect(signs({ checks: [{ step: 'my script' }], gaps: [OUTSIDE] })[0]).toBe('× gap');
+    });
+
+    it('GIVEN a run that did look there WHEN told THEN what it saw wins', () => {
+        const seen = {
+            checks: [{ step: 'page', layer: 'black' as const }],
+            signals: { ...SIGNALS, logs: 1 },
+        };
+        expect(signs({ ...seen, gaps: [OUTSIDE, WHY] })).toEqual([
+            '✓ checked',
+            '● recorded',
+            '– none',
+        ]);
     });
 });
 

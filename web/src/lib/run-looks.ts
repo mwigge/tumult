@@ -2,18 +2,25 @@
 // stood, what else the lake recorded of the target, and what was faulted.
 import { layerWord, PLACE_STATES } from './layer';
 import type { StateLook } from './state-look';
-import type { RunFault, RunLook, RunLooks, RunSignals } from './types';
+import type { LayerGap, RunFault, RunLook, RunLooks, RunSignals } from './types';
 
-const { checked: CHECKED, recorded: RECORDED, none: NONE } = PLACE_STATES;
+const { checked: CHECKED, recorded: RECORDED, gap: GAP, none: NONE } = PLACE_STATES;
 const { not_said: NOT_SAID, not_recorded: NOT_RECORDED } = PLACE_STATES;
 
 /** The states a row can have, for the legend. */
 export const LOOK_STATES = [
     { look: CHECKED, means: 'a check of the test read it, so it could fail the test.' },
     { look: RECORDED, means: 'Tumult has it from the time of the run, and no check read it.' },
+    { look: GAP, means: 'something to do, see below the table.' },
 ];
 
 type Place = 'black' | 'grey' | 'white';
+
+/** The place each gap is about, as in the table on Resilience. */
+const GAP_AT: Record<LayerGap['rule'], Place> = {
+    never_from_outside: 'black',
+    nothing_says_why: 'grey',
+};
 
 export interface LookRow {
     place: string;
@@ -45,7 +52,8 @@ function nothing(place: Place, signals: RunSignals | null): string {
 
 const named = ({ step, by }: RunLook) => (by === 'step' ? `${step} (as the test says)` : step);
 
-function row(place: Place, { checks, load, signals }: RunLooks, journal: boolean): LookRow {
+function row(place: Place, looks: RunLooks, journal: boolean): LookRow {
+    const { checks, load, signals, gaps } = looks;
     const read = (checks ?? []).filter(({ layer }) => layer === place).map(named);
     if (load && place === 'black') read.push('load test');
     const seen = recorded(place, signals);
@@ -58,16 +66,17 @@ function row(place: Place, { checks, load, signals }: RunLooks, journal: boolean
         return at(CHECKED, read.join(' · ') + (seen && `. Also recorded: ${seen}`));
     }
     if (seen) return at(RECORDED, `${seen}, no check read them`);
+    const gap = gaps.some(({ rule }) => GAP_AT[rule] === place) ? GAP : null;
     if (!checks) {
         return at(
-            NOT_RECORDED,
+            gap ?? NOT_RECORDED,
             journal ? 'this run is older than 3.2.0' : 'the lake has no journal of this run',
         );
     }
     if (checks.some(({ layer }) => !layer)) {
-        return at(NOT_SAID, 'a check does not say where it looks from, see below');
+        return at(gap ?? NOT_SAID, 'a check does not say where it looks from, see below');
     }
-    return at(NONE, nothing(place, signals));
+    return at(gap ?? NONE, nothing(place, signals));
 }
 
 /** One row for each place. `journal` is whether the lake has the journal of the run. */

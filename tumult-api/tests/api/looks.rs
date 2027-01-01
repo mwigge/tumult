@@ -7,7 +7,10 @@ use tumult_core::types::{
     ActivityResult, ActivityStatus, ActivityType, Experiment, ExperimentStatus, ExperimentTarget,
     Journal, Layer, Look, SaidBy, SpanId, TraceId,
 };
-use tumult_lake::{LogRow, MetricGaugeRow, MetricHistogramRow, MetricSumRow, SpanRow, Writer};
+use tumult_lake::{
+    run_state, LogRow, MetricGaugeRow, MetricHistogramRow, MetricSumRow, NewRun,
+    RegisteredDefinition, SpanRow, Writer,
+};
 
 const TARGET: &str = "payments-api";
 
@@ -437,6 +440,59 @@ async fn a_run_says_what_its_faults_acted_on_as_its_trace_names_them() {
             json!(["my fault", null]),
         ]
     );
+}
+
+/// The plan of a run of Krönika is in the lake before its first step, and its
+/// trace comes seconds after its end. So the plan answers until then.
+#[tokio::test]
+async fn a_run_without_its_trace_says_what_its_plan_acted_on() {
+    const PLAN: &str = "title: My shop\nmethod[3]:\n  \
+         - name: lock-the-orders\n    activity_type: action\n    provider:\n      \
+         type: script\n      plugin: tumult-db-postgres\n      function: lock-table\n  \
+         - name: wait\n    activity_type: action\n    provider:\n      \
+         type: native\n      plugin: tumult-hold\n      function: hold\n  \
+         - name: my script\n    activity_type: action\n    provider:\n      \
+         type: process\n      path: /bin/true\n";
+    let srv = spawn_server().await;
+    for (id, plan) in [("planned", PLAN), ("unreadable", "not a plan")] {
+        let mut journal = run(id, Some(vec![]));
+        journal.method_results = ["lock-the-orders", "wait", "my script"]
+            .map(|name| action(name, ActivityStatus::Succeeded))
+            .into();
+        store(&srv, &journal, Some(TARGET), move |w| {
+            let registry_id = format!("plan-{id}");
+            w.register_definition(&RegisteredDefinition {
+                id: registry_id.clone(),
+                name: id.into(),
+                definition_toon: plan.into(),
+                content_hash: format!("hash-{id}"),
+                registered_at_ns: 1,
+                registered_by: None,
+            })
+            .unwrap();
+            w.insert_run(&NewRun {
+                id: format!("r-{id}"),
+                registry_id,
+                params_json: None,
+                queued_at_ns: 1,
+                actor: None,
+            })
+            .unwrap();
+            w.finish_run(&format!("r-{id}"), run_state::PASSED, Some(id), None, None)
+                .unwrap();
+        })
+        .await;
+    }
+
+    assert_eq!(
+        looks_of(&srv, "planned").await["acts_on"],
+        json!([
+            {"step": "lock-the-orders", "function": "lock-table", "place": "database"},
+            {"step": "my script", "function": null, "place": null},
+        ])
+    );
+    let unreadable = looks_of(&srv, "unreadable").await;
+    assert_eq!(unreadable["acts_on"][0]["place"], Value::Null);
 }
 
 /// A native plugin that acts says what it acts on, but for the one that runs

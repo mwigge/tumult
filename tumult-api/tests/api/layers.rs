@@ -471,7 +471,7 @@ async fn a_row_says_when_and_what_to_do_and_the_rows_with_most_gaps_come_first()
             "rule": "never_from_outside",
             "text": "In the last 30 days, no test of orders in staging used it as a user does.",
             "what_to_do": "Add a check of a page or a request.",
-            "guide": "https://tumult.rs/guides/read-the-evidence.html#add-a-check-from-outside",
+            "guide": "https://tumult.rs/guides/add-an-outside-check.html",
         }])
     );
     assert_eq!(
@@ -483,6 +483,66 @@ async fn a_row_says_when_and_what_to_do_and_the_rows_with_most_gaps_come_first()
             "what_to_do": "Send telemetry under that name, or add a check of its status.",
             "guide": "https://tumult.rs/guides/read-the-evidence.html#when-nothing-says-why",
         })
+    );
+}
+
+/// What a person reads says each kind of gap once. The page has the same
+/// sentences, pinned in `web/src/lib/layer-table.test.ts`.
+#[tokio::test]
+async fn each_kind_of_gap_is_told_once_with_the_names_of_its_services() {
+    use tumult_api::handlers::layers::{gaps_together, Seen};
+    let srv = spawn_server().await;
+    let told = |envs: &[&str]| {
+        let envs: Vec<String> = envs.iter().map(ToString::to_string).collect();
+        let reader = tumult_lake::Store::at(&srv.db_path).read_only().unwrap();
+        let seen = Seen::read(&reader, now_ns(), &envs).unwrap();
+        let mut targets = seen.targets();
+        // The target of the runs every test server has.
+        targets.retain(|service| service.target != "database");
+        gaps_together(&targets)
+            .iter()
+            .map(|gap| format!("{} {} {}", gap.text, gap.what_to_do, gap.guide))
+            .collect::<Vec<_>>()
+    };
+    assert!(told(&["demo"]).is_empty());
+    store(&srv, "host", Some("demo"), vec![failed(from(&[]))]).await;
+    let one = told(&["demo"]);
+    assert_eq!(one.len(), 2);
+    assert!(
+        one[0].contains("no test of host in demo used it"),
+        "{one:?}"
+    );
+    store(&srv, "worker", Some("demo"), vec![failed(from(&[]))]).await;
+    store(
+        &srv,
+        "fine",
+        Some("demo"),
+        vec![passed(from(&[OUTSIDE, TOLD]))],
+    )
+    .await;
+
+    assert_eq!(
+        told(&["demo"]),
+        [
+            "In the last 30 days, no test used these 2 services in demo as a user does: host, \
+             worker. Add a check of a page or a request. \
+             https://tumult.rs/guides/add-an-outside-check.html",
+            "Tests of these 2 services in demo failed in the last 30 days, and Tumult has no \
+             metrics, logs or traces of them: host, worker. Send telemetry under these names, or \
+             add a check of their status. \
+             https://tumult.rs/guides/read-the-evidence.html#when-nothing-says-why",
+        ]
+    );
+
+    store(&srv, "cart", None, vec![passed(from(&[TOLD]))]).await;
+    store(&srv, "cart", Some("prod"), vec![passed(from(&[TOLD]))]).await;
+    assert!(
+        told(&[])[0].contains(
+            "these 4 services as a user does: host (demo), worker (demo), \
+             cart (no environment), cart (prod)."
+        ),
+        "{:?}",
+        told(&[])
     );
 }
 

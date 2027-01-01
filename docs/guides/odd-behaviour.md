@@ -142,7 +142,7 @@ Each value has a range that is made to hold 8 of 10 days.
 Each service that **is expected to reach** its limit is also on the page
 **Alerts**, in the panel **Expected in the next 7 days**, the soonest first.
 
-<!-- Screenshot to come: docs/images/3.2.0/screenshots/alerts-expected.png, the panel Expected in the next 7 days on the page Alerts: which service is expected to reach its limit, when, and which test to run before that. -->
+<!-- Screenshot to come: docs/images/3.2.0/screenshots/alerts-expected.png, the panel Expected in the next 7 days on the page Alerts: which service is expected to reach its limit, and when. This one is made up for the demo, so it offers no test. -->
 
 | The service | What the row offers |
 |---|---|
