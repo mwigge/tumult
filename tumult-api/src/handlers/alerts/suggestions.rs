@@ -12,7 +12,7 @@
 //! of [`tumult_intelligence::generator`]. No suggestion starts a test, and
 //! none says what caused an alert. The names of the alerts are text of others.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -67,7 +67,7 @@ pub(crate) async fn refused_of(
 ) -> Result<BTreeMap<String, NoTest>, ApiError> {
     let mut refused = BTreeMap::new();
     for candidate in candidates.take(MAX_SUGGESTIONS) {
-        let checked = crate::runs::checked(state, &candidate.draft, &HashMap::new()).await?;
+        let checked = crate::runs::checked_unread(state, &candidate.draft).await?;
         if let Err(answer) = checked {
             let why = answer["error"].as_str().unwrap_or_default();
             let no_test = NoTest {
@@ -190,6 +190,27 @@ fn shown(one: &AlertSuggestion) -> Value {
     told
 }
 
+/// The first [`MAX_SUGGESTIONS`] of `suggested` as the API shows them, each test
+/// with the secrets that it reads of this server.
+async fn with_reads(
+    state: &ApiState,
+    suggested: impl Iterator<Item = &AlertSuggestion>,
+) -> Result<Vec<Value>, ApiError> {
+    let suggested: Vec<_> = suggested.take(MAX_SUGGESTIONS).collect();
+    let draft = |one: &&AlertSuggestion| match &one.came_of_it {
+        FromAlerts::Suggested(candidate) => candidate.draft.clone(),
+        _ => String::new(),
+    };
+    let drafts = suggested.iter().map(draft).collect();
+    let reads = crate::runs::secrets_read(state, drafts).await?;
+    let told = suggested.into_iter().zip(reads).map(|(one, reads)| {
+        let mut told = shown(one);
+        told["test"]["reads"] = reads;
+        told
+    });
+    Ok(told.collect())
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SuggestionsQuery {
@@ -203,12 +224,12 @@ pub(crate) async fn list(
     Query(query): Query<SuggestionsQuery>,
 ) -> Result<Json<Value>, ApiError> {
     let tests = alert_tests(&state, envs_for(&principal, query.environment)?).await?;
-    let suggested: Vec<Value> = tests.suggested().map(shown).collect();
+    let suggested = with_reads(&state, tests.suggested()).await?;
     let put_away: Vec<Value> = tests.put_away().take(MAX_SUGGESTIONS).map(shown).collect();
-    let total = suggested.len();
+    let total = tests.suggested().count();
     let with_a_test = total + tests.put_away().count();
     Ok(Json(json!({
-        "suggestions": suggested.into_iter().take(MAX_SUGGESTIONS).collect::<Vec<_>>(),
+        "suggestions": suggested,
         "total": total,
         "put_away": put_away,
         "without_a_test": tests.found.all.len() - with_a_test,

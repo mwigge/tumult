@@ -17,6 +17,7 @@ use super::fit::{
     ArgumentSource, Ending, FitEntry, FitTable, FunctionKind, Lasts, Property, TargetClass, LOOK_S,
 };
 use super::refusal::Refusal;
+use super::secret::{not_taken, Given};
 use super::summary::{self, Summary};
 use super::target::Target;
 
@@ -138,7 +139,8 @@ pub(super) fn names_no_environment(target: &Target) -> Refusal {
 /// an optional host that the function reads from inside the container is
 /// left to its default there, which is that container. A port is set with
 /// its host. An argument that says how the target is reached, such as a user,
-/// takes what the registered steps give. A secret is never set. A required
+/// takes what the registered steps give. A secret is set by its reference, and
+/// only as the step gives it that the address is of. A required
 /// argument that names no target takes a rule of the fit table, else the
 /// default of its manifest.
 /// A function that names no target acts on the machine that runs Tumult,
@@ -149,7 +151,8 @@ pub(super) fn names_no_environment(target: &Target) -> Refusal {
 /// Returns the reason when a required argument has no value, when the
 /// function names a target and the node gives none of it, when the declaration
 /// of an argument refuses the value the node gives, or when the registered
-/// steps get in with a secret or a value of the configuration.
+/// steps get in with a secret that they do not refer to by its name, or with a
+/// value of the configuration.
 pub(crate) fn aim(entry: &FitEntry, target: &Target) -> Result<Vec<SetArgument>, Refusal> {
     let in_container = entry
         .arguments
@@ -208,26 +211,8 @@ fn value_of(
     in_container: bool,
 ) -> Result<Option<SetArgument>, Refusal> {
     let needs = |what: &str| format!("it needs {}, {what}", argument.name);
-    let not_drafted = |what: &str| {
-        Refusal::yourself(
-            needs(what),
-            format!(
-                "Write this test yourself. Give {} from a variable, in the block secrets of the \
-                 file",
-                argument.name
-            ),
-        )
-    };
     if argument.secret {
-        if argument.required {
-            return Err(not_drafted("a secret, and a draft never holds one"));
-        }
-        if target.asks_for(&argument.name, in_container) {
-            return Err(not_drafted(
-                "a secret that the registered steps give, and a draft never holds one",
-            ));
-        }
-        return Ok(None);
+        return secret_of(argument, target, in_container);
     }
     if let Some(value) = &argument.value {
         return Ok(Some(set(argument, value, "a rule of the fit table")));
@@ -291,6 +276,27 @@ fn value_of(
         Some(default) => Ok(Some(set(argument, default, "the default of the manifest"))),
         None => Err(needs("and nothing says what it is").into()),
     }
+}
+
+/// The reference that the secret `argument` takes on `target`, none when the
+/// target asks for none. It is the one of the step that the address is of, and
+/// only when the draft goes the same way: inside the container or from outside.
+fn secret_of(
+    argument: &ArgumentSource,
+    target: &Target,
+    in_container: bool,
+) -> Result<Option<SetArgument>, Refusal> {
+    let name = &argument.name;
+    let sent = target.sent.as_ref();
+    let sent = sent.filter(|sent| sent.in_the_container == in_container);
+    let given = sent.and_then(|sent| sent.given.get(name));
+    if let (Some(sent), Some(Given::Reference(reference))) = (sent, given) {
+        return Ok(Some(set(argument, &reference.written(), &sent.source)));
+    }
+    if argument.required || target.asks_for(name, in_container) {
+        return Err(not_taken(name, given));
+    }
+    Ok(None)
 }
 
 fn set(argument: &ArgumentSource, value: &str, source: &str) -> SetArgument {
@@ -883,7 +889,11 @@ fn draft_with(
             quick(&mut halts.probe.provider);
         }
     }
+    let secrets = target.sent.as_ref().map_or_else(Default::default, |sent| {
+        sent.declarations_of(fault_arguments.iter().chain(&probe.arguments))
+    });
     let experiment = Experiment {
+        secrets,
         title: summary.does.clone(),
         description: Some(reads.proves(&target.label, planned)),
         tags: vec![
@@ -1060,7 +1070,7 @@ mod tests {
 
         assert_eq!(value_of(&secret(false), &target, false), Ok(None));
         let refused = value_of(&secret(true), &target, false).unwrap_err();
-        assert!(refused.why.contains("a draft never holds one"), "{refused}");
+        assert!(refused.why.contains("does not give it"), "{refused}");
     }
 
     /// An argument of `name` that takes `from`, declared by `declared`.

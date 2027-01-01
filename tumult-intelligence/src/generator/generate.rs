@@ -689,9 +689,9 @@ fn tier_of(experiment: &tumult_core::types::Experiment, environment: &str, sourc
 }
 
 /// What the judge of a service with no policy file says of every step of
-/// `experiment`, probe, fault and rollback: nothing when it runs them all,
-/// each step and the operator entry it needs, and an error when a service
-/// never runs one of them.
+/// `experiment`, probe, fault and rollback, and of the secrets it reads:
+/// nothing when it runs them all, each step or secret and the operator entry
+/// it needs, and an error when a service never runs one of them.
 fn on_a_service(
     experiment: &tumult_core::types::Experiment,
     plugins: &DiscoveryReport,
@@ -725,6 +725,19 @@ fn on_a_service(
             }
         }
     }
+    let reads = tumult_core::engine::host_read_of(experiment);
+    needs.extend(reads.variables.iter().map(|name| {
+        format!(
+            "the test reads the variable {name}. Ask an admin, who can list it with: tumult tools \
+             allow-env {name}"
+        )
+    }));
+    needs.extend(reads.files.iter().map(|path| {
+        format!(
+            "the test reads the file {path}. Ask an admin, who can list its folder with: tumult \
+             tools allow-secret-folder <folder>"
+        )
+    }));
     if needs.is_empty() {
         return Ok(None);
     }
