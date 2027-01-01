@@ -5,7 +5,7 @@ use crate::controls::ControlRegistry;
 use crate::runner::BaselineMode;
 use crate::types::{Layer, Look, SaidBy};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Knows the layer of each step named after one, and nothing of the others.
 /// A step named `fails` fails. The action `fault` lasts until a stop, which
@@ -28,7 +28,12 @@ impl ActivityExecutor for Knows {
     }
 
     fn execute_until(&self, activity: &Activity, stop: &CancellationToken) -> ActivityOutcome {
+        let begun = Instant::now();
         while activity.name == "fault" && !stop.is_cancelled() {
+            assert!(
+                begun.elapsed() < Duration::from_secs(20),
+                "nothing ended it"
+            );
             let guarded = self.ran.lock().unwrap().iter().any(|ran| ran == "grey");
             if let Some(token) = self.asks_for_a_stop.as_ref().filter(|_| guarded) {
                 token.cancel();

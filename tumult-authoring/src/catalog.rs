@@ -574,8 +574,18 @@ mod tests {
     /// A network plugin with one action and one probe. The probe names a
     /// script that is not in its tree.
     #[test]
-    fn a_wait_acts_on_nothing_and_an_unknown_plugin_is_not_guessed() {
-        assert_eq!(acts_on("tumult-containers"), ActsOn::Place("container"));
+    fn a_plugin_has_a_place_a_wait_has_none_and_an_unknown_one_is_not_guessed() {
+        for (plugin, place) in [
+            ("tumult-containers", "container"),
+            ("tumult-net", "network"),
+            ("tumult-http", "service"),
+            ("tumult-kubernetes", "Kubernetes"),
+            ("tumult-cloud", "cloud"),
+            ("tumult-windows", "Windows host"),
+            ("tumult-agentic", "AI agent"),
+        ] {
+            assert_eq!(acts_on(plugin), ActsOn::Place(place), "{plugin}");
+        }
         assert_eq!(acts_on("tumult-hold"), ActsOn::Nothing);
         for plugin in ["tumult-ssh", "their-plugin", ""] {
             assert_eq!(acts_on(plugin), ActsOn::NotKnown, "{plugin}");
