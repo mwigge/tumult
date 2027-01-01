@@ -674,7 +674,10 @@ test('a host says what it is', async ({ page }) => {
     const drawer = page.getByTestId('starmap-drawer');
     await expect(drawer.getByText('10.0.0.4, fd00::4')).toBeVisible();
     await expect(drawer.getByText('operating system')).toBeVisible();
-    await page.screenshot({ path: join(OUT_3_2, 'starmap-host.png'), animations: 'disabled' });
+    await page.screenshot({
+        path: join(OUT_3_2, 'starmap-host-sources.png'),
+        animations: 'disabled',
+    });
     await drawerShot(page, 'starmap-details-host.png');
 });
 
@@ -699,5 +702,8 @@ test('every entity that entity events report is on the map', async ({ page }) =>
     const drawer = page.getByTestId('starmap-drawer');
     await expect(drawer.getByText('k8s.pod', { exact: true })).toBeVisible();
     await expect(drawer.getByText('worker-1', { exact: true })).toBeVisible();
-    await page.screenshot({ path: join(OUT_3_2, 'starmap-entities.png'), animations: 'disabled' });
+    await page.screenshot({
+        path: join(OUT_3_2, 'starmap-entities-sources.png'),
+        animations: 'disabled',
+    });
 });

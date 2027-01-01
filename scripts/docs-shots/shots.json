@@ -1858,14 +1858,14 @@
   },
   {
    "name": "starmap-entities-sources",
-   "file_in_docs": "docs/images/3.2.0/screenshots/starmap-entities.png",
+   "file_in_docs": "docs/images/3.2.0/screenshots/starmap-entities-sources.png",
    "group": "mock",
    "by": "mock",
    "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
    "name": "starmap-host-sources",
-   "file_in_docs": "docs/images/3.2.0/screenshots/starmap-host.png",
+   "file_in_docs": "docs/images/3.2.0/screenshots/starmap-host-sources.png",
    "group": "mock",
    "by": "mock",
    "script": "web/docs-shots/star-map-data.spec.ts"
