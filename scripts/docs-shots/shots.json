@@ -1857,14 +1857,14 @@
    ]
   },
   {
-   "name": "starmap-entities",
+   "name": "starmap-entities-sources",
    "file_in_docs": "docs/images/3.2.0/screenshots/starmap-entities.png",
    "group": "mock",
    "by": "mock",
    "script": "web/docs-shots/star-map-data.spec.ts"
   },
   {
-   "name": "starmap-host",
+   "name": "starmap-host-sources",
    "file_in_docs": "docs/images/3.2.0/screenshots/starmap-host.png",
    "group": "mock",
    "by": "mock",
