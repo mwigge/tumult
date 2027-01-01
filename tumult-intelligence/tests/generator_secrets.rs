@@ -546,6 +546,29 @@ fn mysql_and_redis_get_it_by_the_same_code() {
     }
 }
 
+/// The demo registers this file at its start, so an alert that its database is
+/// slow has a test from the first minute.
+#[test]
+fn the_database_of_the_demo_gets_a_test_from_the_experiment_that_the_demo_registers() {
+    let toon = include_str!("../../demo/experiments/demo-postgres.toon").to_string();
+    let title = parse_experiment(&toon).unwrap().title;
+    let made = Made::new(&[toon]);
+    let found = made.lake(&["demo"]).suggest(50);
+
+    let target = format!("def:{title}");
+    let of_it = |c: &&Candidate| c.target == target && c.function == SLOW;
+    let slow = found.candidates.iter().find(of_it).expect("a test");
+
+    let experiment = parse_experiment(&slow.draft).unwrap();
+    for step in logins(&experiment) {
+        assert_eq!(step["pg_host"], "demo-postgres");
+        assert_eq!(step["pg_user"], "demo");
+        assert_eq!(step["pg_password"], "${secrets.orders_db.password}");
+    }
+    let source = &experiment.secrets["orders_db"]["password"];
+    assert_eq!(source, &env("DEMO_POSTGRES_PASSWORD"));
+}
+
 /// The name of a variable is told only to one who sees the environment of its
 /// definition.
 #[test]

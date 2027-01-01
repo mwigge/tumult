@@ -61,6 +61,33 @@ fn redis(system: &str, environment: &str, host: &str) -> RegisteredDefinition {
     }
 }
 
+/// The cache of the environment `vault`, which asks for a password: its step
+/// gives it by the name of a secret, from a variable that the tool policy does
+/// not list.
+fn with_a_password() -> RegisteredDefinition {
+    let plain = redis("cache", "vault", "cache.shop");
+    let mut experiment =
+        tumult_core::engine::parse_experiment(&plain.definition_toon).expect("the experiment");
+    let Provider::Script { arguments, .. } = &mut experiment.method[0].provider else {
+        panic!("a script step");
+    };
+    let reference = json!("${secrets.cache.password}");
+    arguments.insert("redis_auth".into(), reference);
+    let source = tumult_core::types::SecretValue::Env {
+        key: "VAULT_CACHE_PASSWORD".into(),
+    };
+    let group = experiment.secrets.entry("cache".into()).or_default();
+    group.insert("password".into(), source);
+    let toon = tumult_authoring::encode_experiment(&experiment).expect("TOON");
+    let hash = tumult_lake::definition_hash(&toon);
+    RegisteredDefinition {
+        id: tumult_lake::definition_id(&hash),
+        definition_toon: toon,
+        content_hash: hash,
+        ..plain
+    }
+}
+
 /// The HTTP service `cart` in staging, which a person looks at.
 fn cart() -> RegisteredDefinition {
     let mut definition = redis("cart", "staging", "cache.shop");
@@ -127,6 +154,7 @@ impl Story {
             redis("cache", "prod", "cache.prod"),
             redis("cache", "qa", "cache.unlisted"),
             redis("${secrets.db.password}", "lab", "cache.lab"),
+            with_a_password(),
         ] {
             writer.register_definition(&definition).expect("a row");
         }
@@ -710,6 +738,32 @@ fn text_from_outside_and_values_of_a_caller_stay_data() {
     let ask = json!({ "candidate": candidate["id"] });
     let said = refused(&vera.call("tumult_draft_experiment", &ask));
     assert!(said.contains("needs the role operator"), "{said}");
+}
+
+/// An agent reads which variable the test needs, and the command of the admin,
+/// before it asks for anything.
+#[test]
+fn an_agent_is_told_which_secret_a_test_reads_and_how_an_admin_allows_it() {
+    let story = Story::new();
+    let server = story.server();
+    let olga = server.session(Some(&story.daemon.operator));
+
+    let candidate = hang(&olga, "vault");
+
+    let read = &candidate["reads"][0];
+    assert_eq!(
+        (&read["name"], &read["listed"]),
+        (&json!("VAULT_CACHE_PASSWORD"), &json!(false)),
+        "{candidate}"
+    );
+    let command = "tumult tools allow-env VAULT_CACHE_PASSWORD --policy <file>";
+    let told = read["what_to_do"].as_str().expect("what to do");
+    assert!(told.contains(command), "{told}");
+    let ask = json!({ "candidate": candidate["id"] });
+    let said = facts(&olga.call("tumult_draft_experiment", &ask));
+    assert_eq!(said["kept"], false, "{said}");
+    assert!(said["refusals"].to_string().contains("allow-env"), "{said}");
+    assert_eq!(hang(&olga, "prod")["reads"], json!([]));
 }
 
 /// The policy of the daemon does not list the host of the cache in `qa`.

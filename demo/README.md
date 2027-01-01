@@ -146,7 +146,7 @@ the steady state, injects a real fault and checks recovery.
 | Domain | Experiment | How |
 |---|---|---|
 | net | `demo-net.toon` | `tumult-net` proxy in front of demo-app adds 300 ms |
-| postgres | `demo-postgres.toon` | `kill-connections` of `tumult-db-postgres`, inside the demo-postgres container |
+| postgres | `demo-postgres.toon` | `kill-connections` of `tumult-db-postgres`, inside the demo-postgres container. One check logs in from outside, with the password from the variable `DEMO_POSTGRES_PASSWORD` of tumultd |
 | container | `demo-container.toon` | `docker pause` and `unpause` of demo-postgres |
 | stress | `demo-stress.toon` | `cpu-stress` of `tumult-stress`: load on the CPU next to demo-app, from the container of tumultd |
 | process | `demo-process.toon` | `SIGSTOP` and `SIGCONT` to the main process of demo-app |

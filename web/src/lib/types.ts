@@ -1334,6 +1334,7 @@ export interface AlertSuggestion {
         summary: TestSummary;
         blast_radius: string;
         on_a_service: string | null;
+        reads: SecretRead[];
     };
 }
 
@@ -1935,6 +1936,18 @@ export interface TestSummary {
     steps: string[];
 }
 
+/** A secret that a test reads of the server when it runs: its names, and never
+    its value. `what_to_do` is there when the tool policy does not list it. */
+export interface SecretRead {
+    secret: string;
+    from: 'variable' | 'file';
+    /** The name of the variable, or the path of the file. */
+    name: string;
+    listed: boolean;
+    says: string;
+    what_to_do: string | null;
+}
+
 /** What a suggested test and the draft of it both say. */
 export interface SuggestedTest {
     name: string;
@@ -1953,6 +1966,7 @@ export interface SuggestedTest {
     };
     tier: string | null;
     bound: boolean | null;
+    reads: SecretRead[];
     next: string[];
 }
 

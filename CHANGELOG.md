@@ -21,6 +21,8 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 - Each check says where it looks from: **Outside** (as a user does), **Told** (what the service says about itself, such as `/health`) or **Inside** (its code). You see it in the fault catalog, in `tumult discover --plugin` and over MCP. `tumult validate` tells you when no check looks from outside, and the file still passes. See [Where a probe looks from](docs/guides/experiment-format.md#where-a-probe-looks-from).
 - A probe can say it itself with `layer: black`, `grey`, `white` or `none`, and so can a probe in a `plugin.toon`. **A Tumult older than 3.2.0 refuses an experiment file with `layer:`**; files without it work in both.
 
+- A database with a password gets suggested tests too, when your own experiment takes the password from a declared secret. Tumult reuses the name of the secret, never its value, and only for the server of that same step. The page says which variable or file the test reads, and how to allow it. See [A database with a password](docs/concepts/suggested-experiments.md#a-database-with-a-password).
+
 ### Changed
 
 - Seven tests of the demo now ask for the orders of demo-app too, and not only for its health page.

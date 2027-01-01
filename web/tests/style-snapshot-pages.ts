@@ -235,6 +235,7 @@ const draft = {
     content_hash: 'b'.repeat(64),
     drafted_at_ns: NOW_NS - 60e9,
     definition_toon: 'title: Freeze cache for 20 seconds\nkind: chaos\n',
+    reads: [],
     drafted_by: 'olga',
     client: 'claude-code',
     candidate: 'cand-1',
