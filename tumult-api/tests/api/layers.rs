@@ -295,6 +295,13 @@ pub(crate) fn cases() -> Vec<Case> {
             &[],
         ),
         case(
+            "only-an-old-run-long-ago",
+            vec![long_ago(None)],
+            &[],
+            ["none", "none", "none"],
+            &[],
+        ),
+        case(
             "long-ago-and-aborted-with-an-older-tumult",
             vec![long_ago(from(&[TOLD])), aborted(None)],
             &[],
