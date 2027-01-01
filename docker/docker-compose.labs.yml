@@ -102,7 +102,14 @@ services:
       # demo-stress, and the backup,
       # the drop and the restore of the example postgres-restore-rpo. The
       # drop and the restore name the one database they allow: orders.
+      # env_names lists the one variable that an experiment reads:
+      # DEMO_POSTGRES_PASSWORD below, which demo-postgres names as its secret.
       TUMULT_TOOL_POLICY: /etc/tumult/policies/demo.toon
+      # The password of demo-postgres, as docker-compose.demo.yml sets it. An
+      # experiment holds this name and never the password, and so does a
+      # test that Tumult suggests. LOCAL TESTING ONLY: for a real database
+      # take the value from your secret store, and do not write it here.
+      DEMO_POSTGRES_PASSWORD: demo
       # The files that a step names, such as the backup of the example
       # postgres-restore-rpo. The home of the user is read-only here.
       TUMULT_FILES_DIR: /data/files
@@ -206,11 +213,13 @@ services:
       KRONIKA_ADMIN_TOKEN: ${KRONIKA_BOOTSTRAP_TOKEN:?required - run make demo, which writes .env}
       LAB_TOKEN_DIR: /lab-daemon
       DEMO_PASSWORD: ${DEMO_PASSWORD:-admin}
+      DEMO_EXPERIMENT_FILE: /demo-experiments/demo-postgres.toon
       LAB_SLO_DIR: /lab-slos
       KRONIKA_INGEST_TOKEN: ${KRONIKA_INGEST_TOKEN:?required - run make demo, which writes .env}
     volumes:
       - lab-daemon:/lab-daemon
       - ../labs/engine/lab_setup.py:/lab_setup.py:ro
+      - ../demo/experiments:/demo-experiments:ro
       - ../perf-lab/perflab/slos/checkout.slo.yaml:/lab-slos/checkout.slo.yaml:ro
       - ../dr-lab/drlab/slos/orders.slo.yaml:/lab-slos/orders.slo.yaml:ro
       - ../chaos-lab/agent/slos/teaching-api.slo.yaml:/lab-slos/teaching-api.slo.yaml:ro

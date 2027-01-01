@@ -12,7 +12,7 @@ use super::places::Place;
 use super::{field, fields, rows, text, Facts, Refused};
 
 /// What an answer gives of a candidate. Its draft is a call of its own.
-const OF_A_CANDIDATE: [&str; 16] = [
+const OF_A_CANDIDATE: [&str; 17] = [
     "id",
     "summary",
     "kind",
@@ -28,6 +28,7 @@ const OF_A_CANDIDATE: [&str; 16] = [
     "may_set",
     "tier",
     "on_a_service",
+    "reads",
     "drafts",
 ];
 
@@ -232,6 +233,7 @@ fn told_of(facts: &Facts<'_>, draft: &Value) -> Value {
             "candidate",
             "tier",
             "bound",
+            "reads",
             "next",
             "versions",
             "newest_version",

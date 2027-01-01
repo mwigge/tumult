@@ -78,6 +78,22 @@ impl ToolPolicy {
         Ok(())
     }
 
+    /// Whether the secret file at `path` is in a folder of `secret_sources`.
+    /// The file is not looked at, so this does not say whether it is there.
+    ///
+    /// # Errors
+    ///
+    /// The rule that keeps the file from the run.
+    pub fn lists_secret_file(&self, path: &Path) -> Result<(), SourceRule> {
+        self.secret_folder_of(path).map(|_| ())
+    }
+
+    /// The listed folder that holds `path`, and the rest of the path.
+    fn secret_folder_of(&self, path: &Path) -> Result<(PathBuf, PathBuf), SourceRule> {
+        let folders: Vec<&Path> = self.file.secret_sources.iter().map(Path::new).collect();
+        listed_folder_of(path, &folders).ok_or(SourceRule::FileNotInFolder)
+    }
+
     /// The text of the secret file at `path`, for a service: a regular
     /// file whose real path lies in a folder of `secret_sources`, that the
     /// group and others may not write, owned by root or the user of the
@@ -91,10 +107,7 @@ impl ToolPolicy {
     ///
     /// The rule that keeps the file from the run.
     pub fn read_secret_file(&self, path: &Path) -> Result<String, SourceRule> {
-        let folders: Vec<&Path> = self.file.secret_sources.iter().map(Path::new).collect();
-        let Some((folder, rest)) = listed_folder_of(path, &folders) else {
-            return Err(SourceRule::FileNotInFolder);
-        };
+        let (folder, rest) = self.secret_folder_of(path)?;
         let roots = self.own.iter().fold(
             super::roots::Roots::of_this_service(self.path()),
             |roots, own| roots.with_own(own),

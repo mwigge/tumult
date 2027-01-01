@@ -23,6 +23,8 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 - **Runs** and **Experiments** have the panel **What this test looked at**: whether its checks looked from outside, listened to what the service says or saw inside it, what the lake recorded besides, and what the run acted on. `tumult run`, the HTML report and `tumult_read_journal` say where the checks looked from too. A run from before says "not recorded", and its digest stays the same. The lake moves to schema v44. See [What the test looked at](docs/guides/read-the-evidence.md#what-the-test-looked-at).
 - **Resilience** shows **By layer** which services were only ever asked how they feel, and what to add: a check from outside, or telemetry when a test failed and nothing says why. The page of a run and `tumult_coverage` say it too, and `GET /api/coverage/layers` is new. A gap changes no score. See [From where each service was looked at](docs/guides/read-the-evidence.md#from-where-each-service-was-looked-at).
 
+- A database with a password gets suggested tests too, when your own experiment takes the password from a declared secret. Tumult reuses the name of the secret, never its value, and only for the server of that same step. The page says which variable or file the test reads, and how to allow it. See [A database with a password](docs/concepts/suggested-experiments.md#a-database-with-a-password).
+
 ### Changed
 
 - Seven tests of the demo now ask for the orders of demo-app too, and not only for its health page.

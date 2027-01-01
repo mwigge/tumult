@@ -28,6 +28,7 @@ use super::ownership::{
 };
 use super::refusal::Refusal;
 use super::rules::{Fired, LONG_AGO_NS};
+use super::secret::Given;
 use super::target::{secret_in_address, Check, Table, Target};
 
 /// Each version of each registered experiment definition, the newest of a
@@ -123,12 +124,22 @@ pub fn target_of_definition(
         .iter()
         .chain(looks())
         .filter_map(|step| {
-            let (plugin, function, arguments) = arguments_of(&step.provider)?;
+            let (plugin, function, mut arguments) = arguments_of(&step.provider)?;
+            let declared = arguments_declared(table, plugins, plugin, function);
+            let of_a_secret = declared.values().filter(|argument| argument.secret);
+            let secrets = of_a_secret
+                .filter_map(|argument| {
+                    let value = arguments.remove(&argument.name)?;
+                    let given = Given::read(&value, &experiment.secrets);
+                    Some((argument.name.clone(), given))
+                })
+                .collect();
             Some(StepRead {
                 plugin: plugin.to_string(),
                 acts: step.activity_type == ActivityType::Action,
-                declared: arguments_declared(table, plugins, plugin, function),
+                declared,
                 arguments,
+                secrets,
             })
         })
         .collect();

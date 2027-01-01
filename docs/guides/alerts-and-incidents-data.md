@@ -109,6 +109,7 @@ curl -H "Authorization: Bearer $TUMULT_DAEMON_TOKEN" \
 | Field | What it says |
 |---|---|
 | `test.summary` | What the test does and when it passes |
+| `test.reads` | The secrets that the test reads, by name, and whether the tool policy lists each |
 | `candidate` | The id to read the whole test with `GET /api/candidates/{id}` |
 
 Every route is in the [HTTP API](../reference/http-api.md#star-map-scores-and-risks).

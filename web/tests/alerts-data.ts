@@ -176,6 +176,7 @@ export const SUGGESTION: AlertSuggestion = {
         summary: FREEZE,
         blast_radius: 'One container, checkout, in staging.',
         on_a_service: null,
+        reads: [],
     },
 };
 
