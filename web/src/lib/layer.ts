@@ -8,6 +8,9 @@ import type { Layer, LayerPlace, PlaceState } from './types.js';
 export const LAYER_GUIDE_URL =
     'https://tumult.rs/guides/experiment-format.html#where-a-probe-looks-from';
 
+/** The page that explains the three places, and which check is which. */
+export const LAYER_CONCEPT_URL = 'https://tumult.rs/concepts/where-the-test-looked-from.html';
+
 const WORDS: Record<Layer, string> = {
     black: 'Outside',
     grey: 'Told',
