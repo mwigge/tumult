@@ -948,8 +948,8 @@ each of them, by name:
 Every token an agent reads costs time and money. Tumult helps in five ways:
 
 - **The tool list is short.** `tools/list` says in a line or two what each tool
-  does and when another fits better. The 56 tools take about 71 kB of JSON,
-  20 % less than the 44 tools before them.
+  does and when another fits better. The 56 tools take about 72 kB of JSON,
+  19 % less than the 44 tools before them.
 - **An answer with facts is at most 32 kB of text.** The longest lists lose their last
   rows, and `cut` says how many. Name an environment or a `limit` to get less.
 - **TOON is shorter than JSON.** It has no braces, few quotes and no commas
@@ -960,6 +960,8 @@ Every token an agent reads costs time and money. Tumult helps in five ways:
   pass `format: "toon"`, or `summary: true` for a short summary. Both say
   [where each check looked from](execution-flow.md#where-the-checks-looked-from)
   in `looks`, `null` in the summary of a run older than 3.2.0.
+  `tumult_coverage` says it of each service in `layers`, with
+  [the gaps and what to do](read-the-evidence.md#from-where-each-service-was-looked-at).
 - **Empty fields are left out.** A journal omits most optional fields that
   have no value, such as `halt`, `objectives` and the `error` of a step that
   passed. A phase that did not run stays as one line, such as

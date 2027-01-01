@@ -25,6 +25,7 @@ its data comes from.
 | Is the new build slower than the last one? | [Performance verdicts](performance-regression.md) |
 | How far did a run push the system, and how fast did it recover? | [The impact of a run](run-impact.md) |
 | Did the test look from outside, or only at what the service says about itself? | [What the test looked at](#what-the-test-looked-at) |
+| Which services did we only ever ask how they feel? | [From where each service was looked at](#from-where-each-service-was-looked-at) |
 | Where is my service heading, and did a test push it out of what was expected? | [Forecasting](forecasting.md), or [seven steps in the demo](see-where-a-service-is-heading.md) |
 | Anything else about my runs, in SQL | [SQL analytics](analytics-guide.md) |
 | What did my experiments touch, and where do I inject next? | [ChaosGraph and topology](chaosgraph.md) |
@@ -85,6 +86,63 @@ seconds can have none.
 `tumult run` and the [HTML report](cli-reference.md#tumult-report) say where
 the checks looked from too. They do not read the lake, so they do not know
 what it recorded.
+
+## From where each service was looked at
+
+Open **Resilience** and press **By layer** in the panel **Coverage gaps**. The
+switch counts the gaps. The table has a row for each service a run tested:
+
+| Target | Outside | Told | Inside |
+|---|---|---|---|
+| orders | × gap | ✓ checked 2d ago | ● recorded 1d ago |
+| payments | ✓ checked 5d ago | none | none |
+| legacy | ? not recorded | ? not recorded | ● recorded 1d ago |
+
+It counts the checks and the signals of the last 30 days. Most empty cells are
+fine, so there are two gaps only:
+
+| Gap | When | What to do |
+|---|---|---|
+| Nobody looked from outside | The service was tested, and none of its checks used it as a user does | [Add a check from outside](#add-a-check-from-outside) |
+| It failed and nothing says why | A test of it failed, and Tumult has no metrics, logs or traces of it, and no check of its status | [Send telemetry, or add a check](#when-nothing-says-why) |
+
+- A gap changes no score.
+- "Not said" and "not recorded" are never a gap: nobody knows what was looked at.
+- A service without traces is no gap. A bought database never sends any.
+- **▲ stale**: the last check is older than 30 days. Run the test again.
+- A manual exercise has no check, so it is not in this table.
+- The page of a run shows the gaps its service has today.
+
+### Add a check from outside
+
+Add a probe that asks for what a user asks for: a page, or a request of the
+API. Not `/health`, which only says how the service feels.
+
+```toon
+  - name: checkout-answers
+    activity_type: probe
+    provider:
+      type: native
+      plugin: tumult-http
+      function: check
+      arguments:
+        url: "http://127.0.0.1:8080/checkout/1"
+        timeout_s: 5
+```
+
+Put it in `method`, after the fault, or in the steady state. Then run the test:
+the gap is gone when the run is stored. `tumult validate` says it before the
+run: `Looks from: Outside (1 check)`. A [load test](load-testing-guide.md) looks from
+outside too.
+
+### When nothing says why
+
+The test shows *that* the service broke. To see *why*, do one of these:
+
+- [Send telemetry](send-telemetry.md) with the name that the test calls its
+  target, as `service.name`. Tumult found nothing under that name.
+- Or add a check of its status, such as its `/health` page or the state of its
+  container.
 
 ## Try it on the demo
 

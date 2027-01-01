@@ -57,7 +57,7 @@ fn default_agent_timeout_secs() -> u64 {
 tool!(
     CoverageTool,
     name = "tumult_coverage",
-    description = "Which plugins, functions and targets were tested, and which never. For the gaps as a list, use tumult_chaosgraph_coverage_gaps.",
+    description = "Which plugins and functions were tested, and which never, and from where each service was looked at: outside as a user does, told by it, or inside. For the gaps as a list, use tumult_chaosgraph_coverage_gaps.",
     read_only_hint = true,
     idempotent_hint = true,
     open_world_hint = false

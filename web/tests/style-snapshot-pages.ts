@@ -24,6 +24,7 @@ import type {
 } from '../src/lib/types';
 import { runBands, runWindows, SERVICES, withForecast } from './service-data';
 import { bodies, HOUR_NS, NOW_MS, NOW_NS } from './chart-theme-data';
+import { layerCoverage } from './layer-coverage-data';
 import {
     alertList,
     NO_ALERTS,
@@ -732,6 +733,7 @@ export const PAGES: SnapshotPage[] = [
             ...charts('/api/posture', '/api/risks', '/api/scores/tree'),
             '/api/alerts/suggestions': suggestionList([SUGGESTION], { put_away: [PUT_AWAY] }),
             '/api/otel/conformance': conformance,
+            '/api/coverage/layers': layerCoverage(NOW_NS),
         },
     },
     {
@@ -1098,6 +1100,16 @@ const failed = new Refusal(500, { error: 'lake query failed' });
  * own.
  */
 export const STATES: SnapshotPage[] = [
+    stateOf('resilience', {
+        name: 'resilience-by-layer',
+        path: '/resilience',
+        shows: 'the coverage by layer',
+        phoneToo: true,
+        open: async (page) => {
+            await page.getByRole('button', { name: /^By layer/ }).click();
+            await expect(page.getByRole('table', { name: 'Coverage by layer' })).toBeVisible();
+        },
+    }),
     {
         name: 'alerts-connect',
         path: '/alerts',

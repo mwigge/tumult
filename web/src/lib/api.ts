@@ -32,6 +32,7 @@ import type {
     ExperimentRow,
     ExperimentWindow,
     ExpectedLimits,
+    LayerCoverage,
     LogEntry,
     MadeDraft,
     LoginResponse,
@@ -288,6 +289,8 @@ export const api = {
 
     posture: (env = '') =>
         get<PostureResponse>(`/api/posture${env ? `?env=${encodeURIComponent(env)}` : ''}`),
+
+    layerCoverage: () => get<LayerCoverage>('/api/coverage/layers'),
 
     otelConformance: (range = '24h', env = '') =>
         get<ConformanceReport>(

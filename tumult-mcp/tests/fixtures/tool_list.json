@@ -1967,7 +1967,7 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Which plugins, functions and targets were tested, and which never. For the gaps as a list, use tumult_chaosgraph_coverage_gaps.",
+    "description": "Which plugins and functions were tested, and which never, and from where each service was looked at: outside as a user does, told by it, or inside. For the gaps as a list, use tumult_chaosgraph_coverage_gaps.",
     "inputSchema": {
       "properties": {
         "store_path": {
@@ -1979,6 +1979,109 @@
     "name": "tumult_coverage",
     "outputSchema": {
       "properties": {
+        "layers": {
+          "nullable": true,
+          "properties": {
+            "as_of_ns": {
+              "type": "integer"
+            },
+            "days": {
+              "type": "integer"
+            },
+            "targets": {
+              "items": {
+                "properties": {
+                  "environment": {
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "gaps": {
+                    "items": {
+                      "properties": {
+                        "guide": {
+                          "type": "string"
+                        },
+                        "rule": {
+                          "enum": [
+                            "never_from_outside",
+                            "nothing_says_why"
+                          ],
+                          "type": "string"
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "what_to_do": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "guide",
+                        "rule",
+                        "text",
+                        "what_to_do"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "places": {
+                    "items": {
+                      "properties": {
+                        "checked_ns": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "layer": {
+                          "enum": [
+                            "black",
+                            "grey",
+                            "white"
+                          ],
+                          "type": "string"
+                        },
+                        "recorded_ns": {
+                          "nullable": true,
+                          "type": "integer"
+                        },
+                        "state": {
+                          "enum": [
+                            "checked",
+                            "recorded",
+                            "stale",
+                            "gap",
+                            "not_said",
+                            "not_recorded",
+                            "none"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "layer",
+                        "state"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "environment",
+                  "gaps",
+                  "places",
+                  "target"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
         "plugins": {
           "items": {
             "properties": {
@@ -2038,6 +2141,7 @@
         }
       },
       "required": [
+        "layers",
         "plugins",
         "store"
       ],

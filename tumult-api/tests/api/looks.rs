@@ -12,7 +12,7 @@ use tumult_lake::{LogRow, MetricGaugeRow, MetricHistogramRow, MetricSumRow, Span
 const TARGET: &str = "payments-api";
 
 /// The journal of a run of 30 s that started ten minutes ago.
-fn run(id: &str, looks: Option<Vec<Look>>) -> Journal {
+pub(crate) fn run(id: &str, looks: Option<Vec<Look>>) -> Journal {
     let mut journal = tumult_lake::duckdb_store::sample_journal(id, ExperimentStatus::Completed);
     journal.started_at_ns = now_ns() - 600 * NS;
     journal.ended_at_ns = journal.started_at_ns + 30 * NS;
@@ -20,7 +20,7 @@ fn run(id: &str, looks: Option<Vec<Look>>) -> Journal {
     journal
 }
 
-fn look(step: &str, layer: Option<Layer>, by: Option<SaidBy>) -> Look {
+pub(crate) fn look(step: &str, layer: Option<Layer>, by: Option<SaidBy>) -> Look {
     Look {
         step: step.into(),
         layer,
@@ -114,15 +114,15 @@ async fn a_run_with_a_load_test_says_so() {
 }
 
 /// Who sent a signal, in which environment, when, and for which target.
-struct Sent {
-    service: &'static str,
-    environment: Option<&'static str>,
-    at_s: i64,
-    system: Option<&'static str>,
+pub(crate) struct Sent {
+    pub(crate) service: &'static str,
+    pub(crate) environment: Option<&'static str>,
+    pub(crate) at_s: i64,
+    pub(crate) system: Option<&'static str>,
 }
 
 /// The attributes of the resource of `sent`.
-fn resource(sent: &Sent) -> Vec<(String, String)> {
+pub(crate) fn resource(sent: &Sent) -> Vec<(String, String)> {
     let mut attrs = vec![("service.name".to_string(), sent.service.to_string())];
     attrs.extend(
         sent.environment
@@ -136,7 +136,7 @@ fn resource(sent: &Sent) -> Vec<(String, String)> {
 }
 
 /// Write `sent` as a span, a log line, and a point of each kind of metric.
-fn write(writer: &Writer, started_ns: i64, sent: &Sent) {
+pub(crate) fn write(writer: &Writer, started_ns: i64, sent: &Sent) {
     let ts_ns = started_ns + sent.at_s * NS;
     writer
         .insert_spans(&[SpanRow {
@@ -186,7 +186,7 @@ fn write(writer: &Writer, started_ns: i64, sent: &Sent) {
         .unwrap();
 }
 
-fn sent(service: &'static str, environment: Option<&'static str>, at_s: i64) -> Sent {
+pub(crate) fn sent(service: &'static str, environment: Option<&'static str>, at_s: i64) -> Sent {
     Sent {
         service,
         environment,
@@ -260,6 +260,29 @@ async fn a_viewer_counts_only_the_signals_of_an_environment_he_sees() {
     assert!(page.get("looks").is_none(), "{page}");
 }
 
+/// A test that names its target and no environment counts the signals of any.
+#[tokio::test]
+async fn a_run_without_an_environment_counts_the_signals_of_every_one() {
+    let srv = spawn_server().await;
+    let journal = run("r", Some(vec![]));
+    let started_ns = journal.started_at_ns;
+    crate::layers::store(&srv, TARGET, None, vec![journal]).await;
+    exec_write(&srv, move |w| {
+        for sent in of_the_target_and_of_others() {
+            write(w, started_ns, &sent);
+        }
+        Ok(())
+    })
+    .await;
+
+    let looks = looks_of(&srv, &format!("{TARGET}-none-0")).await;
+
+    assert_eq!(
+        looks["signals"],
+        json!({"target": TARGET, "environment": null, "spans": 4, "logs": 4, "metrics": 12})
+    );
+}
+
 /// A run that sent its trace and no journal: the time of its root is the time
 /// of the run, and what its checks looked at is not known.
 #[tokio::test]
@@ -294,6 +317,7 @@ async fn a_run_without_a_journal_counts_the_signals_in_the_time_of_its_root() {
             "signals": {
                 "target": TARGET, "environment": "staging", "spans": 3, "logs": 3, "metrics": 9
             },
+            "gaps": [],
             "acts_on": [],
         })
     );

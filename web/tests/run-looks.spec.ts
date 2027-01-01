@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { EVIL, expectShownAsText } from './charts';
 import { experiment, FULL } from './run-evidence-data';
@@ -25,6 +25,7 @@ const LOOKS = {
     ],
     load: true,
     signals: SIGNALS,
+    gaps: [],
     acts_on: [
         { step: 'pause db', function: 'pause-container', place: 'container' },
         { step: 'my own fault', function: null, place: null },
@@ -32,7 +33,13 @@ const LOOKS = {
 };
 
 /** What a run of an earlier Tumult has. */
-const OLD = { checks: null, load: false, signals: { ...SIGNALS, metrics: 0 }, acts_on: [] };
+const OLD = {
+    checks: null,
+    load: false,
+    signals: { ...SIGNALS, metrics: 0 },
+    gaps: [],
+    acts_on: [],
+};
 
 const run = {
     run: {
@@ -95,6 +102,28 @@ for (const path of ['/experiments/run-1', '/runs/r-1']) {
     });
 }
 
+test('GIVEN a run with a gap WHEN its page is open THEN it says what to do, between the table and what it acted on', async ({
+    page,
+}) => {
+    const gap = {
+        rule: 'never_from_outside',
+        text: 'In the last 30 days, no test of orders used it as a user does.',
+        what_to_do: 'Add a check of a page or a request.',
+        guide: 'https://tumult.rs/guides/read-the-evidence.html#add-a-check-from-outside',
+    };
+    const panel = await open(page, '/experiments/run-1', { ...LOOKS, gaps: [gap] });
+
+    const told = panel.getByTestId('layer-gaps').getByRole('listitem');
+    await expect(told).toContainText(`${gap.text} ${gap.what_to_do}`);
+    await expect(told.getByRole('link', { name: 'Show me how' })).toHaveAttribute(
+        'href',
+        gap.guide,
+    );
+    const top = async (at: Locator) => (await at.boundingBox())?.y ?? NaN;
+    expect(await top(panel.getByRole('table'))).toBeLessThan(await top(told));
+    expect(await top(told)).toBeLessThan(await top(panel.getByTestId('looks-acts-on')));
+});
+
 test('GIVEN a run of an earlier release WHEN its page is open THEN it says not recorded and asks for nothing', async ({
     page,
 }) => {
@@ -103,6 +132,7 @@ test('GIVEN a run of an earlier release WHEN its page is open THEN it says not r
     await expect(panel.getByRole('row', { name: /not recorded/ })).toHaveCount(3);
     await expect(panel).toContainText('this run is older than 3.2.0');
     await expect(panel.getByTestId('looks-not-said')).toHaveCount(0);
+    await expect(panel.getByTestId('layer-gaps')).toHaveCount(0);
     await expect(panel.getByTestId('looks-acts-on')).toHaveText(
         'Acts on: nothing, no step of this run changed the system',
     );

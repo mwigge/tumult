@@ -1,15 +1,11 @@
 // What the panel "What this test looked at" says of a run: where its checks
 // stood, what else the lake recorded of the target, and what was faulted.
-import { BAND, UNSCORED } from './chart-theme';
-import { layerWord } from './layer';
+import { layerWord, PLACE_STATES } from './layer';
 import type { StateLook } from './state-look';
 import type { RunFault, RunLook, RunLooks, RunSignals } from './types';
 
-const CHECKED: StateLook = { word: 'checked', sign: '✓', color: BAND.good, filled: true };
-const RECORDED: StateLook = { word: 'recorded', sign: '●', color: BAND.good, filled: false };
-const NONE: StateLook = { word: 'none', sign: '–', color: UNSCORED, filled: false };
-const NOT_SAID: StateLook = { word: 'not said', sign: '?', color: UNSCORED, filled: false };
-const NOT_RECORDED: StateLook = { ...NOT_SAID, word: 'not recorded' };
+const { checked: CHECKED, recorded: RECORDED, none: NONE } = PLACE_STATES;
+const { not_said: NOT_SAID, not_recorded: NOT_RECORDED } = PLACE_STATES;
 
 /** The states a row can have, for the legend. */
 export const LOOK_STATES = [

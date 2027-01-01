@@ -533,6 +533,36 @@
       "display": "block",
       "margin": "0px 0px 12px"
     },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.coverage-view": {
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.coverage-view > div[group].seg \"coverage\"": {
+      "display": "inline-flex",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "6px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.coverage-view > div[group].seg \"coverage\" > button[button].active \"By kind of test\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(74, 123, 164)",
+      "padding": "4px 12px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.coverage-view > div[group].seg \"coverage\" > button[button] \"By layer (× 1 gap)\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "padding": "4px 12px"
+    },
     "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > p[paragraph].table-lead": {
       "color": "rgb(59, 71, 81)",
       "font-size": "12px",
