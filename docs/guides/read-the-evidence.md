@@ -86,6 +86,8 @@ counts the last 30 days.
 
 - All else is [no gap](../concepts/where-the-test-looked-from.md#the-two-gaps),
   and a gap changes no score.
+- "Not said" and "not recorded" come from the last run of each test. Run the test
+  again and they go away. A test with a new title is another test.
 - A manual exercise has no check, so it is not in this table.
 - The page of a run shows the gaps its service has today.
 

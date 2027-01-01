@@ -24,6 +24,7 @@ import {
     flagText,
     labelShown,
     labelText,
+    noteOf,
     detailLabel,
     detailText,
     livenessText,
@@ -844,11 +845,16 @@ describe('the lens Layers', () => {
     const gap = seen('gap', 'checked', 'none');
     const fine = seen('checked', 'none', 'recorded');
 
-    it('puts the letters of a service before its name, and none before another node', () => {
-        expect(caption(queue, 'layers', 16, gap)).toBe('O×T orders');
-        expect(caption(queue, 'layers', 16, fine)).toBe('OI orders');
-        expect(caption(queue, 'layers', 16)).toBe('orders');
-        expect(caption(queue, 'evidence', 16, gap)).toBe('orders');
+    it('puts the letters of a service on the line under its name, in this lens only', () => {
+        const layers = { [queue.id]: gap };
+        const lens = ctx({ lens: 'layers', layers });
+        expect(caption(queue, 'layers')).toBe('orders');
+        expect(noteOf(queue, lens, false)).toBe('O×T');
+        expect(noteOf(queue, { ...lens, layers: { [queue.id]: fine } }, false)).toBe('OI');
+        expect(noteOf(queue, lens, true)).toBe('O×T · service');
+        expect(noteOf(queue, ctx({ lens: 'layers' }), false)).toBe('');
+        expect(noteOf(queue, ctx({ layers }), false)).toBe('');
+        expect(noteOf(queue, ctx({ layers }), true)).toBe('service');
     });
 
     it('rings a gap only', () => {

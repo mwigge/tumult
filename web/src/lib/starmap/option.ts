@@ -17,10 +17,9 @@ import {
     REL_KEYS,
     STATUS_MARK,
     caption,
-    markOf,
+    noteOf,
     relName,
     relStroke,
-    thingWord,
     toItem,
     toLink,
     toSpineLink,
@@ -41,6 +40,10 @@ export const CAPTION_LIMIT = 150;
 
 /** Room kept free at the sides and at top and bottom of the canvas, in pixels. */
 export const VIEW_PAD: Point = [70, 48];
+
+/** The same on a canvas as narrow as a phone, where a short name has room in less. */
+const NARROW_PAD: Point = [40, 48];
+const NARROW = 480;
 
 /** The most a map is stretched along one axis to fill the canvas. */
 export const STRETCH_LIMIT = 1.6;
@@ -66,9 +69,13 @@ const NAME_RISE = 8;
 const KIND_RISE = 5;
 /** Room a status mark takes before a name, and the shortest name kept. */
 const NAME_MARK = 11;
-const NAME_MIN = 6;
+const NAME_MIN = 10;
 /** Two neighbours seldom both have a long name: a name may use this much of the gap. */
 const NAME_SHARE = 1.2;
+
+/** The widest node in pixels, and the smallest share of their size that nodes shrink to. */
+const NODE_WIDEST = 44;
+const NODE_MIN = 0.5;
 
 /** How far a parallel edge bends, as a share of its length, per step. */
 const BEND = 0.2;
@@ -137,6 +144,15 @@ export function spinePairs(nodes: StarNode[], edges: StarEdge[]): SpinePair[] {
     return pairs.sort((a, b) => (a.child < b.child ? -1 : 1));
 }
 
+/** Room kept free around a map on `canvas`. */
+export const padOf = (canvas: Canvas): Point => (canvas.width < NARROW ? NARROW_PAD : VIEW_PAD);
+
+/** What is left of `canvas` for the middles of the nodes. */
+function roomOf(canvas: Canvas): Point {
+    const pad = padOf(canvas);
+    return [canvas.width - 2 * pad[0], canvas.height - 2 * pad[1]];
+}
+
 const round = (v: number) => Math.round(v * 100) / 100;
 
 function span(values: number[]): number {
@@ -145,14 +161,26 @@ function span(values: number[]): number {
 
 /**
  * Pixels per layout unit when the chart fits the map inside the canvas,
- * `VIEW_PAD` away from its sides. 1 when there is nothing to fit.
+ * `padOf` away from its sides. 1 when there is nothing to fit.
  */
 export function fitScale(positions: Map<string, Point>, canvas: Canvas): number {
-    const room = [canvas.width - 2 * VIEW_PAD[0], canvas.height - 2 * VIEW_PAD[1]];
+    const room = roomOf(canvas);
     const points = [...positions.values()];
     const spans = [span(points.map((p) => p[0])), span(points.map((p) => p[1]))];
     const scales = [0, 1].filter((i) => spans[i] > 0 && room[i] > 0).map((i) => room[i] / spans[i]);
     return scales.length ? Math.min(...scales) : 1;
+}
+
+/**
+ * The map on its side when it is wider than high and the canvas is not: a
+ * phone is tall, and a wide map would fill only a band across its middle.
+ */
+export function turnToCanvas(positions: Map<string, Point>, canvas: Canvas): Map<string, Point> {
+    const points = [...positions.values()];
+    const wide = span(points.map((p) => p[0])) > span(points.map((p) => p[1]));
+    const [across, down] = roomOf(canvas);
+    if (!wide || across >= down) return positions;
+    return new Map([...positions].map(([id, [x, y]]): [string, Point] => [id, [y, x]]));
 }
 
 /**
@@ -161,7 +189,7 @@ export function fitScale(positions: Map<string, Point>, canvas: Canvas): number 
  * draws the whole map larger.
  */
 export function fillCanvas(positions: Map<string, Point>, canvas: Canvas): Map<string, Point> {
-    const room = [canvas.width - 2 * VIEW_PAD[0], canvas.height - 2 * VIEW_PAD[1]];
+    const room = roomOf(canvas);
     const points = [...positions.values()];
     const spans = [span(points.map((p) => p[0])), span(points.map((p) => p[1]))];
     if (spans.some((s) => s <= 0) || room.some((r) => r <= 0)) return positions;
@@ -572,7 +600,7 @@ function allLinks(view: StarView, shown: StarNode[]): StarLink[] {
 interface Drawn {
     at: (id: string) => Point;
     size: Map<string, number>;
-    /** Box of each node caption, by node id. */
+    /** Box of each node caption that is written, by node id. */
     names: Map<string, Box>;
     /** Box of each node disc, by node id. */
     discs: Map<string, Box>;
@@ -580,6 +608,26 @@ interface Drawn {
     scale: number;
 }
 
+/** How many characters wide a line is: a dash or an ellipsis takes two. */
+const charsOf = (line: string) => line.length + (line.match(/[\u2014\u2026]/g) ?? []).length;
+
+/**
+ * The nodes in the order their captions take the room: the selected one,
+ * those with letters under the lens of the layers, then the larger first.
+ */
+function captionOrder({ context }: StarView, data: StarItem[]): StarItem[] {
+    const rank = (item: StarItem) => {
+        if (item.id === context.selected) return 0;
+        return context.lens === 'layers' && context.layers?.[item.id] ? 1 : 2;
+    };
+    return [...data].sort((a, b) => rank(a) - rank(b) || b.symbolSize - a.symbolSize);
+}
+
+/**
+ * Where everything is drawn. A caption that would cover one before it is
+ * left out: a hover, the drawer and the list have it. In a blast radius
+ * each node keeps its own.
+ */
 function drawnMap(view: StarView, data: StarItem[], nameOf: (n: StarNode) => string): Drawn {
     const scale = fitScale(view.positions, view.canvas) * Math.max(view.context.zoom, MIN_ZOOM);
     const at = (id: string): Point => {
@@ -588,16 +636,19 @@ function drawnMap(view: StarView, data: StarItem[], nameOf: (n: StarNode) => str
     };
     const names = new Map<string, Box>();
     const discs = new Map<string, Box>();
-    for (const item of data) {
+    for (const item of captionOrder(view, data)) {
         const [x, y] = at(item.id);
         const half = item.symbolSize / 2;
         discs.set(item.id, { x, y, w: half, h: half });
         if (!item.label.show) continue;
-        const lines = nameOf(item.raw).split('\n');
+        const lines = nameOf(item.raw)
+            .replace(/\{kind\||\}$/g, '')
+            .split('\n');
         const h = NAME_RISE + KIND_RISE * (lines.length - 1);
-        const w = Math.max(...lines.map((l) => l.length)) * NAME_CHAR + NAME_GAP;
+        const w = Math.max(...lines.map(charsOf)) * NAME_CHAR + NAME_GAP;
         const off = half + NAME_GAP + h;
-        names.set(item.id, { x, y: view.blast?.above ? y - off : y + off, w, h });
+        const box = { x, y: view.blast?.above ? y - off : y + off, w, h };
+        if (view.blast || !overlaps(box, [...names.values()])) names.set(item.id, box);
     }
     const size = new Map(data.map((item) => [item.id, item.symbolSize]));
     return { at, size, names, discs, scale };
@@ -680,19 +731,30 @@ interface LabelParams {
 
 /**
  * The characters of a name that fit between two nodes side by side when
- * the map is drawn at `scale` pixels per layout unit, after `marks`
- * characters of the lens before the name.
+ * the map is drawn at `scale` pixels per layout unit.
  */
-export function nameLimit(scale: number, marks = 1): number {
-    const before = NAME_MARK + (marks - 1) * 2 * NAME_CHAR;
-    const room = SPACING * scale * NAME_SHARE - 2 * NAME_GAP - before;
+export function nameLimit(scale: number): number {
+    const room = SPACING * scale * NAME_SHARE - 2 * NAME_GAP - NAME_MARK;
     const fit = Math.floor(room / (2 * NAME_CHAR));
     return Math.min(CAPTION, Math.max(NAME_MIN, fit));
 }
 
+/**
+ * How much smaller the nodes are on a map drawn at `scale`: the widest one
+ * takes no more than the gap between two neighbours, down to `NODE_MIN`.
+ */
+export function nodeShare(scale: number): number {
+    return Math.min(1, Math.max(NODE_MIN, (SPACING * scale) / NODE_WIDEST));
+}
+
 /** The graph series of the Star Map. */
 export function starSeries(raw: StarView) {
-    const view = { ...raw, positions: fillCanvas(raw.positions, raw.canvas) };
+    // A blast radius has a layout of its own for a narrow canvas.
+    const turned = raw.blast ? raw.positions : turnToCanvas(raw.positions, raw.canvas);
+    const view = { ...raw, positions: fillCanvas(turned, raw.canvas) };
+    const fit = fitScale(view.positions, view.canvas);
+    const pad = padOf(view.canvas);
+    const share = raw.blast ? 1 : nodeShare(fit);
     const t = view.context.tokens;
     const halo = { textBorderColor: t.tooltip.backgroundColor, textBorderWidth: 3 };
     const shown = visibleNodes(view);
@@ -700,33 +762,30 @@ export function starSeries(raw: StarView) {
     const onMap = shown.some((n) => n.id === view.context.selected);
     const near = onMap && !view.focused ? neighbourhood(view.context.selected, links) : null;
     const data = shown.map((n) => {
-        const item = toItem(n, view.positions.get(n.id) ?? [0, 0], view.context);
+        const full = toItem(n, view.positions.get(n.id) ?? [0, 0], view.context);
+        const item = { ...full, symbolSize: round(full.symbolSize * share) };
         if (view.blast) return blastItem(item, view.blast.target);
         return near && !near.has(n.id) ? dimItem(item) : item;
     });
     const same = twins(shown, links);
-    const scale = fitScale(view.positions, view.canvas) * Math.max(view.context.zoom, MIN_ZOOM);
+    const scale = fit * Math.max(view.context.zoom, MIN_ZOOM);
     // Captions above the nodes need their room at the top.
     const lift = view.blast?.above ? ABOVE_ROOM : 0;
     const nameOf = (n: StarNode): string => {
-        const { lens, layers } = view.context;
-        const seen = layers?.[n.id];
-        // A name without a mark leaves the room of one.
-        const marks = Math.max(1, markOf(n, lens, seen).length);
-        const name = caption(n, lens, nameLimit(scale, marks), seen);
-        const note = view.blast?.notes.get(n.id);
-        if (note) return `${name}\n{kind|${note}}`;
-        return same.has(n.id) ? `${name}\n{kind|${thingWord(n) ?? KIND_NAME[n.kind]}}` : name;
+        const name = caption(n, view.context.lens, nameLimit(scale));
+        const note = view.blast?.notes.get(n.id) ?? noteOf(n, view.context, same.has(n.id));
+        return note ? `${name}\n{kind|${note}}` : name;
     };
+    const map = drawnMap(view, data, nameOf);
     return {
         id: 'star',
         type: 'graph' as const,
         layout: 'none' as const,
         // The map keeps its shape inside the padded canvas, as `fitScale` says.
-        left: VIEW_PAD[0],
-        right: VIEW_PAD[0],
-        top: VIEW_PAD[1] + lift,
-        bottom: VIEW_PAD[1] - lift,
+        left: pad[0],
+        right: pad[0],
+        top: pad[1] + lift,
+        bottom: pad[1] - lift,
         preserveAspect: 'contain' as const,
         roam: true,
         scaleLimit: { min: 0.2, max: 8 },
@@ -770,11 +829,10 @@ export function starSeries(raw: StarView) {
             align: 'center' as const,
             ...halo,
         },
-        labelLayout: { hideOverlap: true },
         categories: KINDS.map((k) => ({ name: k })),
         lineStyle: { color: t.text, opacity: 0.85 },
-        data,
-        links: finishLinks(view, links, drawnMap(view, data, nameOf), near),
+        data: data.map((item) => ({ ...item, label: { show: map.names.has(item.id) } })),
+        links: finishLinks(view, links, map, near),
         animation: false,
     };
 }

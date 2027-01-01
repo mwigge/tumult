@@ -217,3 +217,62 @@ function demoEdges() {
 export function demoStar(nowNs: number) {
     return { nodes: demoNodes(nowNs), edges: demoEdges() };
 }
+
+/** The parts of the demo that run as services, and the tests of each. */
+const DEMO_PARTS: [string, string[]][] = [
+    ['demo-app', ['CPU stress', 'network latency', 'clock skew', 'process suspend', 'guard halt']],
+    ['demo-agent', ['agentic smoke', 'agent trajectory']],
+    ['demo-postgres', ['connection kill', 'container pause', 'table lock', 'recovery']],
+    ['demo-runner', ['entropy skew']],
+    ['demo-sshd', ['SSH remote run']],
+];
+
+/** What the services declare or call, and the objectives of some. */
+const CALLS: [string, string][] = [
+    ['demo-app', 'demo-postgres'],
+    ['demo-agent', 'demo-app'],
+    ['demo-traffic', 'demo-app'],
+    ['checkout', 'api-worker'],
+    ['checkout', 'session-cache'],
+    ['api-worker', 'message-queue'],
+    ['api-worker', 'config-service'],
+    ['batch-worker', 'message-queue'],
+    ['batch-worker', 'storage'],
+    ['worker', 'storage'],
+    ['service', 'host'],
+];
+const OBJECTIVES = ['checkout', 'api-worker', 'demo-app', 'demo-postgres', 'worker'];
+
+/**
+ * The map of the demo when its tests and its services have run: about 100 nodes,
+ * with a service beside most systems under the same name.
+ */
+export function busyStar(nowNs: number) {
+    const { nodes, edges } = demoStar(nowNs);
+    const svc = (name: string) => `svc:${name}`;
+    for (const [part, tests] of DEMO_PARTS) {
+        nodes.push(node(sys(part), 'system', part, 'org:(unassigned)'));
+        for (const test of tests) {
+            const title = `Demo — ${test}`;
+            nodes.push(node(def(title), 'def', title, null));
+            edges.push(edge(sys(part), 'tested_by', def(title), 'evidence'));
+        }
+    }
+    const names = [...SYSTEMS.map(([name]) => name), ...DEMO_PARTS.map(([part]) => part)];
+    const others = ['demo-traffic', 'tumultd', 'tumult', 'tumult-mcp', 'order-archive', 'shop'];
+    for (const name of [...names, ...others]) {
+        nodes.push(node(svc(name), 'service', name, 'org:(unassigned)'));
+    }
+    for (const [from, to] of CALLS) edges.push(edge(svc(from), 'depends_on', svc(to)));
+    for (const name of OBJECTIVES) {
+        nodes.push(node(`slo:${name}`, 'slo', `${name} answers in time`, null));
+        edges.push(edge(`slo:${name}`, 'measures', svc(name)));
+    }
+    nodes.push(node('host:1', 'host', 'd3e0c0de41aa', null));
+    for (const [part] of DEMO_PARTS) edges.push(edge(svc(part), 'runs_on', 'host:1'));
+    for (const name of ['DORA Article 11', 'DORA Article 25']) {
+        nodes.push(node(`art:${name}`, 'article', name, null));
+        edges.push(edge(def('Demo — connection kill'), 'covers', `art:${name}`));
+    }
+    return { nodes, edges };
+}

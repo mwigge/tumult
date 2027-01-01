@@ -10,7 +10,8 @@
 //! (`experiments.looks`). **Recorded**: the lake has signals of the service.
 //! Most empty places are normal, so there are two gaps only, see [`Rule`].
 //! A run that did not keep where it looked from, or a check that does not
-//! say it, is never a gap. A gap changes no score.
+//! say it, is never a gap, until the same test ran again and says it. A gap
+//! changes no score.
 
 use std::collections::BTreeMap;
 
@@ -146,10 +147,11 @@ pub struct Service {
 struct Tested {
     /// The last check from each of [`PLACES`], however old.
     checked_ns: [Option<i64>; 3],
-    /// Of the runs in the window: whether one passed or failed, whether one
-    /// failed, and what is not known of them.
+    /// Of the runs in the window: whether one passed or failed, and whether
+    /// one failed.
     ended: bool,
     failed: bool,
+    /// What is not known of the latest run of each test in the window.
     not_said: bool,
     not_recorded: bool,
 }
@@ -301,6 +303,12 @@ impl Asked<'_> {
 
 /// One row for each target of a run: the last check from each place, of all
 /// time, and what the runs of the window say. A load test looks from outside.
+///
+/// What is not known comes from the latest run of each test alone: to run the
+/// test again is what answers it. Two runs are of the same test when they have
+/// the same name, target and environment, as for the scores. An aborted or
+/// interrupted run may have ended before its checks, so it is the latest only
+/// when no run of the window passed or failed.
 fn tested_sql(asked: &Asked<'_>) -> Bound {
     let from_ns = asked.since_ns();
     let status = tumult_lake::run_outcome_sql("s", "l");
@@ -320,18 +328,22 @@ fn tested_sql(asked: &Asked<'_>) -> Bound {
         "SELECT target, environment, \
          greatest({}, max(ts_ns) FILTER (WHERE load)) AS black_ns, \
          {} AS grey_ns, {} AS white_ns, \
-         bool_or(recent AND verdict IN ('{pass}', '{fail}')) AS ended, \
+         bool_or(recent AND proves) AS ended, \
          bool_or(recent AND verdict = '{fail}') AS failed, \
-         bool_or(recent AND len(layers) < checks) AS not_said, \
-         bool_or(recent AND checks IS NULL) AS not_recorded \
-         FROM (SELECT s.target_system AS target, s.target_environment AS environment, s.ts_ns, \
+         bool_or(latest AND len(layers) < checks) AS not_said, \
+         bool_or(latest AND checks IS NULL) AS not_recorded \
+         FROM (SELECT *, verdict IN ('{pass}', '{fail}') AS proves, \
+         recent AND row_number() OVER (PARTITION BY target, environment, test \
+         ORDER BY recent DESC, proves DESC, ts_ns DESC, experiment_id DESC) = 1 AS latest \
+         FROM (SELECT s.target_system AS target, s.target_environment AS environment, \
+         s.experiment_name AS test, s.experiment_id, s.ts_ns, \
          s.ts_ns >= {from_ns} AS recent, {} AS verdict, \
          json_extract_string(e.looks, '$[*].layer') AS layers, \
          json_array_length(e.looks) AS checks, \
          s.experiment_id IN (SELECT experiment_id FROM load_results) AS load \
          FROM run_roots AS s {} \
          LEFT JOIN experiments AS e ON s.experiment_id = e.experiment_id \
-         WHERE s.target_system <> '' AND s.ts_ns <= {}{scope}{only}) \
+         WHERE s.target_system <> '' AND s.ts_ns <= {}{scope}{only})) \
          GROUP BY target, environment",
         last("black"),
         last("grey"),

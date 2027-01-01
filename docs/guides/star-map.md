@@ -171,7 +171,7 @@ changes the ring and the mark, never the colour:
 | Evidence (default) | Green ring and a check: every run in the range passed. Red ring and a cross: a run failed. Dashed and hollow: no evidence. Amber dash: the evidence is stale. |
 | Risk | Amber ring: an open finding, or an external peer that two or more critical or important functions reach. Thick red ring: a high or critical finding. Faded with a dotted ring: all findings are suppressed. |
 | Conformance | The telemetry level of a service: `spine`, `target` or `none`. |
-| Layers | [Letters before the name of a service](#from-where-a-service-was-seen): `O` outside, `T` told, `I` inside. Thick red ring and `×`: a gap. |
+| Layers | [Letters under the name of a service](#from-where-a-service-was-seen): `O` outside, `T` told, `I` inside. Thick red ring and `×`: a gap. |
 
 - An aborted or interrupted run proves nothing, so it does not count.
 - A system with no evidence, or only stale evidence, is a gap. An entity or
@@ -192,16 +192,16 @@ on Resilience says of that service.
 [Where did the test look from?](../concepts/where-the-test-looked-from.md)
 explains the three places.
 
-<!-- Screenshot to come: docs/images/3.2.0/screenshots/starmap-layers.png, the Star Map with the lens Layers: the letters O, T and I before the name of each service, and a red ring at a gap. -->
+<!-- Screenshot to come: docs/images/3.2.0/screenshots/starmap-layers.png, the Star Map with the lens Layers: the letters O, T and I under the name of each service, and a red ring at a gap. -->
 
-| On the map | Means |
+| Under the name | Means |
 |---|---|
-| `OTI checkout` | Seen from outside, by what it says about itself (told), and from inside. A check read it, or Tumult recorded it: the drawer says which |
-| `T orders-db` | Told only. The places with no letter are "none", which is often fine |
-| `O×T orders` | A gap: no test used it as a user does. The drawer says what to add |
-| `O▲ legacy` | Stale: the last check is older than 30 days |
-| `O?T? legacy` | Not said, or not recorded. It is no gap |
-| `– cart` | None from anywhere |
+| `OTI` | Seen from outside, by what it says about itself (told), and from inside. A check read it, or Tumult recorded it: the drawer says which |
+| `T` | Told only. The places with no letter are "none", which is often fine |
+| `O×T` | A gap: no test used it as a user does. The drawer says what to add |
+| `O▲` | Stale: the last check is older than 30 days |
+| `O?T?` | Not said, or not recorded until the test runs again. It is no gap |
+| `–` | None from anywhere |
 
 - It counts the last 30 days, whatever range the map shows.
 - Systems, services and external peers have letters. A pod, a host or a team has none.
@@ -211,7 +211,8 @@ explains the three places.
   under **Seen by its callers**.
 - A check counts for [the target of its run](../concepts/where-the-test-looked-from.md#one-limit),
   also when it asks another service.
-- The list under the map says the same in words.
+- The list under the map says the same in words, also for a node whose name has
+  no room on the map.
 
 <!-- Screenshot to come: docs/images/3.2.0/screenshots/starmap-layer-gap.png, the drawer of a service on the Star Map: How we see it, with a gap at Outside and what to do about it. -->
 

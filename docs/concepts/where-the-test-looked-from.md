@@ -111,7 +111,7 @@ gap changes no score: three signs are no goal.
 |---|---|
 | [A run or an experiment](../guides/read-the-evidence.md#what-the-test-looked-at) | What this test looked at |
 | [Resilience](../guides/read-the-evidence.md#from-where-each-service-was-looked-at), **By layer** | Each service, and its gaps |
-| [Star Map](../guides/star-map.md#from-where-a-service-was-seen), lens **Layers** | `O`, `T` and `I` before each name |
+| [Star Map](../guides/star-map.md#from-where-a-service-was-seen), lens **Layers** | `O`, `T` and `I` under each name |
 | [HTML report](../guides/cli-reference.md#tumult-report) | The checks only. It does not know what was recorded |
 
 <!-- Screenshot to come: docs/images/3.2.0/screenshots/resilience-by-layer.png, the table By layer on Resilience: a row for each service with Outside, Told and Inside, and below it what to do about each gap. -->
