@@ -19,7 +19,7 @@ tracing = { workspace = true }
 # which a one-query in-memory graph needs. `edge` is grafeo's minimal profile
 # (labeled-property-graph store + regex-lite); `cypher` adds the openCypher 9
 # frontend on top. `gql` comes along with `edge` but is unused here.
-grafeo = { version = "0.5", default-features = false, features = ["edge", "cypher"] }
+grafeo = { version = "0.6", default-features = false, features = ["edge", "cypher"] }
 
 [dev-dependencies]
 # Log capture for the tests of this crate's log events.

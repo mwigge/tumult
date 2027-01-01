@@ -1280,7 +1280,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c963350b2b08aa4b725d7802593245380ab53dacfedcaa971385fc33306c0d4"
 dependencies = [
  "comemo-macros",
- "parking_lot",
+ "parking_lot 0.12.5",
  "rustc-hash",
  "siphasher",
  "slab",
@@ -1428,9 +1428,9 @@ dependencies = [
 
 [[package]]
 name = "crc32fast"
-version = "1.5.0"
+version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9481c1c90cbf2ac953f07c8d4a58aa3945c425b7185c9154d67a65e4230da511"
+checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
 ]
@@ -1477,7 +1477,7 @@ dependencies = [
  "derive_more",
  "document-features",
  "mio",
- "parking_lot",
+ "parking_lot 0.12.5",
  "rustix",
  "signal-hook",
  "signal-hook-mio",
@@ -1658,9 +1658,9 @@ dependencies = [
  "cfg-if",
  "crossbeam-utils",
  "hashbrown 0.14.5",
- "lock_api",
+ "lock_api 0.4.14",
  "once_cell",
- "parking_lot_core",
+ "parking_lot_core 0.9.12",
 ]
 
 [[package]]
@@ -2515,11 +2515,10 @@ dependencies = [
 
 [[package]]
 name = "grafeo"
-version = "0.5.44"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29af4411d0dd42516da00555c1e87e8f901d55f934bee27c69a6357d8fe29cf9"
+checksum = "efcf30ceca036380281bad050e1b66d5b673d9f05c6baca3c17bcd919626a14c"
 dependencies = [
- "grafeo-adapters",
  "grafeo-common",
  "grafeo-core",
  "grafeo-engine",
@@ -2527,58 +2526,54 @@ dependencies = [
 
 [[package]]
 name = "grafeo-adapters"
-version = "0.5.44"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64e442f93246d7dd3f13f897623579ae4468844ecd60d8c129716980d18f426c"
+checksum = "ca11785dbcfd3f5c9c32475ab7722e3da0fdcbfbcb535dff98a245fc245f9145"
 dependencies = [
- "bincode 2.0.1",
  "grafeo-common",
  "grafeo-core",
- "hashbrown 0.17.1",
- "parking_lot",
- "serde",
- "smallvec",
- "thiserror 2.0.28",
+ "parking_lot 0.13.0",
 ]
 
 [[package]]
 name = "grafeo-common"
-version = "0.5.44"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57df2ae6f700d93d8f5bc7d46de2acd566b38eeb7c12edc0cb1a69923597f94f"
+checksum = "aa27dcea8a70c2ce83fc751c3022fb207a2b68066ce52364f60c081863026e59"
 dependencies = [
  "arcstr",
  "bincode 2.0.1",
  "bumpalo",
- "byteorder",
  "bytes",
  "dashmap",
  "foldhash 0.2.0",
+ "getrandom 0.4.4",
  "hashbrown 0.17.1",
  "indexmap",
- "parking_lot",
+ "libc",
+ "parking_lot 0.13.0",
  "serde",
  "smallvec",
  "thiserror 2.0.28",
+ "web-time",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "grafeo-core"
-version = "0.5.44"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3212b5678e1fcd0afc2762c9100d578566341a9e9f2359e652666068f17469b2"
+checksum = "c6de07617c96d44d033929522946c2238a74210c07024f3ac14fab17d6263a22"
 dependencies = [
  "arcstr",
  "bincode 2.0.1",
- "byteorder",
  "bytes",
  "crc32fast",
  "dashmap",
- "foldhash 0.2.0",
  "grafeo-common",
  "hashbrown 0.17.1",
  "indexmap",
- "parking_lot",
+ "parking_lot 0.13.0",
  "regex-lite",
  "serde",
  "smallvec",
@@ -2588,9 +2583,9 @@ dependencies = [
 
 [[package]]
 name = "grafeo-engine"
-version = "0.5.44"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4b6cb79b84db29dded59ecc526823befa20177b763b61fc82bcbad15405c60c1"
+checksum = "0500f98699d74a6c3aa966ade00f5ca242c20ecfbcf5fa677c2ae7a5a483c72f"
 dependencies = [
  "arcstr",
  "bincode 2.0.1",
@@ -2600,10 +2595,9 @@ dependencies = [
  "grafeo-core",
  "hashbrown 0.17.1",
  "indexmap",
- "parking_lot",
+ "parking_lot 0.13.0",
  "regex-lite",
  "serde",
- "smallvec",
  "thiserror 2.0.28",
 ]
 
@@ -3821,7 +3815,7 @@ dependencies = [
  "json-patch",
  "k8s-openapi",
  "kube-client",
- "parking_lot",
+ "parking_lot 0.12.5",
  "pin-project",
  "serde",
  "serde_json",
@@ -4007,6 +4001,15 @@ name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965"
+dependencies = [
+ "scopeguard",
+]
+
+[[package]]
+name = "lock_api"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65d91b22da179613dcf4d6ec8349563f52a363f6849e03b00dd0a185ec4a59af"
 dependencies = [
  "scopeguard",
 ]
@@ -4655,8 +4658,18 @@ version = "0.12.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a"
 dependencies = [
- "lock_api",
- "parking_lot_core",
+ "lock_api 0.4.14",
+ "parking_lot_core 0.9.12",
+]
+
+[[package]]
+name = "parking_lot"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9cf937ca4e1d0b7578784559063422fc39ae7c5a00f02471f2614d5486fd226"
+dependencies = [
+ "lock_api 0.5.0",
+ "parking_lot_core 0.10.0",
 ]
 
 [[package]]
@@ -4667,7 +4680,19 @@ checksum = "2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1"
 dependencies = [
  "cfg-if",
  "libc",
- "redox_syscall",
+ "redox_syscall 0.5.18",
+ "smallvec",
+ "windows-link 0.2.1",
+]
+
+[[package]]
+name = "parking_lot_core"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cfff060068cc18aa7815010fcaf80c68c7fb9e85fc7f5c0f9bf142c21d19826"
+dependencies = [
+ "libc",
+ "redox_syscall 0.9.5",
  "smallvec",
  "windows-link 0.2.1",
 ]
@@ -5641,6 +5666,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "redox_syscall"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
+dependencies = [
+ "bitflags 2.13.1",
+]
+
+[[package]]
 name = "redox_users"
 version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5682,7 +5716,7 @@ dependencies = [
  "hashbrown 0.17.1",
  "itoa",
  "micromap",
- "parking_lot",
+ "parking_lot 0.12.5",
  "percent-encoding",
  "serde_json",
 ]
@@ -7010,7 +7044,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9048a889effe34a5cddee0af7f53285198b16dca3be510858d38dfdb3e62a04e"
 dependencies = [
  "bitflags 2.13.1",
- "parking_lot",
+ "parking_lot 0.12.5",
  "rustix",
  "signal-hook",
  "windows-sys 0.61.2",
@@ -8789,7 +8823,7 @@ version = "0.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ab6ee5110f671a23164c61caa85dbc476043d503103dedd36f16d93f970f3f59"
 dependencies = [
- "parking_lot",
+ "parking_lot 0.12.5",
  "serde",
  "serde_json",
 ]
