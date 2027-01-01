@@ -2,44 +2,13 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 import { EVIL, expectShownAsText } from './charts';
+import { layerCoverage, outsideGap, service } from './layer-coverage-data';
 import { PAGES } from './style-snapshot-pages';
 
 // The coverage by layer on Resilience: which services were only asked how
 // they feel, and what to add. The API is mocked here.
 
-const DAY_NS = 86_400e9;
-const ago = (days: number) => Date.now() * 1e6 - days * DAY_NS;
-
-const place = (layer: string, state: string, days: number | null = null) => ({
-    layer,
-    state,
-    checked_ns: state === 'checked' || state === 'stale' ? ago(days ?? 0) : null,
-    recorded_ns: state === 'recorded' ? ago(days ?? 0) : null,
-});
-
-const outsideGap = (target: string) => ({
-    rule: 'never_from_outside',
-    text: `In the last 30 days, no test of ${target} in staging used it as a user does.`,
-    what_to_do: 'Add a check of a page or a request.',
-    guide: 'https://tumult.rs/guides/read-the-evidence.html#add-a-check-from-outside',
-});
-
-const service = (target: string, states: [string, number?][], gaps: unknown[] = []) => ({
-    target,
-    environment: 'staging',
-    places: ['black', 'grey', 'white'].map((layer, i) => place(layer, ...states[i])),
-    gaps,
-});
-
-const COVERAGE = {
-    as_of_ns: ago(0),
-    days: 30,
-    targets: [
-        service('orders', [['gap'], ['checked', 2], ['recorded', 1]], [outsideGap('orders')]),
-        service('payments', [['checked', 5], ['none'], ['none']]),
-        service('legacy', [['not_recorded'], ['not_said'], ['stale', 40]]),
-    ],
-};
+const COVERAGE = layerCoverage(Date.now() * 1e6);
 
 /** The panel, with the answer `layers` to its request. */
 async function open(page: Page, layers: unknown, status = 200) {
