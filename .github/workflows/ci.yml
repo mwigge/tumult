@@ -380,6 +380,12 @@ jobs:
       - run: python3 scripts/test-distribution.py
       # The images: the programs of the tools, the user and what is writable.
       - run: python3 scripts/test-container-images.py
+      # The example alert rules: when each one fires, and what it misses.
+      - name: Test the example alert rules with promtool
+        run: >-
+          docker run --rm --network none -v "$PWD/examples/alerts:/rules:ro" --entrypoint promtool
+          prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+          test rules /rules/prometheus-rules.test.yml
       # The proxy before the Docker socket of the demo, with a stand-in Docker.
       - run: python3 scripts/test-docker-proxy.py
       # The stand-in for Dynatrace of the demo.
