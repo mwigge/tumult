@@ -183,7 +183,7 @@ impl Seen {
             only: None,
         };
         Ok(Self {
-            from_ns: asked.from_ns(),
+            from_ns: asked.since_ns(),
             tested: tested(reader, &asked)?,
             signals: signals(reader, &asked)?,
         })
@@ -280,7 +280,7 @@ struct Asked<'a> {
 }
 
 impl Asked<'_> {
-    fn from_ns(&self) -> i64 {
+    fn since_ns(&self) -> i64 {
         self.as_of_ns - WINDOW_NS
     }
 }
@@ -288,7 +288,7 @@ impl Asked<'_> {
 /// One row for each target of a run: the last check from each place, of all
 /// time, and what the runs of the window say. A load test looks from outside.
 fn tested_sql(asked: &Asked<'_>) -> Bound {
-    let from_ns = asked.from_ns();
+    let from_ns = asked.since_ns();
     let status = tumult_lake::run_outcome_sql("s", "l");
     let mut binds = Binds::new();
     let scope = scope::and(scope::in_list(
@@ -381,7 +381,7 @@ fn signals_sql(asked: &Asked<'_>) -> Bound {
                  WHERE ts_ns BETWEEN {} AND {} AND {}{}{} GROUP BY ALL",
                 names.join(", "),
                 rows.table,
-                asked.from_ns(),
+                asked.since_ns(),
                 asked.as_of_ns,
                 rows.of_others,
                 scope::and(only.as_ref().map(|name| rows.is_of(name))),
@@ -437,13 +437,13 @@ pub(super) fn gaps_of_run(
         envs: scopes,
         only: Some(target),
     };
-    if started_ns < asked.from_ns() {
+    if started_ns < asked.since_ns() {
         return Ok(Vec::new());
     }
     let failed =
         info["status"].as_str().and_then(tumult_lake::run_verdict) == Some(RunVerdict::Fail);
     let seen = Seen {
-        from_ns: asked.from_ns(),
+        from_ns: asked.since_ns(),
         tested: tested(reader, &asked)?,
         signals: if failed {
             signals(reader, &asked)?

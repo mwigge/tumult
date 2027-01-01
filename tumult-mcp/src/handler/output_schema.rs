@@ -503,7 +503,7 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
             }),
         )),
         "tumult_coverage" => Some(schema_object(
-            &["plugins", "store"],
+            &["plugins", "store", "layers"],
             json!({
                 "plugins": {
                     "type": "array",
@@ -519,6 +519,7 @@ pub(crate) fn output_schema_for(tool_name: &str) -> Option<Arc<JsonObject>> {
                         },
                     },
                 },
+                "layers": schemas::layers_schema(),
                 "store": {
                     "type": ["object", "null"],
                     "description": "Store summary counts; null when no analytics store exists.",

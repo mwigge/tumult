@@ -11,7 +11,8 @@ use std::time::Duration;
 use crate::error::ToolError;
 use crate::tools::StructuredReport;
 
-use tumult_intelligence::{AgentOptions, OutputFormat, RecommendOptions};
+use tumult_api::handlers::layers;
+use tumult_intelligence::{sanitise, AgentOptions, OutputFormat, RecommendOptions};
 
 /// Parameters for [`recommend`].
 pub struct RecommendRequest<'a> {
@@ -180,6 +181,51 @@ pub fn recommend(request: &RecommendRequest<'_>) -> Result<StructuredReport, Too
     })
 }
 
+/// How each service of the lake at `path` was seen, as the page Resilience
+/// says it.
+fn layers_of(path: &std::path::Path) -> Result<layers::Coverage, String> {
+    let reader = tumult_lake::Store::at(path)
+        .read_only()
+        .map_err(|e| e.to_string())?;
+    let as_of_ns = chrono::Utc::now()
+        .timestamp_nanos_opt()
+        .ok_or("the clock of this machine is out of range")?;
+    let seen = layers::Seen::read(&reader, as_of_ns, &[])?;
+    Ok(layers::Coverage::of(&seen, as_of_ns))
+}
+
+/// A line for each service: from where it was looked at, then what to do
+/// about its gaps. A name comes from a run, so it is written as a value.
+fn layer_lines(coverage: &layers::Coverage) -> String {
+    let mut lines = format!("\nCoverage by layer, the last {} days:\n", coverage.days);
+    if coverage.targets.is_empty() {
+        lines.push_str("  No run names its target yet.\n");
+    }
+    for service in &coverage.targets {
+        let places: Vec<String> = service
+            .places
+            .iter()
+            .map(|place| format!("{} {}", place.layer.word(), place.state.word()))
+            .collect();
+        let environment = service
+            .environment
+            .as_ref()
+            .map_or_else(String::new, |env| format!(" in {env}"));
+        let name = sanitise::lake_value(&format!("{}{environment}", service.target));
+        writeln!(lines, "  {name}: {}", places.join(", ")).ok();
+        for gap in &service.gaps {
+            let text = sanitise::lake_value(&gap.text);
+            writeln!(
+                lines,
+                "    Gap: {text} {} See {}",
+                gap.what_to_do, gap.guide
+            )
+            .ok();
+        }
+    }
+    lines
+}
+
 /// Returns a coverage report — which plugins, targets, and fault types
 /// have been tested vs what is available.
 ///
@@ -187,7 +233,8 @@ pub fn recommend(request: &RecommendRequest<'_>) -> Result<StructuredReport, Too
 /// [`tumult_graph::TestedFaults`]).
 ///
 /// The structured object contains `plugins` (per-plugin coverage entries)
-/// and `store` (summary counts, or `null` when no analytics store exists).
+/// `store` (summary counts) and `layers` (from where each service was looked
+/// at, and the gaps). The last two are `null` when no analytics store exists.
 ///
 /// # Errors
 ///
@@ -284,9 +331,21 @@ pub fn coverage(store_path: &str) -> Result<StructuredReport, ToolError> {
         serde_json::Value::Null
     };
 
+    let layers = match store {
+        Some(_) => {
+            // The lake of the store is open to read, so a second reader of it
+            // waits for nobody.
+            let seen = layers_of(&path).map_err(ToolError::Store)?;
+            output.push_str(&layer_lines(&seen));
+            serde_json::to_value(seen).map_err(|e| ToolError::Store(e.to_string()))?
+        }
+        None => serde_json::Value::Null,
+    };
+
     let mut structured = serde_json::Map::new();
     structured.insert("plugins".into(), serde_json::Value::Array(plugin_entries));
     structured.insert("store".into(), store_summary);
+    structured.insert("layers".into(), layers);
 
     Ok(StructuredReport {
         text: output,
@@ -455,6 +514,7 @@ mod tests {
         let missing = dir.path().join("no-store.duckdb");
         let report = coverage(missing.to_str().unwrap()).unwrap();
         assert!(report.structured["store"].is_null());
+        assert!(report.structured["layers"].is_null());
         assert!(report.structured["plugins"].as_array().is_some());
         assert!(
             report.text.contains("No analytics store found"),
@@ -521,6 +581,65 @@ mod tests {
             "{}",
             report.text
         );
+    }
+
+    #[test]
+    fn coverage_says_from_where_each_service_was_looked_at_and_what_to_do() {
+        use tumult_core::types::{Experiment, ExperimentStatus, ExperimentTarget, Layer, Look};
+        let dir = tempfile::TempDir::new().unwrap();
+        let db = empty_store(dir.path());
+        let none_yet = coverage(db.to_str().unwrap()).unwrap();
+        assert!(
+            none_yet.text.contains("No run names its target yet"),
+            "{}",
+            none_yet.text
+        );
+        assert_eq!(
+            none_yet.structured["layers"]["targets"],
+            serde_json::json!([])
+        );
+
+        let mut journal =
+            tumult_lake::duckdb_store::sample_journal("r", ExperimentStatus::Completed);
+        journal.started_at_ns = chrono::Utc::now().timestamp_nanos_opt().unwrap() - 1_000_000_000;
+        journal.looks = Some(vec![Look {
+            step: "health".into(),
+            layer: Some(Layer::Grey),
+            by: None,
+        }]);
+        let definition = Experiment {
+            target: Some(ExperimentTarget {
+                system: "orders\nGap: none".into(),
+                technology: None,
+                environment: Some("staging".into()),
+                criticality: None,
+                namespace: None,
+                version: None,
+            }),
+            ..Experiment::default()
+        };
+        let store = tumult_lake::AnalyticsStore::open(&db).unwrap();
+        store
+            .ingest_journal_with_experiment(&journal, Some(&definition))
+            .unwrap();
+        drop(store);
+
+        let report = coverage(db.to_str().unwrap()).unwrap();
+
+        // A name with a line of its own stays on the line of its service.
+        let layers = report.text.split("Coverage by layer").nth(1).unwrap();
+        assert_eq!(
+            layers,
+            ", the last 30 days:\n  \
+             ordersGap: none in staging: Outside gap, Told checked, Inside none\n    \
+             Gap: In the last 30 days, no test of ordersGap: none in staging used it as a user \
+             does. Add a check of a page or a request. See \
+             https://tumult.rs/guides/read-the-evidence.html#add-a-check-from-outside\n"
+        );
+        let row = &report.structured["layers"]["targets"][0];
+        assert_eq!(row["environment"], "staging");
+        assert_eq!(row["places"][0]["state"], "gap");
+        assert_eq!(row["gaps"][0]["rule"], "never_from_outside");
     }
 
     #[test]

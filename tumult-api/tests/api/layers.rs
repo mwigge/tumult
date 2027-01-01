@@ -606,3 +606,29 @@ async fn a_manual_exercise_has_no_row() {
 
     assert!(!body.to_string().contains("ledger"), "{body}");
 }
+
+/// The Star Map asks for services that no run tested too: what they send is
+/// recorded, and nothing is asked of them.
+#[tokio::test]
+async fn a_service_that_no_run_tested_says_what_it_sends_and_has_no_gap() {
+    use tumult_api::handlers::layers::{PlaceState, Seen};
+    let srv = spawn_server().await;
+    store(&srv, "orders", Some("staging"), vec![failed(from(&[]))]).await;
+    send(&srv, "cart", INSIDE).await;
+    let reader = tumult_lake::Store::at(&srv.db_path).read_only().unwrap();
+
+    let seen = Seen::read(&reader, now_ns(), &[]).unwrap();
+
+    let states = |target, environment| {
+        let service = seen.of(target, environment);
+        (service.places.map(|place| place.state), service.gaps.len())
+    };
+    let sends = [PlaceState::None, PlaceState::None, PlaceState::Recorded];
+    assert_eq!(states("cart", Some("staging")), (sends, 0));
+    assert_eq!(states("cart", None), (sends, 0));
+    assert_eq!(states("cart", Some("prod")), ([PlaceState::None; 3], 0));
+    assert_eq!(
+        Some(seen.of("orders", Some("staging"))),
+        seen.targets().into_iter().find(|s| s.target == "orders")
+    );
+}
