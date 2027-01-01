@@ -256,6 +256,20 @@ impl Seen {
         }
     }
 
+    /// How the service `target` was seen where a run tested it, for a reader
+    /// that knows no environment: a run that named none comes first, then the
+    /// first environment by name. A service that no run tested is asked for
+    /// whatever its environment.
+    #[must_use]
+    pub fn anywhere(&self, target: &str) -> Service {
+        let environment = self
+            .tested
+            .keys()
+            .find(|(tested, _)| tested == target)
+            .and_then(|(_, environment)| environment.as_deref());
+        self.of(target, environment)
+    }
+
     fn last_signal(&self, name: &str, environment: Option<&str>, layer: Layer) -> Option<i64> {
         let of_the_environment = |signal: &&Signal| {
             let named = signal.environment.as_deref();

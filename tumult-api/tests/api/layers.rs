@@ -9,14 +9,14 @@ use tumult_core::types::{
 };
 use tumult_lake::{MetricGaugeRow, SpanRow};
 
-const DAY: i64 = 86_400 * NS;
+pub(crate) const DAY: i64 = 86_400 * NS;
 
 const OUTSIDE: Layer = Layer::Black;
 const TOLD: Layer = Layer::Grey;
 const INSIDE: Layer = Layer::White;
 
 /// The looks of a run whose checks looked from `layers`.
-fn from(layers: &[Layer]) -> Option<Vec<Look>> {
+pub(crate) fn from(layers: &[Layer]) -> Option<Vec<Look>> {
     Some(layers.iter().map(|l| look("c", Some(*l), None)).collect())
 }
 
@@ -37,7 +37,7 @@ fn ended(status: ExperimentStatus, days: i64, looks: Option<Vec<Look>>) -> Journ
     journal
 }
 
-fn passed(looks: Option<Vec<Look>>) -> Journal {
+pub(crate) fn passed(looks: Option<Vec<Look>>) -> Journal {
     ended(ExperimentStatus::Completed, 2, looks)
 }
 
@@ -97,7 +97,7 @@ pub(crate) async fn store(
 }
 
 /// A metric point or a span of `service` in staging, an hour ago.
-async fn send(srv: &TestServer, service: &str, layer: Layer) {
+pub(crate) async fn send(srv: &TestServer, service: &str, layer: Layer) {
     let ts_ns = now_ns() - 3_600 * NS;
     let service = service.to_string();
     exec_write(srv, move |w| {
@@ -136,7 +136,7 @@ async fn layers(srv: &TestServer) -> Value {
 }
 
 /// The row of `target` in `environment`.
-fn row<'a>(body: &'a Value, target: &str, environment: Option<&str>) -> &'a Value {
+pub(crate) fn row<'a>(body: &'a Value, target: &str, environment: Option<&str>) -> &'a Value {
     body["targets"]
         .as_array()
         .unwrap()
@@ -146,7 +146,7 @@ fn row<'a>(body: &'a Value, target: &str, environment: Option<&str>) -> &'a Valu
 }
 
 /// The states of a row, from outside to inside, and the rules of its gaps.
-fn said(row: &Value) -> (Vec<&str>, Vec<&str>) {
+pub(crate) fn said(row: &Value) -> (Vec<&str>, Vec<&str>) {
     let places = row["places"].as_array().unwrap();
     let layers: Vec<&str> = places
         .iter()
@@ -168,17 +168,17 @@ const OUTSIDE_GAP: &str = "never_from_outside";
 const WHY_GAP: &str = "nothing_says_why";
 
 /// A case: its name, its runs, what the service sent, and what the table says.
-struct Case {
-    target: &'static str,
-    runs: Vec<Journal>,
-    sends: &'static [Layer],
-    states: [&'static str; 3],
-    gaps: &'static [&'static str],
+pub(crate) struct Case {
+    pub(crate) target: &'static str,
+    pub(crate) runs: Vec<Journal>,
+    pub(crate) sends: &'static [Layer],
+    pub(crate) states: [&'static str; 3],
+    pub(crate) gaps: &'static [&'static str],
 }
 
 /// One case for each rule of when a missing layer is a gap.
 #[allow(clippy::too_many_lines)] // a table
-fn cases() -> Vec<Case> {
+pub(crate) fn cases() -> Vec<Case> {
     let case = |target, runs, sends, states, gaps| Case {
         target,
         runs,

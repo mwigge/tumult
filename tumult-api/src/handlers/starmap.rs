@@ -12,6 +12,10 @@
 //! [`tumult_graph::starmap::assemble`] turns them into the response.
 //! Nothing is persisted.
 //!
+//! Beside the graph, `layers` says how each service on it was seen, as the
+//! table of the coverage by layer says it ([`Seen`]): in the last 30 days,
+//! whatever range the map shows.
+//!
 //! Scoped principals see only their environments: every query filters on
 //! the environment, and the assembly drops what is left without one.
 //!
@@ -35,7 +39,7 @@ use axum::http::header::{
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Extension;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tumult_compliance::dora::register::MAP_SERVICE;
 use tumult_compliance::dora::roi::reconcile::{Binding, Reach};
@@ -46,8 +50,9 @@ use tumult_graph::starmap::{
     assemble, ArticleRow, CallRow, CoverFrom, CoverRow, DefinitionRow, DependsRow, DeploymentRow,
     DetailKey, Details, ExperimentRow, FunctionRow, GapRow, HostRow, Liveness, ObjectRow,
     OrgUnitRow, OutsideCallRow, OutsideServiceRow, PeerRow, PostureRow, RiskRow, RiskSubject,
-    RunRow, SeenBy, ServiceHostRow, ServiceRow, SloRow, StarInputs, StarKind, StarMap, StarQuery,
-    SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, DETAIL_VALUES, MAX_BUDGET, MAX_DEPTH,
+    RunRow, SeenBy, ServiceHostRow, ServiceRow, SloRow, StarInputs, StarKind, StarMap, StarNode,
+    StarQuery, SuppressionRow, SystemRow, WorkloadRow, DEFAULT_BUDGET, DETAIL_VALUES, MAX_BUDGET,
+    MAX_DEPTH,
 };
 use tumult_graph::topology::{Declarations, DependencyDeclaration, ServiceDeclaration};
 use tumult_lake::bind::{Binds, Bound};
@@ -57,12 +62,14 @@ use tumult_risk::{CoverageStatus, Inputs, Report, Risk, EXTERNAL_SUBJECT};
 
 use crate::auth::Principal;
 use crate::error::{bad_request, forbidden, ApiError};
+use crate::handlers::layers::{self, Seen};
 use crate::handlers::starmap_cache::{
     CachedMap, Miss, StarMapCache, REFRESH_FLOOR, RETRY_AFTER, TTL,
 };
 use crate::handlers::{conformance, risks};
 use crate::sql_util::{
-    bound_rows, invalid_range, now_ns, parse_range, read_then_build, PARENT_LOOKBACK_NS,
+    bound_rows, invalid_range, now_ns, parse_range, read_then_build, with_reader,
+    PARENT_LOOKBACK_NS,
 };
 use crate::ApiState;
 
@@ -1835,13 +1842,63 @@ pub(super) fn respond(map: &CachedMap, headers: &HeaderMap) -> Response {
     (validators, json, map.body.clone()).into_response()
 }
 
-/// Read, assemble and serialise on the blocking pool.
-async fn build(state: &ApiState, query: StarQuery, window: Window) -> Result<CachedMap, ApiError> {
+/// How the services of a map were seen in the last `days` days, by node id.
+#[derive(Serialize)]
+struct NodeLayers {
+    days: i64,
+    nodes: BTreeMap<String, layers::Service>,
+}
+
+/// The response: the graph, and how its services were seen.
+#[derive(Serialize)]
+struct MapAnswer {
+    #[serde(flatten)]
+    map: StarMap,
+    layers: NodeLayers,
+}
+
+/// Whether `node` has the name of a service, as a run names its target and a
+/// signal its sender. Tumult does not look at itself.
+fn is_a_service(node: &StarNode) -> bool {
+    matches!(
+        node.kind,
+        StarKind::System | StarKind::Service | StarKind::Ext
+    ) && !RUNNER_SERVICES.contains(&node.label.as_str())
+}
+
+/// How each service of `map` was seen: in its environment, else in that of
+/// the map, else where a run tested it.
+fn node_layers(map: &StarMap, seen: &Seen) -> NodeLayers {
+    let of = |node: &StarNode| match node.env.as_deref().or(map.env.as_deref()) {
+        Some(environment) => seen.of(&node.label, Some(environment)),
+        None => seen.anywhere(&node.label),
+    };
+    let services = map.nodes.iter().filter(|node| is_a_service(node));
+    NodeLayers {
+        days: layers::DAYS,
+        nodes: services.map(|node| (node.id.clone(), of(node))).collect(),
+    }
+}
+
+/// Read, assemble and serialise on the blocking pool. How the services were
+/// seen is read in all the environments of the caller, `scopes`, as the table
+/// of the coverage by layer reads it: a signal that names no environment
+/// would not count in a map of one.
+async fn build(
+    state: &ApiState,
+    query: StarQuery,
+    window: Window,
+    scopes: Vec<String>,
+) -> Result<CachedMap, ApiError> {
     let parent = tracing::Span::current();
     let envs = window.envs.len();
+    let to_ns = window.to_ns;
+    let read = move |reader: &Reader| Seen::read(reader, to_ns, &scopes);
+    let seen = with_reader(&state.db_path, read).await?;
     build_with(state, window, move |inputs| {
         let map = assemble_traced(&parent, &inputs, &query, envs);
-        serde_json::to_vec(&map)
+        let layers = node_layers(&map, &seen);
+        serde_json::to_vec(&MapAnswer { map, layers })
             .map(CachedMap::new)
             .map_err(|e| e.to_string())
     })
@@ -1922,7 +1979,7 @@ pub(crate) async fn starmap(
     // A reload of the org file is no API write: the cache follows it here.
     let org_version = state.score_runtime().org_version();
     state.starmap_cache.follow_org(org_version);
-    let read = |query, window| build(&state, query, window);
+    let read = |query, window| build(&state, query, window, principal.env_scopes.clone());
     let map = cached(&state.starmap_cache, &key, max_age, plan, read).await?;
     Ok(respond(&map, &headers))
 }

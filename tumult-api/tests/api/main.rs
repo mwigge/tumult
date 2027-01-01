@@ -102,6 +102,7 @@ mod slo_tests;
 mod slos;
 mod starmap;
 mod starmap_entities;
+mod starmap_layers;
 mod testing_year;
 mod tool_incident_causes;
 mod tool_incidents;
