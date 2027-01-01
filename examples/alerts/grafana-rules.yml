@@ -1,0 +1,120 @@
+# The three rules of prometheus-rules.yml for Grafana, for one service. How to
+# choose, set and test them, and what each one misses:
+# docs/guides/warn-before-a-limit.md
+#
+# Put the file in provisioning/alerting of Grafana 13 and start Grafana again.
+# Change these three:
+#   checkout    the name of your service
+#   0.25, 0.2   its limit and its early line, in seconds
+#   prometheus  the uid of your data source, in datasourceUid
+# For a second service, copy the rules and give each copy a uid and a title of
+# its own.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: slowest-answers
+    folder: Limits
+    interval: 1m
+    rules:
+      - uid: http-slow-past-limit
+        title: HttpSlowPastLimit
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: {service: checkout, severity: critical, tumult_symptom: slow}
+        annotations:
+          summary: "checkout is past its limit: it answers too slowly"
+          description: "The slowest 5 % of its answers now take {{ humanizeDuration $values.A.Value }} or more, and were past the limit for 5 minutes. Look at what changed just before."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: |
+                histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=~"(.*/)?checkout"}[5m]))) > 0
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: math, expression: "$A > 0.25"}
+
+      - uid: http-slow-past-early-line
+        title: HttpSlowPastEarlyLine
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: {service: checkout, severity: warning, tumult_symptom: slow}
+        annotations:
+          summary: "checkout is slower than usual: it is past its early line"
+          description: "The slowest 5 % of its answers now take {{ humanizeDuration $values.A.Value }} or more. Look at it before it reaches the limit."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: |
+                histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=~"(.*/)?checkout"}[5m]))) > 0
+          - refId: B
+            datasourceUid: __expr__
+            model: {refId: B, type: math, expression: "$A > 0.2"}
+
+      # A prediction. A: the line through the last 15 minutes, 30 minutes from now.
+      # B: the same through the last 60. C: the highest reading of the last 15.
+      - uid: http-slow-limit-expected
+        title: HttpSlowLimitExpected
+        condition: D
+        for: 0s
+        keepFiringFor: 10m
+        noDataState: OK
+        execErrState: Error
+        labels: {service: checkout, severity: info, tumult_symptom: slow}
+        annotations:
+          summary: "checkout is expected to pass its limit within 30 minutes, if it goes on like this"
+          description: "It is not past the limit yet. Straight lines through the last 15 and the last 60 minutes both pass it. The line of 15 minutes is at {{ humanizeDuration $values.A.Value }} in 30 minutes. The climb may also stop."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 1200, to: 0}
+            model:
+              refId: A
+              instant: true
+              expr: |
+                predict_linear((
+                  histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=~"(.*/)?checkout"}[5m]))) > 0
+                )[15m:1m], 1800)
+                and deriv((
+                  histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=~"(.*/)?checkout"}[5m]))) > 0
+                )[15m:1m]) > 0
+          - refId: B
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 3900, to: 0}
+            model:
+              refId: B
+              instant: true
+              expr: |
+                predict_linear((
+                  histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=~"(.*/)?checkout"}[5m]))) > 0
+                )[1h:1m], 1800)
+                and deriv((
+                  histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=~"(.*/)?checkout"}[5m]))) > 0
+                )[1h:1m]) > 0
+                and count_over_time((
+                  histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=~"(.*/)?checkout"}[5m]))) > 0
+                )[1h:1m]) >= 45
+          - refId: C
+            datasourceUid: prometheus
+            relativeTimeRange: {from: 1200, to: 0}
+            model:
+              refId: C
+              instant: true
+              expr: |
+                max_over_time((
+                  histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{job=~"(.*/)?checkout"}[5m]))) > 0
+                )[15m:1m])
+          - refId: D
+            datasourceUid: __expr__
+            model: {refId: D, type: math, expression: "$A > 0.25 && $B > 0.25 && $C <= 0.25"}
