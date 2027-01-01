@@ -21,10 +21,10 @@ use tumult_core::journal::write_journal;
 use tumult_core::types::{
     ActivityResult, ActivityStatus, ActivityType, AnalysisResult, BlastRadiusRecord, Confidence,
     DegradationLevel, DuringResult, Estimate, ExpectedOutcome, ExperimentStatus, HaltRecord,
-    HypothesisResult, Journal, LoadExecution, LoadResult, LoadSample, NfrCriticality, NfrKind,
-    NfrOperator, NfrState, NfrVerdict, ObjectiveOutcome, PostResult, ProbeDuring, ProbePost,
-    RegulatoryMapping, RegulatoryRequirement, RequestCounts, TargetVersion, Tester, TesterKind,
-    TraceId, Trend, VersionShare, VersionSource,
+    HypothesisResult, Journal, Layer, LoadExecution, LoadResult, LoadSample, Look, NfrCriticality,
+    NfrKind, NfrOperator, NfrState, NfrVerdict, ObjectiveOutcome, PostResult, ProbeDuring,
+    ProbePost, RegulatoryMapping, RegulatoryRequirement, RequestCounts, SaidBy, TargetVersion,
+    Tester, TesterKind, TraceId, Trend, VersionShare, VersionSource,
 };
 
 /// Every section a report can have but its summary.
@@ -248,6 +248,106 @@ fn a_steady_state_that_was_checked_once_is_shown_once() {
     );
     assert_eq!(card(&html, "Steady state before"), "not met");
     assert_eq!(card(&html, "Steady state after"), "not checked");
+}
+
+/// Two steps may have one name. The steady state has the first look of the
+/// name and the method the last, and what did not look has none.
+#[test]
+fn each_step_has_the_look_of_its_own_phase() {
+    let look = |step: &str, layer, by| Look {
+        step: step.into(),
+        layer,
+        by,
+    };
+    let probe = |name: &str, status| ActivityResult {
+        activity_type: ActivityType::Probe,
+        ..step(name, status, 0, 1)
+    };
+    let html = report_for(&Journal {
+        steady_state_before: Some(HypothesisResult {
+            title: "The target answers".into(),
+            met: true,
+            probe_results: vec![
+                probe("page", ActivityStatus::Succeeded),
+                probe("late", ActivityStatus::Succeeded),
+            ],
+        }),
+        method_results: vec![
+            probe("page", ActivityStatus::Succeeded),
+            probe("late", ActivityStatus::Skipped),
+            step("page", ActivityStatus::Succeeded, 0, 1),
+        ],
+        rollback_results: vec![probe("page", ActivityStatus::Succeeded)],
+        looks: Some(vec![
+            look("page", Some(Layer::Black), None),
+            look("late", None, None),
+            look("page", Some(Layer::Grey), Some(SaidBy::Step)),
+        ]),
+        ..journal()
+    });
+
+    let cells = |id: &str, name: usize, looked: usize| -> Vec<Vec<String>> {
+        rows(section(&html, id))[1..]
+            .iter()
+            .map(|cells| vec![cells[name].clone(), cells[looked].clone()])
+            .collect()
+    };
+    assert_eq!(
+        cells("steady-state", 0, 1),
+        [row(&["page", "Outside"]), row(&["late", "? Not said"])]
+    );
+    assert_eq!(
+        cells("steps", 1, 3),
+        [
+            row(&["page", "Told, as the test says"]),
+            row(&["late", "–"]),
+            row(&["page", "–"]),
+            row(&["page", "–"]),
+        ]
+    );
+}
+
+/// The part says which places no check looked from, and only when it can know.
+#[test]
+fn the_report_names_the_places_that_no_check_looked_from() {
+    let part = |looks: Option<Vec<Look>>, with_load: bool| {
+        let html = report_for(&Journal {
+            looks,
+            load_result: with_load.then(|| load(LoadExecution::default(), vec![])),
+            ..journal()
+        });
+        words(section(&html, "looked-from"))
+    };
+    let told = Look {
+        step: "healthy".into(),
+        layer: Some(Layer::Grey),
+        by: None,
+    };
+    let silent = Look {
+        step: "<b>script</b>".into(),
+        layer: None,
+        by: None,
+    };
+
+    assert!(part(Some(vec![told.clone()]), false).starts_with(
+        "What this test looked at Looked from: Told (1 check). Outside: no check. \
+         Inside: no check. Outside (black box)"
+    ));
+    assert!(part(Some(vec![told.clone()]), true).contains(
+        "Looked from: Outside (the load test), Told (1 check). Inside: no check. Outside ("
+    ));
+    let unsure = part(Some(vec![told, silent]), false);
+    assert!(
+        unsure.contains(
+            "Looked from: Told (1 check). Not said: Tumult can not know what \
+             '&lt;b&gt;script&lt;/b&gt;' looks at."
+        ),
+        "{unsure}"
+    );
+    assert_eq!(
+        part(None, true),
+        "What this test looked at Not recorded: this run is older than 3.2.0."
+    );
 }
 
 #[test]

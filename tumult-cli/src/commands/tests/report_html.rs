@@ -33,7 +33,7 @@ fn step(
 
 /// The row of a step of the method, cell by cell.
 fn cells(step: &ActivityResult, trace_ui_base: Option<&str>) -> Vec<String> {
-    let row = step_row("method", step, RUN_STARTED, trace_ui_base);
+    let row = step_row("method", step, RUN_STARTED, None, trace_ui_base);
     let row = row
         .strip_suffix("</td></tr>\n")
         .unwrap_or_else(|| panic!("no end of a row in: {row}"));
@@ -47,7 +47,13 @@ fn cells(step: &ActivityResult, trace_ui_base: Option<&str>) -> Vec<String> {
 fn a_step_that_went_well_and_said_nothing_is_a_plain_row() {
     let quiet = step(ActivityStatus::Succeeded, "", None, None);
 
-    let row = step_row("method", &quiet, RUN_STARTED, Some("https://tempo.example"));
+    let row = step_row(
+        "method",
+        &quiet,
+        RUN_STARTED,
+        None,
+        Some("https://tempo.example"),
+    );
 
     assert_eq!(
         row,
@@ -61,7 +67,7 @@ fn a_step_that_went_well_and_said_nothing_is_a_plain_row() {
 fn a_step_that_failed_is_a_marked_row_with_what_it_said() {
     let failed = step(ActivityStatus::Failed, "", Some("partial output"), None);
 
-    let row = step_row("rollback", &failed, RUN_STARTED, None);
+    let row = step_row("rollback", &failed, RUN_STARTED, None, None);
 
     assert_eq!(
         row,

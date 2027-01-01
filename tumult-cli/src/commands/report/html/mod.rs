@@ -4,6 +4,7 @@
 mod charts;
 mod context;
 pub(in crate::commands) mod fmt;
+mod looks;
 pub(in crate::commands) mod measures;
 mod slos;
 mod steps;
@@ -45,6 +46,7 @@ pub(crate) fn generate_html_report(journal: &Journal, frame: &ReportFrame<'_>) -
     let sections = [
         context::halt(journal),
         context::summary(journal),
+        looks::looks(journal),
         steps::steady_state(journal, frame.trace_ui_base),
         steps::steps(journal, frame.trace_ui_base),
         measures::objectives(journal),
