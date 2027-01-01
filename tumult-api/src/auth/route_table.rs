@@ -51,6 +51,7 @@ pub const ROUTE_TABLE: &[(&str, &str, Role)] = &[
     ("POST", "/api/risks/{id}/suppress", Role::Operator),
     ("POST", "/api/risks/{id}/recommend", Role::Operator),
     ("GET", "/api/posture", Role::Viewer),
+    ("GET", "/api/coverage/layers", Role::Viewer),
     ("GET", "/api/dr", Role::Viewer),
     // The recorded changes of services: a read for all, a record for
     // those who deploy.

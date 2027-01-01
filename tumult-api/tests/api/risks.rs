@@ -731,7 +731,7 @@ async fn otel_conformance_reports_per_service_contract_coverage() {
 
 /// A record of `exercise` named `name` against `target` in `demo`, ended
 /// with `outcome` an hour ago and entered by alice.
-fn manual_record(
+pub(crate) fn manual_record(
     name: &str,
     exercise: ExerciseType,
     target: &str,
@@ -761,7 +761,7 @@ fn manual_record(
 }
 
 /// Enter `record` and have a second person verify it.
-async fn add_verified(srv: &TestServer, record: NewManualExperiment) {
+pub(crate) async fn add_verified(srv: &TestServer, record: NewManualExperiment) {
     exec_write(srv, move |writer| {
         let id = writer
             .create_manual_draft(&record)

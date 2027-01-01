@@ -7,6 +7,7 @@
 
 use serde_json::{json, Map, Value};
 use tumult_authoring::catalog::{acts_on, ActsOn};
+use tumult_core::types::Layer;
 use tumult_lake::bind::{Binds, Bound};
 use tumult_lake::{scope, Reader};
 
@@ -50,93 +51,119 @@ struct Target<'a> {
     to_ns: i64,
 }
 
-/// Where the rows of a table say whose they are.
-struct Rows<'a> {
-    table: &'a str,
-    /// The name of the service that sent the row.
-    service: &'a str,
+/// A table of signals, and where its rows say whose they are.
+pub(super) struct Signals {
+    pub(super) table: &'static str,
+    /// Where one stands who reads them.
+    pub(super) layer: Layer,
+    /// The name of the service that sent a row.
+    pub(super) service: String,
     /// Where a row may name the system under test itself.
-    system: &'a [String],
-    environment: &'a str,
-    /// What else has to hold.
-    only: &'a str,
+    pub(super) system: Vec<String>,
+    /// Its own map, where a row may name its environment. A span has a column.
+    attrs: Option<&'static str>,
+    /// The rows that no part of Tumult sent.
+    pub(super) of_others: String,
 }
 
-/// The count of `rows` that are of `target`, in the environments `scopes`. A
-/// row is of the target by the name of its service or of its system, and never
-/// when a part of Tumult sent it.
-fn count_sql(rows: &Rows<'_>, target: &Target<'_>, scopes: &[String], binds: &mut Binds) -> String {
-    let Rows {
-        table,
-        service,
-        environment,
-        only,
-        ..
-    } = rows;
-    let name = binds.text(target.system);
-    let named: String = rows
-        .system
-        .iter()
-        .map(|column| format!(" OR {column} = {name}"))
-        .collect();
+impl Signals {
+    /// The environment that a row names, or NULL.
+    pub(super) fn environment(&self, binds: &mut Binds) -> String {
+        self.attrs.map_or_else(
+            || "target_environment".into(),
+            |attrs| scope::environment_of(self.table, attrs, binds),
+        )
+    }
+
+    /// Whether a row is of `name`, bound already: by the name of its service
+    /// or of its system.
+    pub(super) fn is_of(&self, name: &str) -> String {
+        let named: String = self
+            .system
+            .iter()
+            .map(|column| format!(" OR {column} = {name}"))
+            .collect();
+        format!("({} = {name}{named})", self.service)
+    }
+}
+
+/// Every table of signals of a service. The page of a run and the table of
+/// the coverage by layer both read them here, so they agree on whose a
+/// signal is.
+pub(super) fn tables(binds: &mut Binds) -> Vec<Signals> {
+    let key = binds.text("resilience.target.system");
+    let service = binds.text("service.name");
     let runners: Vec<String> = RUNNER_SERVICES.iter().map(|s| binds.text(s)).collect();
+    let runners = runners.join(", ");
+    let of_others = |service: &str| format!("COALESCE({service}, '') NOT IN ({runners})");
+    let system_in = |map: &str| format!("map_extract_value({map}, {key})");
+    let spans = Signals {
+        table: "spans",
+        layer: Layer::White,
+        service: "service_name".into(),
+        system: vec!["target_system".into()],
+        attrs: None,
+        // The root of a run names its target, also when its runner goes by
+        // another name than those of Tumult.
+        of_others: format!("{} AND experiment_id IS NULL", of_others("service_name")),
+    };
+    let logs = Signals {
+        table: "logs",
+        layer: Layer::Grey,
+        service: "service_name".into(),
+        system: vec![system_in("log_attrs"), system_in("resource_attrs")],
+        attrs: Some("log_attrs"),
+        of_others: of_others("service_name"),
+    };
+    let sent_by = format!("map_extract_value(resource_attrs, {service})");
+    let metrics = ["metric_sums", "metric_gauges", "metric_histograms"].map(|table| Signals {
+        table,
+        layer: Layer::Grey,
+        service: sent_by.clone(),
+        system: vec![system_in("attrs"), system_in("resource_attrs")],
+        attrs: Some("attrs"),
+        of_others: of_others(&sent_by),
+    });
+    [spans, logs].into_iter().chain(metrics).collect()
+}
+
+/// The count of the rows of `rows` that are of `target`, in the environments
+/// `scopes`.
+fn count_sql(rows: &Signals, target: &Target<'_>, scopes: &[String], binds: &mut Binds) -> String {
+    let name = binds.text(target.system);
     let of_the_run = target.environment.map(|run| {
+        let environment = rows.environment(binds);
         let run = binds.text(run);
         format!("({environment} IS NULL OR {environment} = {run})")
     });
+    // Bound only when it is read: a lake refuses a value no placeholder asks for.
+    let in_scope = (!scopes.is_empty())
+        .then(|| rows.environment(binds))
+        .and_then(|environment| scope::in_list(&environment, scopes, binds));
     format!(
-        "(SELECT count(*) FROM {table} \
-         WHERE ts_ns BETWEEN {} AND {} \
-         AND ({service} = {name}{named}) \
-         AND COALESCE({service}, '') NOT IN ({}){only}{}{})",
+        "(SELECT count(*) FROM {} WHERE ts_ns BETWEEN {} AND {} AND {} AND {}{}{})",
+        rows.table,
         target.from_ns,
         target.to_ns,
-        runners.join(", "),
+        rows.is_of(&name),
+        rows.of_others,
         scope::and(of_the_run),
-        scope::and(scope::in_list(environment, scopes, binds)),
+        scope::and(in_scope),
     )
 }
 
 /// How many spans, log lines and metric points the lake has of `target`.
 fn signals_sql(target: &Target<'_>, scopes: &[String]) -> Bound {
     let mut binds = Binds::new();
-    let key = binds.text("resilience.target.system");
-    let system_in = |map: &str| format!("map_extract_value({map}, {key})");
-    let spans = Rows {
-        table: "spans",
-        service: "service_name",
-        system: &["target_system".to_string()],
-        environment: "target_environment",
-        // The root of a run names its target, also when its runner goes by
-        // another name than those of Tumult.
-        only: " AND experiment_id IS NULL",
-    };
-    let spans = count_sql(&spans, target, scopes, &mut binds);
-    let logs = Rows {
-        table: "logs",
-        service: "service_name",
-        system: &[system_in("log_attrs"), system_in("resource_attrs")],
-        environment: &scope::environment_of("logs", "log_attrs", &mut binds),
-        only: "",
-    };
-    let logs = count_sql(&logs, target, scopes, &mut binds);
-    let service = format!(
-        "map_extract_value(resource_attrs, {})",
-        binds.text("service.name")
-    );
-    let metrics = ["metric_sums", "metric_gauges", "metric_histograms"].map(|table| {
-        let points = Rows {
-            table,
-            service: &service,
-            system: &[system_in("attrs"), system_in("resource_attrs")],
-            environment: &scope::environment_of(table, "attrs", &mut binds),
-            only: "",
-        };
-        count_sql(&points, target, scopes, &mut binds)
-    });
+    let counts: Vec<String> = tables(&mut binds)
+        .iter()
+        .map(|rows| count_sql(rows, target, scopes, &mut binds))
+        .collect();
     let sql = format!(
-        "SELECT {spans} AS spans, {logs} AS logs, {} AS metrics",
-        metrics.join(" + ")
+        "SELECT {} AS spans, {} AS logs, {} AS metrics",
+        counts[0],
+        counts[1],
+        counts[2..].join(" + ")
     );
     Bound { sql, binds }
 }
@@ -224,6 +251,7 @@ pub(crate) fn of_run(
         "checks": kept.first().map(|row| &row["looks"]),
         "load": !evidence["load"].is_null(),
         "signals": signals(reader, info, evidence, scopes)?,
+        "gaps": super::layers::gaps_of_run(reader, info, scopes)?,
         "acts_on": faults(reader, id, evidence)?,
     }))
 }

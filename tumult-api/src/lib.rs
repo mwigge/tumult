@@ -163,6 +163,8 @@
 //!   policy is loaded; a 422 when nothing fits (Operator);
 //!   `GET /api/posture?env=` — the continuous posture score next to the
 //!   risk summary and the top findings.
+//! * `GET /api/coverage/layers?env=` — how each tested service was seen in
+//!   the last 30 days: from outside, told by it, inside it, and the gaps.
 //! * `GET /api/dr?target=&environment=&from=&to=&limit=&cursor=`: the DR
 //!   view. Per target of the DR test register: its state (`ok`, `due`,
 //!   `overdue`, `never_tested`), last DR test, next due date and interval,
@@ -900,6 +902,7 @@ fn routes() -> Router<ApiState> {
             post(handlers::recommend::recommend),
         )
         .route("/api/posture", get(handlers::risks::posture))
+        .route("/api/coverage/layers", get(handlers::layers::coverage))
         .route("/api/dr", get(handlers::dr::view))
         .route(
             "/api/changes",
