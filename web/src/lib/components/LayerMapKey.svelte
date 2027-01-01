@@ -7,6 +7,7 @@
     let { days }: { days: number } = $props();
 
     const { gap, stale, not_said: unknown } = PLACE_STATES;
+    const GUIDE_URL = 'https://tumult.rs/guides/star-map.html#from-where-a-service-was-seen';
     const words = (['black', 'grey', 'white'] as const).map(layerWord);
 </script>
 
@@ -16,6 +17,7 @@
         range the map shows:
         {#each words as word, i (word)}{i > 0 ? ', ' : ''}<b>{word[0]}</b>
             {word.toLowerCase()}{/each}. A node that is no service has no letters.
+        <a href={GUIDE_URL}>How to read them</a>
     </p>
     <ul aria-label="What the letters mean">
         <li><b>O</b>: a check read it, or the service sends it.</li>

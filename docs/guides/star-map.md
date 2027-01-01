@@ -171,6 +171,7 @@ changes the ring and the mark, never the colour:
 | Evidence (default) | Green ring and a check: every run in the range passed. Red ring and a cross: a run failed. Dashed and hollow: no evidence. Amber dash: the evidence is stale. |
 | Risk | Amber ring: an open finding, or an external peer that two or more critical or important functions reach. Thick red ring: a high or critical finding. Faded with a dotted ring: all findings are suppressed. |
 | Conformance | The telemetry level of a service: `spine`, `target` or `none`. |
+| Layers | [Letters before the name of a service](#from-where-a-service-was-seen): `O` outside, `T` told, `I` inside. Thick red ring and `×`: a gap. |
 
 - An aborted or interrupted run proves nothing, so it does not count.
 - A system with no evidence, or only stale evidence, is a gap. An entity or
@@ -182,6 +183,30 @@ changes the ring and the mark, never the colour:
   the keyboard. The old `/topology` page now opens the Star Map.
 
 ![The Star Map focused on one system, with its evidence open](../images/3.0/screenshots/starmap-focus.png)
+
+### From where a service was seen
+
+Pick the lens **Layers**, or open a service and read **How we see it**. Both say
+what the table [By layer](read-the-evidence.md#from-where-each-service-was-looked-at)
+on Resilience says of that service.
+
+| On the map | Means |
+|---|---|
+| `OTI checkout` | Seen from outside, by what it says about itself (told), and from inside. A check read it, or Tumult recorded it: the drawer says which |
+| `T orders-db` | Told only. The places with no letter are "none", which is often fine |
+| `O×T orders` | A gap: no test used it as a user does. The drawer says what to add |
+| `O▲ legacy` | Stale: the last check is older than 30 days |
+| `O?T? legacy` | Not said, or not recorded. It is no gap |
+| `– cart` | None from anywhere |
+
+- It counts the last 30 days, whatever range the map shows.
+- Systems, services and external peers have letters. A pod, a host or a team has none.
+- A service that runs in two environments is one node. The drawer names the
+  environment it speaks of. Pick another one at the top to see that.
+- What a caller says of a peer is not in the letters. It stands in the drawer,
+  under **Seen by its callers**.
+- A check counts for the target of its run, also when it asks another service.
+- The list under the map says the same in words.
 
 ## Keep the map up to date
 
@@ -347,7 +372,10 @@ feel it" stands alone.
 | `include` | `runs` adds one node per run | none |
 | `view` | `blast`, with `focus`: only what depends on it. The answer then has `blast`, with the `steps` of each node | none |
 
-The answer has `nodes`, `edges`, `clusters`, `counts` and `possibly_same`.
+The answer has `nodes`, `edges`, `clusters`, `counts`, `possibly_same` and
+`layers`. `layers.nodes` has, by node id, how each service was seen, as a row of
+[`GET /api/coverage/layers`](../reference/http-api.md#from-where-a-service-was-looked-at),
+and `layers.days` is the days it counts.
 
 | Change | Shows on the map |
 |---|---|

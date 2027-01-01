@@ -112,6 +112,8 @@ fine, so there are two gaps only:
 - **▲ stale**: the last check is older than 30 days. Run the test again.
 - A manual exercise has no check, so it is not in this table.
 - The page of a run shows the gaps its service has today.
+- The [Star Map](star-map.md#from-where-a-service-was-seen) says the same of each
+  service, with the lens **Layers** and in the drawer.
 
 ### Add a check from outside
 

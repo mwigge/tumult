@@ -208,7 +208,7 @@ shows the data model of the score.
 Route `/starmap`. What is there, how does it link, and what evidence does
 each part hold? One graph of org units, ICT entities, systems, components,
 services, external peers, workloads, hosts, definitions and SLOs, with
-three lenses: evidence, risk and conformance. Read the
+four lenses: evidence, risk, conformance and layers. Read the
 [Star Map guide](../guides/star-map.md).
 
 ![Star Map, risk lens](../images/3.0/screenshots/starmap-risk.png)
@@ -216,6 +216,7 @@ three lenses: evidence, risk and conformance. Read the
 | Part | What it shows | Data from |
 |---|---|---|
 | Graph | Every node and edge of the range | `GET /api/starmap`; [`spans`](../operate/lake-tables.md#telemetry), [`run_roots`](../operate/lake-tables.md#the-views), [`graph_nodes`, `graph_edges`](../operate/lake-tables.md#a-run-and-its-evidence), [`entities_current`](../operate/lake-tables.md#the-views), `org.yaml`, the manifests under `KRONIKA_MANIFESTS_DIR` |
+| Lens **Layers**, and **How we see it** in the drawer | [From where each service was seen](../guides/star-map.md#from-where-a-service-was-seen) in the last 30 days, as the table By layer on Resilience has it | `GET /api/starmap`; [`experiments`](../operate/lake-tables.md#a-run-and-its-evidence), [`spans`, `logs`, `metric_*`](../operate/lake-tables.md#telemetry) |
 | Drawer of a definition | The runs of that experiment in the range | `GET /api/experiments` |
 | Drawer of a system | Its runs, its gate, its objectives, its manual records and its risks, accepted ones too, with links to the Manual and DR pages | `GET /api/experiments`, `GET /api/gate/{target}`, `GET /api/posture`, `GET /api/manual/experiments`, `GET /api/risks` |
 | Drawer of an SLO | Its status, its objective, the attainment and error budget left, as on [its page](kronika-recovery.md#slo-detail) | `GET /api/starmap`; [`slo_definitions`](../operate/lake-tables.md#slos) |
