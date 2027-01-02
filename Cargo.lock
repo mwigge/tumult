@@ -377,7 +377,7 @@ dependencies = [
  "arrow-data",
  "arrow-schema",
  "arrow-select",
- "flatbuffers 26.12.11",
+ "flatbuffers",
  "lz4_flex 0.14.0",
  "zstd",
 ]
@@ -2211,16 +2211,6 @@ name = "fixedbitset"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
-
-[[package]]
-name = "flatbuffers"
-version = "25.12.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35f6839d7b3b98adde531effaf34f0c2badc6f4735d26fe74709d8e513a96ef3"
-dependencies = [
- "bitflags 2.13.1",
- "rustc_version",
-]
 
 [[package]]
 name = "flatbuffers"
@@ -8065,7 +8055,7 @@ dependencies = [
  "chrono",
  "ciborium",
  "csv",
- "flatbuffers 25.12.19",
+ "flatbuffers",
  "flate2",
  "hex",
  "hmac",

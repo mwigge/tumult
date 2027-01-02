@@ -230,7 +230,7 @@ ciborium = "0.2"
 # builds hostile IPC messages in tests and the proof probe (same versions as
 # arrow-ipc).
 zstd = "0.14"
-flatbuffers = "25.12"
+flatbuffers = "26.12"
 
 # Analytics reports, manual import, embedded web UI
 serde_yaml = "0.9"
