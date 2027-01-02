@@ -88,7 +88,7 @@ found.
 
 | Tool | Scope | Found | Fixed | Accepted, and why |
 |---|---|---|---|---|
-| cargo deny 0.20.2 | `Cargo.lock`, 889 packages | Nothing outside `deny.toml` | | The 10 advisories of `deny.toml`, each with its reason there |
+| cargo deny 0.20.2 | `Cargo.lock`, 888 packages | Nothing outside `deny.toml` | | The 10 advisories of `deny.toml`, each with its reason there |
 | cargo audit 0.22.2 | `Cargo.lock` | 2 flaws in quick-xml, and 9 crates that are no longer maintained | 2 flaws in the SSH library, with russh 0.67 | quick-xml reads only templates that come with Tumult. The 9 notices: in `deny.toml` |
 | cargo audit 0.22.2 | `demo/app`, `demo/traffic` | No flaw | | |
 | cargo audit 0.22.2 | `tumult-core/fuzz/Cargo.lock` | No flaw, and 2 crates that are no longer maintained | | The fuzz target is in no release |
@@ -353,7 +353,7 @@ So:
 | Not assessed | Detail |
 |---|---|
 | Attacks on other parts | The pentest did not attack the MCP server, the labs shell or the chaos lab, nor a deployment other than the demo stack |
-| The code of the dependencies | The 889 packages in `Cargo.lock`, unsafe code included, beyond what `cargo deny` and `cargo audit` report |
+| The code of the dependencies | The 888 packages in `Cargo.lock`, unsafe code included, beyond what `cargo deny` and `cargo audit` report |
 | The images of the labs, by any tool | `labs`, `shop`, `chaos-target`, `dr-orders` and `lab-pg`. Each install builds them from the Dockerfiles below, and no release publishes them. The Labs workflow has no pinned trivy to scan them with |
 | CodeQL and zizmor, by hand | Their results come from CI |
 | PyTorch in forecastd | Its CPU build is not on PyPI, so pip-audit cannot look it up |
