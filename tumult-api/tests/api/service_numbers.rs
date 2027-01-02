@@ -312,6 +312,24 @@ async fn a_run_that_slowed_the_service_left_the_band_and_a_calm_one_did_not() {
     assert!(runs[2]["band"].is_null(), "no band without readings before");
 }
 
+/// The clock of a machine can be set back during a run, and a journal from
+/// elsewhere can hold any time.
+#[tokio::test]
+async fn a_run_that_ends_before_it_starts_is_answered_like_any_other() {
+    let mut spans = shop(2_400, 90, 0..0);
+    spans.push(run("back", "demo", 600, -120));
+    spans.push(run("calm", "demo", 1_500, 60));
+    let srv = server_with(spans).await;
+
+    let path = format!("/api/forecast/runs?{ANSWER_TIME}&service=shop&env=demo");
+    let body = ok(&srv, &path).await;
+
+    let back = &body["runs"][0];
+    assert_eq!(back["id"], "back", "{body}");
+    assert_eq!(back["start_ms"], back["end_ms"], "{body}");
+    assert_eq!(body["runs"][1]["went"], "stayed", "{body}");
+}
+
 #[tokio::test]
 async fn a_run_in_which_the_service_answered_nothing_says_so() {
     let mut spans = shop(1_800, 700, 0..0);

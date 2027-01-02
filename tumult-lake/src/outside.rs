@@ -221,7 +221,8 @@ pub struct RunTime {
     pub environment: String,
     /// When it started, in unix nanoseconds.
     pub started_ns: i64,
-    /// When it ended, in unix nanoseconds.
+    /// When it ended, in unix nanoseconds. Never before it started, also when
+    /// the clock was set back during the run.
     pub ended_ns: i64,
 }
 
@@ -584,13 +585,15 @@ impl Reader {
         let rows = stmt.query_map(
             params![serde_json::to_string(envs)?, from_ns, to_ns],
             |row| {
+                let started_ns: i64 = row.get(4)?;
+                let ended_ns: i64 = row.get(5)?;
                 Ok(RunTime {
                     run_id: row.get(0)?,
                     title: row.get(1)?,
                     target: row.get(2)?,
                     environment: row.get(3)?,
-                    started_ns: row.get(4)?,
-                    ended_ns: row.get(5)?,
+                    started_ns,
+                    ended_ns: ended_ns.max(started_ns),
                 })
             },
         )?;
