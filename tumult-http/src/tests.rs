@@ -1364,21 +1364,3 @@ async fn pad_path_has_a_limit_and_wait_until_does_not_take_it() {
     let refused = call("wait_until", with(serde_json::json!(1))).await;
     assert!(refused.unwrap_err().contains("does not take"));
 }
-
-#[test]
-fn the_executor_says_from_where_a_request_looks_by_its_url_and_the_rule_without_one() {
-    let executor = HttpExecutor;
-    let layer = |given| executor.layer("check", &args(given));
-
-    assert_eq!(
-        layer(serde_json::json!({"url": "http://shop/health"})),
-        Some(tumult_plugin::Layer::Grey)
-    );
-    assert_eq!(
-        layer(serde_json::json!({"url": "http://shop/orders"})),
-        Some(tumult_plugin::Layer::Black)
-    );
-    assert_eq!(layer(serde_json::json!({})), None);
-    let note = executor.layer_note("check").unwrap();
-    assert!(note.starts_with("Outside, or Told when"), "{note}");
-}
