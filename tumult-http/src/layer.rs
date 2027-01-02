@@ -38,6 +38,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_check_looks_from_where_its_url_says() {
+        use tumult_plugin::native::{NativeArgs, NativeExecutor as _};
+        let to = |url: &str| NativeArgs::from([("url".to_string(), url.into())]);
+        let http = crate::HttpExecutor;
+
+        assert_eq!(
+            http.layer("check", &to("http://shop/health")),
+            Some(Layer::Grey)
+        );
+        assert_eq!(
+            http.layer("check", &to("http://shop/pay")),
+            Some(Layer::Black)
+        );
+        assert_eq!(http.layer("check", &NativeArgs::new()), None);
+        assert_eq!(http.layer_note("check"), Some(NOTE));
+    }
+
+    #[test]
     fn a_path_where_the_service_reports_on_itself_is_told() {
         for path in REPORTS {
             for url in [

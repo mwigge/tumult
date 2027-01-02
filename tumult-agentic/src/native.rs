@@ -180,6 +180,14 @@ fn trajectory_lines(report: &TrajectorySmokeReport) -> Result<String, std::fmt::
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_step_on_the_bundled_stand_in_looks_at_nothing() {
+        assert_eq!(
+            AgenticExecutor.layer("smoke", &NativeArgs::new()),
+            Some(tumult_plugin::Layer::Nothing)
+        );
+    }
+
     fn args(value: serde_json::Value) -> NativeArgs {
         let serde_json::Value::Object(map) = value else {
             panic!("arguments are an object");

@@ -454,6 +454,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_probe_says_where_it_looks_from_and_an_action_does_not() {
+        let args = NativeArgs::new();
+        for function in KubernetesExecutor.functions() {
+            let layer = KubernetesExecutor
+                .is_probe(function)
+                .then_some(tumult_plugin::Layer::Grey);
+            assert_eq!(
+                KubernetesExecutor.layer(function, &args),
+                layer,
+                "{function}"
+            );
+        }
+    }
+
+    #[test]
     fn a_service_starts_these_functions_only_under_an_entry_of_its_operator() {
         assert_eq!(
             KubernetesExecutor.listed_on_a_service(),

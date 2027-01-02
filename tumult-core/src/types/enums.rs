@@ -476,6 +476,12 @@ mod tests {
     use crate::types::*;
 
     #[test]
+    fn a_layer_has_a_plain_word_for_the_page() {
+        let words = [Layer::Black, Layer::Grey, Layer::White, Layer::Nothing].map(Layer::word);
+        assert_eq!(words, ["Outside", "Told", "Inside", "Nothing"]);
+    }
+
+    #[test]
     fn activity_type_action_round_trips() {
         let at = ActivityType::Action;
         let decoded: ActivityType = toon_round_trip(&at);
