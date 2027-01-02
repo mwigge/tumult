@@ -43,6 +43,10 @@ const ROUTES_SHOWN: usize = 50;
 /// The most runs that are compared. Each one asks a model.
 const RUNS_COMPARED: usize = 5;
 
+/// The most runs, the newest first, that are looked at to find those worth a
+/// model. Each look goes over the times of all runs in the range.
+const RUNS_LOOKED_AT: usize = 300;
+
 /// The fewest readings before a run that show what is usual. A model takes
 /// fewer ([`tumult_forecast::MIN_HISTORY`]), but the edges of its band are
 /// then so rough that one harmless run in ten is outside.
@@ -350,7 +354,7 @@ fn worth_comparing(values: &[f64], one: &[f64], runs: &[FaultWindow]) -> Vec<usi
         judge(&samples).went.left()
     };
     let (mut chosen, calm): (Vec<usize>, Vec<usize>) =
-        (0..runs.len()).partition(|place| seems_left(*place));
+        (0..runs.len().min(RUNS_LOOKED_AT)).partition(|place| seems_left(*place));
     chosen.extend(calm);
     chosen.truncate(RUNS_COMPARED);
     chosen
@@ -1052,6 +1056,21 @@ mod tests {
         for s in samples {
             assert!(s.lower > 0.48 && s.upper < 0.52, "{s:?}");
         }
+    }
+
+    #[test]
+    fn only_the_newest_runs_are_looked_at() {
+        let mut values = vec![5.0; 60];
+        values[40..50].fill(900.0);
+        let left = FaultWindow { start: 40, end: 50 };
+        let calm = FaultWindow { start: 30, end: 31 };
+        let chosen = |newer: usize| {
+            let mut runs = vec![calm; newer];
+            runs.push(left);
+            worth_comparing(&values, &[], &runs)
+        };
+        assert_eq!(chosen(RUNS_LOOKED_AT - 1), [RUNS_LOOKED_AT - 1, 0, 1, 2, 3]);
+        assert_eq!(chosen(RUNS_LOOKED_AT), [0, 1, 2, 3, 4]);
     }
 
     #[test]

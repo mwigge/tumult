@@ -206,6 +206,11 @@ fn a_run_is_told_when_it_touches_the_time_and_not_when_it_is_made_up() {
         run("ends-at-the-start", "staging", T0 - HOUR_NS),
         run("starts-at-the-end", "staging", T0 + 3 * HOUR_NS),
         run("elsewhere", "production", T0),
+        // The clock was set back during it.
+        SpanRow {
+            duration_ns: -HOUR_NS,
+            ..run("back", "lab", T0 + 2 * HOUR_NS)
+        },
         made_up,
     ];
     store.writer().unwrap().insert_spans(&spans).unwrap();
@@ -216,7 +221,15 @@ fn a_run_is_told_when_it_touches_the_time_and_not_when_it_is_made_up() {
     };
 
     assert_eq!(ids(&["staging".into()]), ["over-the-start", "inside"]);
-    assert_eq!(ids(&[]), ["over-the-start", "elsewhere", "inside"]);
+    assert_eq!(ids(&[]), ["over-the-start", "elsewhere", "inside", "back"]);
+    let back = &reader
+        .run_times(&["lab".into()], T0, T0 + 3 * HOUR_NS)
+        .unwrap()[0];
+    assert_eq!(
+        [back.started_ns, back.ended_ns],
+        [T0 + 2 * HOUR_NS; 2],
+        "no run ends before it starts"
+    );
     let first = &reader.run_times(&[], T0, T0 + HOUR_NS).unwrap()[0];
     assert_eq!(
         first,

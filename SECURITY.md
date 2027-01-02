@@ -2,13 +2,13 @@
 
 ## Supported Versions
 
-Only the latest 3.1.x release gets security fixes.
+Only the latest 3.2.x release gets security fixes.
 
 | Version      | Supported          |
 |--------------|--------------------|
-| latest 3.1.x | :white_check_mark: |
-| older 3.1.x  | :x:                |
-| < 3.1        | :x:                |
+| latest 3.2.x | :white_check_mark: |
+| older 3.2.x  | :x:                |
+| < 3.2        | :x:                |
 
 ## What a version number means
 

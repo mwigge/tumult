@@ -23,5 +23,6 @@ Run Tumult for real.
 | Get a test from an incident of PagerDuty or incident.io | [Incidents of your tools](incidents-of-your-tools.md) |
 | Back up, restore, export or move the lake | [Data portability and recovery](../guides/data-portability.md) |
 | Read the logs | [Logging](../guides/logging.md) |
+| Upgrade from 3.1.4 | [Upgrade from 3.1.4 to 3.2.0](../security/upgrade-to-3-2-0.md) |
 | Upgrade from 3.1.3 | [Upgrade from 3.1.3 to 3.1.4](../security/upgrade-to-3-1-4.md) |
 | Upgrade from 3.1.1 | [Upgrade from 3.1.1 to 3.1.2](../security/upgrade-to-3-1-2.md) |

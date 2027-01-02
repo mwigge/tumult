@@ -9,6 +9,15 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 
 ## [Unreleased]
 
+## [3.2.0] - 2027-01-02
+
+Tumult warns before a service reaches its limit, and shows which services nobody tested as a user does.
+
+### Before you upgrade
+
+- The lake moves from schema v43 to v44. Back it up first: 3.1.4 refuses a v44 lake. See [Upgrade from 3.1.4 to 3.2.0](docs/security/upgrade-to-3-2-0.md).
+- An allowed test that uses a bundled plugin waits for an admin once, because the files of the plugins changed.
+
 ### Added
 
 - The page **Metrics** shows how fast each of your services answers, how many requests it gets and how many fail, with a forecast. It says when a service left the expected band while a test ran, and **Look closer** shows that time. A test too short to tell is not blamed, and one failed request is no problem. Each predicted number names the model that made it. A server with a metrics folder of its own needs the new files `metrics/service_*.yaml`. See [The numbers of a service](docs/guides/forecasting.md#the-numbers-of-a-service).
@@ -17,13 +26,11 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 - Each release now starts its programs and runs a first experiment on Arch, Debian, Fedora, Rocky and Alpine before it goes out. One that does not start there stops the release. `tumult-net-proxyd --version` is new.
 - **Star Map**: a pod, a container and a Kubernetes node now say what they are, in the drawer, the list and the search. The drawer puts each fact under who told it: entity events, its own traces or its callers. In `GET /api/starmap` each detail has a `source`; ids and kinds are the same.
 - The page **Alerts** shows which service is expected to pass the limit of its SLO in the next 7 days, and which test to run before that. It is marked as a forecast, apart from the alerts that came, and [says how sure it is](docs/guides/odd-behaviour.md#how-sure-a-warning-is).
-
 - Each check says where it looks from: **Outside** (as a user does), **Told** (what the service says about itself, such as `/health`) or **Inside** (its code). You see it in the fault catalog, in `tumult discover --plugin` and over MCP. `tumult validate` tells you when no check looks from outside, and the file still passes. See [Where did the test look from?](docs/concepts/where-the-test-looked-from.md), and [add an outside check](docs/guides/add-an-outside-check.md) in the demo.
 - A probe can say it itself with `layer: black`, `grey`, `white` or `none`, and so can a probe in a `plugin.toon`. **A Tumult older than 3.2.0 refuses an experiment file with `layer:`**; files without it work in both.
 - **Runs** and **Experiments** have the panel **What this test looked at**: whether its checks looked from outside, listened to what the service says or saw inside it, what the lake recorded besides, and what the run acted on. `tumult run`, the HTML report and `tumult_read_journal` say where the checks looked from too. A run from before says "not recorded", and its digest stays the same. The lake moves to schema v44. See [What the test looked at](docs/guides/read-the-evidence.md#what-the-test-looked-at).
 - **Resilience** shows **By layer** which services were only ever asked how they feel, and what to add: a check from outside, or telemetry when a test failed and nothing says why. The page of a run and `tumult_coverage` say it too, and `GET /api/coverage/layers` is new. A run from before 3.2.0 counts as "not recorded" until you run the same test again. A gap changes no score. See [From where each service was looked at](docs/guides/read-the-evidence.md#from-where-each-service-was-looked-at).
 - **Star Map**: the new lens **Layers** and **How we see it** in the drawer say whether a service was seen from outside, by what it says about itself, or from inside, as the table on **Resilience** does. `GET /api/starmap` has it in `layers`. See [From where a service was seen](docs/guides/star-map.md#from-where-a-service-was-seen).
-
 - A database with a password gets suggested tests too, when your own experiment takes the password from a declared secret. Tumult reuses the name of the secret, never its value, and only for the server of that same step. The page says which variable or file the test reads, and how to allow it. See [A database with a password](docs/concepts/suggested-experiments.md#a-database-with-a-password).
 
 ### Changed
@@ -32,7 +39,7 @@ From 3.2.0 on, the middle number brings features and the last number only fixes.
 - **Odd behaviour and limits** moved from **Performance** to **Metrics**, and the **Overview** has a line when something needs attention. The digest of all metrics has the three new numbers too.
 - The chart of all metrics on **Metrics** shows tests that began close together as one thin line with their count, not as bars over each other.
 - The built-in forecast no longer takes noise or a short jump for a climb or a fall. After a jump its band is wide, since the number can go back or jump again. Its band holds about 8 of 10 readings also far ahead and when readings are missing. The usual range on the page of a run is narrower for that reason.
-- The database engine is DuckDB 2.0.1. The file format is the same: 3.1.4 can still open a lake that this version wrote.
+- The database engine is DuckDB 2.0.1. The format of the file is the same. The schema is not: 3.1.4 refuses a v44 lake.
 
 ### Security
 
