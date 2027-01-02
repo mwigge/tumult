@@ -2,18 +2,19 @@
 title: Security assessment
 # Linked from SECURITY.md and the agentic guides; not in the sidebar.
 nav_exclude: true
-summary: "What the source of Tumult does for security, what was scanned for 3.1.2, what CI checks on every change, and what was not checked"
+summary: "What the source of Tumult does for security, what was scanned for 3.2.0, what CI checks on every change, and what was not checked"
 ---
 
 # Security assessment
 
 This page says what the source of Tumult does for security, what was
 scanned, what CI checks on every change, and what was not checked. It was
-checked on 2026-12-27 against the source of Tumult 3.1.2: 36 Rust crates,
+checked on 2027-01-02 against the source of Tumult 3.2.0: the Rust crates,
 the web UI, the Python of the labs and the services, the images, the
 compose files, the deploy files and the workflows. Every release gets this
-pass again. For what 3.1.2 changes for you, see
-[Upgrade from 3.1.1 to 3.1.2](security/upgrade-to-3-1-2.md). To report a flaw, see [SECURITY.md](https://github.com/mwigge/tumult/blob/main/SECURITY.md).
+pass again. 3.1.4 went out with its scans but without a written pass, so this
+one reviews what was new there too. For what 3.2.0 changes for you, see
+[Upgrade from 3.1.4 to 3.2.0](security/upgrade-to-3-2-0.md). To report a flaw, see [SECURITY.md](https://github.com/mwigge/tumult/blob/main/SECURITY.md).
 
 ## Who can reach what
 
@@ -68,42 +69,42 @@ and [your own server](get-started/your-own-server.md).
 
 ## How this pass was made
 
-The tools ran on a developer machine and in CI. A first round read the code
-while the release was still being built. The scans ran again on the final
-code.
+The tools ran on a developer machine and in CI, on the code of the release.
+Two reviews by hand read what was new, each without knowing what the other
+found.
 
 | Tool | What it read |
 |---|---|
 | `cargo deny check` and `cargo audit` | `Cargo.lock`, the locks of `demo/app` and `demo/traffic`, and the lock of the fuzz target |
 | `npm audit` | The web UI, the lab pages, the diagram tools and the MCP conformance suite |
 | `pip-audit` | Every requirements file of the labs and the services |
-| `gitleaks` | Every commit since 3.1.1, and the whole history |
+| `gitleaks` | The whole history |
 | `bandit -ll` | The Python of the labs, the services, the Docker proxy and `scripts/` |
 | `trivy` | The locks, the Dockerfiles and the Kubernetes files; then each image of the release |
 | CodeQL and zizmor, in CI | The Rust, JavaScript, TypeScript and Python; the workflows |
-| A review by hand | What is new in 3.1.2 (see [Review of the 3.1.2 changes](#review-of-the-312-changes)) |
+| A review by hand | What is new in 3.1.4 and 3.2.0 (see [Review of the 3.1.4 and 3.2.0 changes](#review-of-the-314-and-320-changes)) |
 
 ## What the scans found
 
 | Tool | Scope | Found | Fixed | Accepted, and why |
 |---|---|---|---|---|
-| cargo deny 0.20.2 | `Cargo.lock`, 884 packages | Nothing outside `deny.toml` | | The 10 advisories of `deny.toml`, each with its reason there |
-| cargo audit 0.22.2 | `Cargo.lock` | 2 flaws in quick-xml, and 8 crates that are no longer maintained | 2 flaws in lru: the crate is gone | quick-xml and the 8 notices: in `deny.toml` |
+| cargo deny 0.20.2 | `Cargo.lock`, 889 packages | Nothing outside `deny.toml` | | The 10 advisories of `deny.toml`, each with its reason there |
+| cargo audit 0.22.2 | `Cargo.lock` | 2 flaws in quick-xml, and 9 crates that are no longer maintained | 2 flaws in the SSH library, with russh 0.67 | quick-xml reads only templates that come with Tumult. The 9 notices: in `deny.toml` |
 | cargo audit 0.22.2 | `demo/app`, `demo/traffic` | No flaw | | |
-| cargo audit 0.22.2 | `tumult-core/fuzz/Cargo.lock` | No flaw, and 2 crates that are no longer maintained | 6 advisories, with newer versions | The fuzz target is in no release |
-| npm audit | Four locks | Nothing | hono, 1 low, in the conformance suite | |
-| pip-audit 2.10.1 | 6 requirements files | Nothing | setuptools, 3 flaws, one of high severity, in the image of forecastd | |
-| gitleaks 8.30.1 | 4546 commits, the whole history | No secret | | `.gitleaks.toml` lets one row of a test through, for that rule, commit and file only |
-| bandit 1.9.4 | The labs, forecastd, the Docker proxy | Nothing of medium or high severity in 16,426 lines | | |
-| bandit 1.9.4 | `scripts/`, `demo/`, `examples/` | 31 of medium severity | | Scripts that a developer or CI runs, on URLs they give; names that a test compares; the example, which binds inside its container |
-| trivy 0.76.2 | The locks | Nothing | pageant, 1 medium and 1 low, used on Windows only | |
-| trivy 0.76.2 | The images `tumult`, `tumultd` and `tumult-mcp` | Nothing that Debian has a fix for | libexpat: the images of 3.1.1 had 5 known flaws of high severity. The images of 3.1.2 do not hold the library. Build your own images again, or take those of 3.1.2 | Flaws in packages of Debian 13 with no fix yet: 5 critical and 40 high in `tumult` and `tumult-mcp`, 1 critical and 28 high in `tumultd`. CI scans the published images each week |
-| CodeQL | The whole source | No open alert | | 98 alerts were read and closed with a reason each: values in tests, and code that is right as it is |
+| cargo audit 0.22.2 | `tumult-core/fuzz/Cargo.lock` | No flaw, and 2 crates that are no longer maintained | | The fuzz target is in no release |
+| npm audit | Four locks | Nothing | | |
+| pip-audit 2.10.1 | 6 requirements files | Nothing | | |
+| gitleaks 8.30.1 | 4985 commits, the whole history | No secret | | `.gitleaks.toml` lets one row of a test through, for that rule, commit and file only |
+| bandit 1.9.4 | The labs, forecastd, the Docker proxy | Nothing of medium or high severity in 16,385 lines | | |
+| bandit 1.9.4 | `scripts/`, `demo/`, `examples/` | 38 of medium severity | | Scripts that a developer or CI runs, on URLs they give; names that a test compares; the example, which binds inside its container |
+| trivy 0.76.2 | The images `tumult`, `tumultd` and `tumult-mcp` | Nothing that Debian has a fix for | | Flaws in packages of Debian 13 with no fix yet, as in 3.1.4: 5 critical and 38 high in `tumult` and `tumult-mcp`, 1 critical and 29 high in `tumultd`. CI scans the published images each week |
+| CodeQL | The whole source | No open alert | | Alerts that were read and closed have a reason each: values in tests, and code that is right as it is |
 | zizmor 1.33.1 | The workflows | Nothing | | One finding is let through on its line in `examples-proof.yml`, with its reason. `.github/zizmor.yml` turns one rule off |
+| `scripts/check-distributions.py` | The base of 37 images | Each is on the newest one | | |
 
 ## Pentest
 
-The pentest was made once, for 3.1.1. It was not repeated for 3.1.2.
+The pentest was made once, for 3.1.1. It was not repeated since.
 
 On 2026-12-16 the AI pentester [Shannon](https://github.com/KeygraphHQ/shannon)
 3.7.0 attacked Krönika of the demo stack, built from the 3.1.1 branch. It
@@ -133,6 +134,25 @@ one who entered, edited or added to a record may not sign it off.
 
 Shannon found nothing in injection or server-side request forgery. Not
 attacked: the MCP server, the labs shell and the chaos lab.
+
+## Review of the 3.1.4 and 3.2.0 changes
+
+Made by reading the code. Most rows have a test that proves them too.
+
+| Check | Where | Result |
+|---|---|---|
+| A run with odd times cannot stop the daemon | `tumult-lake/src/outside.rs` | Found in this pass and fixed: a run that ended before it started stopped the daemon when somebody opened **Metrics**. No release had this code |
+| A suggested test holds the name of a secret and never its value. The secret goes only to the server of the step it came from | `tumult-intelligence/src/generator/` | Pass |
+| A user of some environments sees no service, number or run of another: forecasts, layers, looks and expected limits | `tumult-api/src/forecast/`, `tumult-api/src/handlers/` | Pass |
+| The address of the forecast service comes from the operator only. Its answer is at most 8 MiB, and no redirect is followed | `tumult-api/src/forecast/client.rs` | Pass |
+| A token for alerts opens one route, for one environment, and stops with its user | `tumult-api/src/auth/tokens.rs` | Pass |
+| An alert or an incident starts nothing, and its text is shown as text | `tumult-api/src/handlers/alerts/`, `tumult-api/src/handlers/incidents/` | Pass. Who holds a token for alerts can send many, and Tumult keeps them all. Planned for the next release: a limit for each token |
+| A secret in an alert is hidden | `tumult-api/src/handlers/alerts/message.rs` | In part: by the name of its label. The texts are not searched. Put no secret in an alert |
+| A connector reaches only the host in its file, and no redirect is followed. Its key is in no answer, error or log line | `tumult-connect/src/client.rs`, `tumult-connect/src/key.rs` | Pass |
+| The text of an incident is for an Operator and up | `tumult-api/src/handlers/incidents/` | Pass. A text that became private in the tool can stay [when the list is long](operate/incidents-of-your-tools.md) |
+| An allowed test starts alone only outside production, and its plan and tools are checked again first | `tumult-ingest/src/execution_policy.rs` | Pass |
+| A schedule judges its plan and its owner again each time | `tumult-ingest/src/schedules.rs` | Pass. No test holds the check of the owner yet |
+| The MCP server does not start over HTTP with a shared token | `tumult-mcp/src/server.rs` | Pass |
 
 ## Review of the 3.1.2 changes
 
@@ -194,7 +214,7 @@ alerts stay in the Security tab of the repository.
 
 | Area | What the code does | Where |
 |---|---|---|
-| Listeners | The MCP server refuses to serve HTTP beyond loopback without a token or an auth file. `tumultd` refuses to serve its API beyond loopback while it has no user. On loopback with no auth, every caller has full access | `tumult-mcp/src/server.rs`, `tumultd/src/admin.rs` |
+| Listeners | The MCP server serves HTTP beyond loopback only with a `tumultd` that checks each token (`TUMULT_DAEMON_URL`). `tumultd` refuses to serve its API beyond loopback while it has no user. On loopback with no auth, every caller has full access | `tumult-mcp/src/server.rs`, `tumultd/src/admin.rs` |
 | TLS | `tumultd` serves TLS when `KRONIKA_TLS_CERT` and `KRONIKA_TLS_KEY` are set. The MCP server has no TLS: put a TLS proxy in front of it | `tumult-ingest/src/config.rs` |
 | Logins | Passwords are hashed with argon2id, and tokens are stored as their SHA-256. After 5 failed logins, one more try is allowed every 10 seconds, per address and user name | `tumult-auth/src/lib.rs`, `tumult-api/src/auth/rate_limit.rs` |
 | MCP over HTTP | A request to a host name the server does not know is refused, and so is one from a web page of an origin that is not allowed. Where tokens are set, each request needs one. Then the MCP SDK reads it | `tumult-mcp/src/server/http.rs`, `tumult-mcp/src/server/hosts.rs` |
@@ -333,7 +353,7 @@ So:
 | Not assessed | Detail |
 |---|---|
 | Attacks on other parts | The pentest did not attack the MCP server, the labs shell or the chaos lab, nor a deployment other than the demo stack |
-| The code of the dependencies | The 884 packages in `Cargo.lock`, unsafe code included, beyond what `cargo deny` and `cargo audit` report |
+| The code of the dependencies | The 889 packages in `Cargo.lock`, unsafe code included, beyond what `cargo deny` and `cargo audit` report |
 | The images of the labs, by any tool | `labs`, `shop`, `chaos-target`, `dr-orders` and `lab-pg`. Each install builds them from the Dockerfiles below, and no release publishes them. The Labs workflow has no pinned trivy to scan them with |
 | CodeQL and zizmor, by hand | Their results come from CI |
 | PyTorch in forecastd | Its CPU build is not on PyPI, so pip-audit cannot look it up |
