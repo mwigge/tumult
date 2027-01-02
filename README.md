@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mwigge/tumult/actions/workflows/ci.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/ci.yml)
 [![Coverage](https://github.com/mwigge/tumult/actions/workflows/coverage.yml/badge.svg)](https://github.com/mwigge/tumult/actions/workflows/coverage.yml)
-![Version](https://img.shields.io/badge/version-3.1.4-brightgreen)
+![Version](https://img.shields.io/badge/version-3.2.0-brightgreen)
 ![Rust](https://img.shields.io/badge/rust-1.92.0%2B-orange)
 ![License](https://img.shields.io/badge/license-Apache--2.0-blue)
 
@@ -227,10 +227,10 @@ Go deeper: [MCP guide](https://tumult.rs/guides/mcp-guide.html).
 
 ## Upgrading
 
-From 3.1.3, read
-[Upgrade from 3.1.3 to 3.1.4](docs/security/upgrade-to-3-1-4.md): one row for
-each change that asks something of you. 3.1.4 moves the lake from v37 to v43.
-Back up the lake first: a 3.1.3 build refuses a v43 lake.
+From 3.1.4, read
+[Upgrade from 3.1.4 to 3.2.0](docs/security/upgrade-to-3-2-0.md): one row for
+each change that asks something of you. 3.2.0 moves the lake from v43 to v44.
+Back up the lake first: a 3.1.4 build refuses a v44 lake.
 
 From an older version, read the
 [release notes](https://tumult.rs/releases/) of each version on the way, and
@@ -348,7 +348,7 @@ check out its tag:
 
 ```bash
 git fetch --tags
-git checkout v3.1.4
+git checkout v3.2.0
 make demo
 ```
 

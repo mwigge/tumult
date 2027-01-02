@@ -12,6 +12,7 @@ Short notes for each release: what is new and what to do before you upgrade.
 
 | Version | Date | In one line |
 |---|---|---|
+| [3.2.0](3.2.0.md) | 2027-01-02 | A warning seven days before a service reaches its limit; where a service is heading, on Metrics; which services nobody tested as a user; tests for a database with a password; and programs that start on more Linux systems |
 | [3.1.4](3.1.4.md) | 2026-12-30 | From an alert or an incident to a tested fix, with SigNoz, Grafana, Dynatrace, PagerDuty and incident.io; what is not as usual on your services; a run that says when its target was back; for Linux only |
 | [3.1.3](3.1.3.md) | 2026-12-28 | The demo has one sign-in, `admin` and `admin`, shown in the Tour and the labs; it starts beside the data of an older demo, and a second start compiles nothing; the last release for the Mac |
 | [3.1.2](3.1.2.md) | 2026-12-27 | Experiments run only the tools Tumult provides; an AI agent asks for a run and a person starts it; suggestions for what to test next from your own data; the blast radius of a run on the Star Map; and messages in simple words |
