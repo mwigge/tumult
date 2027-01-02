@@ -155,7 +155,7 @@ fn logins(experiment: &Experiment) -> Vec<BTreeMap<String, String>> {
 
 /// Each step of the draft of `candidate` logs in at `host` as `user` with the
 /// reference, and the draft declares it as `source` and nothing else.
-fn goes_to(candidate: &Candidate, host: &str, user: &str, source: &SecretValue) {
+fn assert_goes_to(candidate: &Candidate, host: &str, user: &str, source: &SecretValue) {
     let experiment = parse_experiment(&candidate.draft).unwrap();
     let steps = logins(&experiment);
     assert_eq!(steps.len(), 3, "the fault, the check and the guard");
@@ -189,7 +189,7 @@ fn a_password_from_a_declared_variable_goes_into_the_draft_by_its_name() {
 
     let draft = made.draft("drill", SLOW).unwrap();
 
-    goes_to(&draft, "orders-db.lab", "app", &env("ORDERS_DB_PASSWORD"));
+    assert_goes_to(&draft, "orders-db.lab", "app", &env("ORDERS_DB_PASSWORD"));
     let needs = draft.on_a_service.as_deref().unwrap_or_default();
     assert!(
         needs.contains("tumult tools allow-env ORDERS_DB_PASSWORD"),
@@ -212,7 +212,7 @@ fn a_password_from_a_declared_file_goes_into_the_draft_by_its_path() {
     let draft = made.draft("drill", SLOW).unwrap();
 
     let source = SecretValue::File { path: path.into() };
-    goes_to(&draft, "orders-db.lab", "app", &source);
+    assert_goes_to(&draft, "orders-db.lab", "app", &source);
 }
 
 /// Only the secret that a step of the draft uses is in its block.
@@ -225,7 +225,7 @@ fn a_draft_declares_no_other_secret_of_the_experiment() {
 
     let draft = made.draft("drill", SLOW).unwrap();
 
-    goes_to(&draft, "orders-db.lab", "app", &env("ORDERS_DB_PASSWORD"));
+    assert_goes_to(&draft, "orders-db.lab", "app", &env("ORDERS_DB_PASSWORD"));
 }
 
 #[test]
@@ -333,10 +333,10 @@ fn the_secret_of_one_definition_never_goes_to_the_server_of_another() {
 
     for function in [SLOW, KILL] {
         let east = made.draft("east", function).unwrap();
-        goes_to(&east, "east.lab", "ann", &env("EAST_PASSWORD"));
+        assert_goes_to(&east, "east.lab", "ann", &env("EAST_PASSWORD"));
         assert!(!east.draft.contains("WEST") && !east.draft.contains("west"));
         let west = made.draft("west", function).unwrap();
-        goes_to(&west, "west.lab", "bob", &env("WEST_PASSWORD"));
+        assert_goes_to(&west, "west.lab", "bob", &env("WEST_PASSWORD"));
     }
 }
 
@@ -367,7 +367,7 @@ fn a_definition_does_not_borrow_the_secret_of_another_one_of_the_same_server() {
     );
     assert!(!refused.to_string().contains("OWNER_PASSWORD"), "{refused}");
     let own = made.draft("owner", SLOW).unwrap();
-    goes_to(&own, "orders-db", "app", &env("OWNER_PASSWORD"));
+    assert_goes_to(&own, "orders-db", "app", &env("OWNER_PASSWORD"));
 
     // A definition with no database does not take the one of another either.
     let bare = step(
@@ -403,7 +403,7 @@ fn the_secret_of_one_step_never_goes_to_the_server_of_another_step() {
 
         let draft = made.draft("drill", SLOW).unwrap();
 
-        goes_to(&draft, "orders-db.lab", "app", &env("OWN_PASSWORD"));
+        assert_goes_to(&draft, "orders-db.lab", "app", &env("OWN_PASSWORD"));
     }
 }
 
@@ -454,7 +454,7 @@ fn a_step_in_the_container_beside_one_from_outside_sends_the_secret_from_outside
         let made = Made::new(&[file("drill", "staging", "postgresql", &block, &steps)]);
 
         let slow = made.draft("drill", SLOW).unwrap();
-        goes_to(&slow, "orders-db", "app", &env("ORDERS_DB_PASSWORD"));
+        assert_goes_to(&slow, "orders-db", "app", &env("ORDERS_DB_PASSWORD"));
 
         let kill = made.draft("drill", KILL).unwrap();
         let experiment = parse_experiment(&kill.draft).unwrap();
@@ -485,7 +485,7 @@ fn a_step_that_logs_in_says_more_than_one_that_only_looks() {
 
     let draft = made.draft("drill", SLOW).unwrap();
 
-    goes_to(&draft, "orders-db.lab", "app", &env("ORDERS_DB_PASSWORD"));
+    assert_goes_to(&draft, "orders-db.lab", "app", &env("ORDERS_DB_PASSWORD"));
 }
 
 /// A step that names two servers does not say which one the secret is for.
