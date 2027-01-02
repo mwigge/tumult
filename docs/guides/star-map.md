@@ -51,7 +51,7 @@ The main fields of a node in the answer of `GET /api/starmap`:
 | `dora` | object or `null` | On an external peer: `critical_functions` and up to ten `functions` that reach it | `{"critical_functions": 2, ...}` |
 | `slo` | object or `null` | On an SLO: how it stands, with `attainment` and `budget_left` | |
 | `liveness` | text or `null` | `live`, `expired` or `gone`, when entity events report the node | `live` |
-| `details` | list | On a host, a service or an external peer: what telemetry says it is, as `{key, values, more}` | `{"key": "ip", "values": ["10.0.0.4"], "more": false}` |
+| `details` | list | On a host, a service or an external peer: what telemetry says it is and who told it, as `{key, source, values, more}` | `{"key": "ip", "source": "own_spans", "values": ["10.1.2.3"], "more": false}` |
 | `declared` | true or false | Known only from a manifest or a topology file | `false` |
 | `declared_by` | list | On a service of the declared topology: each source with its `owner`, `tier` and `imported_at_ns` | `[{"source": "file", "owner": "team-shop", ...}]` |
 | `flags` | list | Warnings about the node, such as `owner_conflict` | `[]` |
@@ -171,6 +171,7 @@ changes the ring and the mark, never the colour:
 | Evidence (default) | Green ring and a check: every run in the range passed. Red ring and a cross: a run failed. Dashed and hollow: no evidence. Amber dash: the evidence is stale. |
 | Risk | Amber ring: an open finding, or an external peer that two or more critical or important functions reach. Thick red ring: a high or critical finding. Faded with a dotted ring: all findings are suppressed. |
 | Conformance | The telemetry level of a service: `spine`, `target` or `none`. |
+| Layers | [Letters under the name of a service](#from-where-a-service-was-seen): `O` outside, `T` told, `I` inside. Thick red ring and `×`: a gap. |
 
 - An aborted or interrupted run proves nothing, so it does not count.
 - A system with no evidence, or only stale evidence, is a gap. An entity or
@@ -182,6 +183,38 @@ changes the ring and the mark, never the colour:
   the keyboard. The old `/topology` page now opens the Star Map.
 
 ![The Star Map focused on one system, with its evidence open](../images/3.0/screenshots/starmap-focus.png)
+
+### From where a service was seen
+
+Pick the lens **Layers**, or open a service and read **How we see it**. Both say
+what the table [By layer](read-the-evidence.md#from-where-each-service-was-looked-at)
+on Resilience says of that service.
+[Where did the test look from?](../concepts/where-the-test-looked-from.md)
+explains the three places.
+
+![The Star Map with the lens Layers: the letters O, T and I under the name of each service, and a red ring at a gap](../images/3.2.0/screenshots/starmap-layers.png)
+
+| Under the name | Means |
+|---|---|
+| `OTI` | Seen from outside, by what it says about itself (told), and from inside. A check read it, or Tumult recorded it: the drawer says which |
+| `T` | Told only. The places with no letter are "none", which is often fine |
+| `O×T` | A gap: no test used it as a user does. The drawer says what to add |
+| `O▲` | Stale: the last check is older than 30 days |
+| `O?T?` | Not said, or not recorded until the test runs again. It is no gap |
+| `–` | None from anywhere |
+
+- It counts the last 30 days, whatever range the map shows.
+- Systems, services and external peers have letters. A pod, a host or a team has none.
+- A service that runs in two environments is one node. The drawer names the
+  environment it speaks of. Pick another one at the top to see that.
+- What a caller says of a peer is not in the letters. It stands in the drawer,
+  under **Seen by its callers**.
+- A check counts for [the target of its run](../concepts/where-the-test-looked-from.md#one-limit),
+  also when it asks another service.
+- The list under the map says the same in words, also for a node whose name has
+  no room on the map.
+
+![The drawer of a service on the Star Map: How we see it, with a gap at Outside and what to do about it](../images/3.2.0/screenshots/starmap-layer-gap.png)
 
 ## Keep the map up to date
 
@@ -202,8 +235,14 @@ selected stays selected, with its drawer open, while it is on the map.
 The drawer of a node shows its kind, environment, tier, evidence and
 risks. An SLO has no runs or risks of its own, so its drawer shows how it
 stands instead. For a system, the drawer also lists its runs, the gate
-verdict, objective verdicts, manual records and findings. Some rows show
-only on some nodes:
+verdict, objective verdicts, manual records and findings.
+
+A pod, a container and a Kubernetes node say what they are, here and in the
+list under the map. You can search the list for these words. What telemetry
+says about a node stands under who told it: **Told by entity events**,
+**From its own traces** or **Seen by its callers**.
+
+Some rows show only on some nodes:
 
 ![The drawer of the service checkout: it runs on node-a and node-b, has two IP addresses and two versions, and was reached at checkout.shop.svc:8080](../images/3.0/screenshots/starmap-details-service.png)
 
@@ -219,7 +258,7 @@ only on some nodes:
 | status, objective, attainment, error budget | an SLO | how the SLO stands over its window, as on its [page](slo-define.md#follow-an-slo). Its numbers come from the telemetry of its service |
 | Known from a declaration only | a node that only a file names | it was not seen in telemetry. An SLO never says this: it is saved in Krönika |
 
-![A host selected on the Star Map: the drawer lists its addresses, its operating system and its cloud](../images/3.0/screenshots/starmap-host.png)
+![A host selected on the Star Map: the drawer lists its addresses, its operating system and its cloud](../images/3.2.0/screenshots/starmap-host-sources.png)
 
 Each detail lists at most ten values, sorted, and `more` says there were
 more. On every other kind the list is empty.
@@ -341,7 +380,10 @@ feel it" stands alone.
 | `include` | `runs` adds one node per run | none |
 | `view` | `blast`, with `focus`: only what depends on it. The answer then has `blast`, with the `steps` of each node | none |
 
-The answer has `nodes`, `edges`, `clusters`, `counts` and `possibly_same`.
+The answer has `nodes`, `edges`, `clusters`, `counts`, `possibly_same` and
+`layers`. `layers.nodes` has, by node id, how each service was seen, as a row of
+[`GET /api/coverage/layers`](../reference/http-api.md#from-where-a-service-was-looked-at),
+and `layers.days` is the days it counts.
 
 | Change | Shows on the map |
 |---|---|

@@ -675,6 +675,7 @@ fn reading(probe: &CatalogAction) -> Activity {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     }
 }
 
@@ -733,6 +734,8 @@ mod tests {
             name: name.into(),
             description: String::new(),
             kind,
+            layer: None,
+            layer_note: None,
             args: vec![],
         };
         FaultCatalog {

@@ -9,6 +9,7 @@
     import { draftHref } from '#lib/drafts.js';
     import { errorText } from '#lib/manual.js';
     import { disciplineLabel } from '#lib/coverage.js';
+    import { gapsOf } from '#lib/layer-table.js';
     import { sparkTrend } from '#lib/org-score.js';
     import {
         COMPLIANCE_SCORE,
@@ -18,6 +19,7 @@
     } from '#lib/score-names.js';
     import type {
         ConformanceReport,
+        LayerCoverage,
         MeResponse,
         PostureResponse,
         Risk,
@@ -29,16 +31,30 @@
     import CoverageTable from '#lib/components/CoverageTable.svelte';
     import FanChart from '#lib/components/FanChart.svelte';
     import type { FanSeries } from '#lib/components/FanChart.svelte';
+    import LayerTable from '#lib/components/LayerTable.svelte';
     import MoreRows, { FIRST_ROWS, isLong } from '#lib/components/MoreRows.svelte';
     import ObjectivesTable from '#lib/components/ObjectivesTable.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
+    import Segmented from '#lib/components/Segmented.svelte';
     import State from '#lib/components/State.svelte';
 
     let posture: PostureResponse | null = $state(null);
     let report: RiskReport | null = $state(null);
     let tree: ScoreTree | null = $state(null);
     let conformance: ConformanceReport | null = $state(null);
+    let layers: LayerCoverage | null = $state(null);
+    let layersError: string | null = $state(null);
+    let view: 'kind' | 'layer' = $state('kind');
+    const layerGaps = $derived(gapsOf(layers).length);
+    // The switch says how many gaps wait behind it.
+    const views = $derived([
+        { value: 'kind' as const, label: 'By kind of test' },
+        {
+            value: 'layer' as const,
+            label: `By layer${layerGaps > 0 ? ` (× ${layerGaps} ${layerGaps === 1 ? 'gap' : 'gaps'})` : ''}`,
+        },
+    ]);
     const TREND_RANGE = '14d';
     const TREND_MS = 14 * 86_400_000;
     let error: string | null = $state(null);
@@ -70,6 +86,13 @@
         api.scoreTree('', TREND_RANGE)
             .then((t) => (tree = t))
             .catch(() => (tree = null));
+        // Read after the page is there: it reads a month of signals.
+        api.layerCoverage()
+            .then((c) => {
+                layers = c;
+                layersError = null;
+            })
+            .catch((e) => (layersError = errorText(e)));
         api.otelConformance('24h')
             .then((c) => (conformance = c))
             .catch(() => (conformance = null));
@@ -303,7 +326,23 @@
                     here.
                 </State>
             {:else}
-                <CoverageTable coverage={report.coverage} />
+                <div class="coverage-view">
+                    <Segmented
+                        label="coverage"
+                        options={views}
+                        value={view}
+                        onchange={(v) => (view = v)}
+                    />
+                </div>
+                {#if view === 'kind'}
+                    <CoverageTable coverage={report.coverage} />
+                {:else if layersError}
+                    <State kind="error">Failed to load the coverage by layer: {layersError}</State>
+                {:else if !layers}
+                    <State kind="loading" />
+                {:else}
+                    <LayerTable coverage={layers} />
+                {/if}
             {/if}
         </Panel>
     </div>
@@ -463,6 +502,9 @@
         flex-wrap: wrap;
         gap: var(--space-2);
         align-items: center;
+        margin-bottom: var(--space-3);
+    }
+    .coverage-view {
         margin-bottom: var(--space-3);
     }
     .risks {

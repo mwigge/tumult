@@ -112,6 +112,10 @@ curl -X POST "$URL/api/alerts/alertmanager" \
 Open **Alerts**. The alert is there with **See the test**. It tells of the same
 trouble as the incident, so there is still one suggestion, and it counts both.
 
+No test there? In the first minutes after `make demo`, the demo tests this
+database itself. Tumult counts an alert up to 5 minutes after such a test as
+[caused by it](receive-alerts.md#alerts-during-a-test). Wait, then send it again.
+
 ![The page Alerts: a line for the receiver and for each connector, then the alerts with the run they came during and the test they lead to](../images/3.1.4/screenshots/alerts.png)
 
 ## Now with your own tools

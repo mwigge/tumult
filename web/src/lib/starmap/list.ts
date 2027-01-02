@@ -2,7 +2,7 @@
 // keyboard or a screen reader can walk.
 
 import type { StarNode } from '../types.js';
-import { KINDS } from './style.js';
+import { KINDS, kindWord } from './style.js';
 
 const RANK = new Map<string, number>(KINDS.map((kind, i) => [kind, i]));
 const rank = (n: StarNode) => RANK.get(n.kind) ?? KINDS.length;
@@ -15,12 +15,12 @@ function before(a: StarNode, b: StarNode): number {
 
 /**
  * Nodes from the centre outwards, then by label. `filter` keeps the nodes
- * whose label, id or kind contains it, whatever the case.
+ * whose label, id, kind or the word shown for it contains it, whatever the case.
  */
 export function listNodes(nodes: StarNode[], filter: string): StarNode[] {
     const wanted = filter.trim().toLowerCase();
     const has = (text: string) => text.toLowerCase().includes(wanted);
-    return nodes.filter((n) => has(n.label) || has(n.id) || has(n.kind)).sort(before);
+    return nodes.filter((n) => [n.label, n.id, n.kind, kindWord(n)].some(has)).sort(before);
 }
 
 /**
@@ -29,7 +29,7 @@ export function listNodes(nodes: StarNode[], filter: string): StarNode[] {
  * manifests in production and one of a manual record in demo.
  */
 export function twinEnvs(nodes: StarNode[]): Map<string, string> {
-    const key = (n: StarNode) => `${n.kind}\u0000${n.label}`;
+    const key = (n: StarNode) => `${kindWord(n)}\u0000${n.label}`;
     const seen = new Map<string, number>();
     for (const n of nodes) seen.set(key(n), (seen.get(key(n)) ?? 0) + 1);
     return new Map(

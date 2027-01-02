@@ -18,6 +18,7 @@ mod gameday_tests;
 mod halt_tests;
 mod load_tests;
 pub(crate) mod log_capture;
+mod looks_tests;
 mod outage_tests;
 mod outcome_log_tests;
 mod prepare_tests;
@@ -124,6 +125,7 @@ fn test_action(name: &str) -> Activity {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     }
 }
 
@@ -141,6 +143,7 @@ fn test_action_background(name: &str) -> Activity {
         pause_after_s: None,
         background: true,
         label_selector: None,
+        layer: None,
     }
 }
 
@@ -161,6 +164,7 @@ fn test_probe(name: &str) -> Activity {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     }
 }
 

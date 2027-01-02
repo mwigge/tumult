@@ -71,7 +71,7 @@ and how resilient is each target?
 | Suggested tests from alerts and incidents | One for each [kind of alert](../guides/alert-to-test.md) on each service: what the test does, when it passes, and how many alerts and incidents came. **See the test** opens [its page](kronika-runs.md#draft), and **Put away** hides it with a reason until it happens again (Operator) | `GET /api/alerts/suggestions`, `POST /api/alerts/suggestions/{id}/put-away`; [`alert_events`](../operate/lake-tables.md#telemetry), writes [`risk_suppressions`](../operate/lake-tables.md#analysis) |
 | Top risks | Findings of the passive risk scan, with an inline accept. Of more than 20 it shows the first 15, and **Show all** the rest. **make this test** drafts a test that fits the target, or opens the registered experiment to run again (Operator). It shows only where Tumult can make one: else one line says what to do, and **why** gives the whole reason. **pick the fault yourself** opens Author with the target filled in | `GET /api/risks`, `POST /api/risks/{id}/recommend`; runs, [`nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence), [`manual_experiments`, `manual_exercise_plans`](../operate/lake-tables.md#manual-records), `org.yaml` |
 | Accept a risk | Hides a finding for a while, with a reason (Operator) | `POST /api/risks/{id}/suppress`; writes [`risk_suppressions`](../operate/lake-tables.md#analysis) |
-| Coverage gaps | A table: [which kind of test ran on which target, and when](#read-the-coverage-gaps) | `GET /api/risks` |
+| Coverage gaps | A table: [which kind of test ran on which target, and when](#read-the-coverage-gaps). **By layer** shows [from where each service was looked at](../guides/read-the-evidence.md#from-where-each-service-was-looked-at), and what to add | `GET /api/risks`, `GET /api/coverage/layers`; [`experiments`](../operate/lake-tables.md#a-run-and-its-evidence), [`spans`, `logs`, `metric_*`](../operate/lake-tables.md#telemetry) |
 | Objectives | A table: the verdict of each objective in the last run of its experiment, its margin, what was observed and the limit. What is breached comes first | `GET /api/posture`; [`nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Compliance trend | The [compliance score](kronika-shared.md#the-scores) over 14 days | `GET /api/scores/tree`; [`run_roots`](../operate/lake-tables.md#the-views), `manual_experiments` |
 | Telemetry contract | Which services follow the OpenTelemetry naming contract | `GET /api/otel/conformance`; [`spans`](../operate/lake-tables.md#telemetry) |
@@ -80,6 +80,7 @@ and how resilient is each target?
 ![Resilience: accepted risks](../images/3.0/screenshots/posture-suppressed.png)
 
 - **API:** `GET /api/risks`, `GET /api/posture`, `GET /api/scores/tree`,
+  `GET /api/coverage/layers`,
   `GET /api/otel/conformance`, `POST /api/risks/{id}/suppress`,
   `POST /api/risks/{id}/recommend`, `GET /api/alerts/suggestions`,
   `POST /api/alerts/suggestions/{id}/put-away`.
@@ -207,7 +208,7 @@ shows the data model of the score.
 Route `/starmap`. What is there, how does it link, and what evidence does
 each part hold? One graph of org units, ICT entities, systems, components,
 services, external peers, workloads, hosts, definitions and SLOs, with
-three lenses: evidence, risk and conformance. Read the
+four lenses: evidence, risk, conformance and layers. Read the
 [Star Map guide](../guides/star-map.md).
 
 ![Star Map, risk lens](../images/3.0/screenshots/starmap-risk.png)
@@ -215,6 +216,7 @@ three lenses: evidence, risk and conformance. Read the
 | Part | What it shows | Data from |
 |---|---|---|
 | Graph | Every node and edge of the range | `GET /api/starmap`; [`spans`](../operate/lake-tables.md#telemetry), [`run_roots`](../operate/lake-tables.md#the-views), [`graph_nodes`, `graph_edges`](../operate/lake-tables.md#a-run-and-its-evidence), [`entities_current`](../operate/lake-tables.md#the-views), `org.yaml`, the manifests under `KRONIKA_MANIFESTS_DIR` |
+| Lens **Layers**, and **How we see it** in the drawer | [From where each service was seen](../guides/star-map.md#from-where-a-service-was-seen) in the last 30 days, as the table By layer on Resilience has it | `GET /api/starmap`; [`experiments`](../operate/lake-tables.md#a-run-and-its-evidence), [`spans`, `logs`, `metric_*`](../operate/lake-tables.md#telemetry) |
 | Drawer of a definition | The runs of that experiment in the range | `GET /api/experiments` |
 | Drawer of a system | Its runs, its gate, its objectives, its manual records and its risks, accepted ones too, with links to the Manual and DR pages | `GET /api/experiments`, `GET /api/gate/{target}`, `GET /api/posture`, `GET /api/manual/experiments`, `GET /api/risks` |
 | Drawer of an SLO | Its status, its objective, the attainment and error budget left, as on [its page](kronika-recovery.md#slo-detail) | `GET /api/starmap`; [`slo_definitions`](../operate/lake-tables.md#slos) |

@@ -1,0 +1,1398 @@
+{
+  "page": "resilience-by-layer",
+  "path": "/resilience",
+  "theme": "light",
+  "width": 390,
+  "height": 844,
+  "elements": {
+    "html": {
+      "color": "rgb(27, 35, 41)",
+      "font-family": "-apple-system, \"Segoe UI\", Inter, Roboto, sans-serif",
+      "font-size": "13px",
+      "font-weight": "400",
+      "line-height": "1.5",
+      "letter-spacing": "normal",
+      "text-transform": "none",
+      "visibility": "visible",
+      "display": "block",
+      "background-color": "rgb(244, 246, 248)"
+    },
+    "body": {
+      "display": "block",
+      "background-color": "rgb(244, 246, 248)"
+    },
+    "a[link].sr-only.skip-link \"Skip to main content\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "block"
+    },
+    "div.shell": {
+      "display": "block",
+      "grid-template-columns": "208px 1fr"
+    },
+    "div.shell > header[banner].topbar": {
+      "display": "flex",
+      "background-color": "rgb(255, 255, 255)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 16px"
+    },
+    "div.shell > header[banner].topbar > span.name": {
+      "font-size": "18px",
+      "font-weight": "700",
+      "letter-spacing": "0.5px",
+      "display": "block"
+    },
+    "div.shell > header[banner].topbar > button[button].btn \"Menu\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main": {
+      "display": "block",
+      "padding": "24px 16px 60px"
+    },
+    "div.shell > main[main].main > div.page-head": {
+      "display": "flex",
+      "margin": "0px 0px 20px",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.page-head > h1[heading] \"Resilience\"": {
+      "font-size": "18px",
+      "font-weight": "600",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.page-head > span.muted": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px",
+      "margin": "0px 0px 16px"
+    },
+    "div.shell > main[main].main > section.panel > h2[heading] \"SUGGESTED TESTS FROM ALERTS AND INCIDENT…\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list]": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem]": {
+      "display": "list-item",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "padding": "12px 0px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph].title": {
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph].title > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph].title > span.badge.fail": {
+      "color": "rgb(190, 55, 41)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.964314 0.890196 0.88251)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph]": {
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] > span.dim": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p[paragraph] > span.dim > a[link] \"3 alerts in staging, the last 12m ago\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p.actions": {
+      "display": "flex",
+      "margin": "0px 0px 4px",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p.actions > a[link].btn.primary \"See the test\"": {
+      "color": "rgb(255, 255, 255)",
+      "display": "block",
+      "background-color": "rgb(74, 123, 164)",
+      "border-top": "1px solid rgb(74, 123, 164)",
+      "border-right": "1px solid rgb(74, 123, 164)",
+      "border-bottom": "1px solid rgb(74, 123, 164)",
+      "border-left": "1px solid rgb(74, 123, 164)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > section.panel > ul[list] > li[listitem] > p.actions > button[button].btn \"Put away\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > section.panel > button[button].btn \"1 put away\"": {
+      "font-family": "Arial",
+      "line-height": "normal",
+      "display": "inline-block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "6px",
+      "padding": "8px 16px"
+    },
+    "div.shell > main[main].main > section.panel > p[paragraph].dim": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 4px"
+    },
+    "div.shell > main[main].main > section.panel > p[paragraph].dim > a[link] \"From an alert to a test\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.grid.cols-2": {
+      "display": "grid",
+      "grid-template-columns": "1fr",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel > h2[heading] \"TOP RISKS\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel > div.counts": {
+      "display": "flex",
+      "margin": "0px 0px 12px",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel > div.counts > span.badge.fail": {
+      "color": "rgb(190, 55, 41)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "block",
+      "background-color": "color(srgb 0.964314 0.890196 0.88251)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel > div.counts > span.badge.warn": {
+      "color": "rgb(171, 77, 4)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "block",
+      "background-color": "color(srgb 0.953882 0.902274 0.862196)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel > div.counts > span.badge.neutral": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "block",
+      "background-color": "rgb(233, 238, 242)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel > div.state": {
+      "color": "rgb(59, 71, 81)",
+      "display": "block",
+      "padding": "28px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel > ol[list].risks": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > h2[heading] \"COVERAGE GAPS\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.coverage-view": {
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.coverage-view > div[group].seg \"coverage\"": {
+      "display": "inline-flex",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "6px",
+      "gap": "normal 1px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.coverage-view > div[group].seg \"coverage\" > button[button] \"By kind of test\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "padding": "4px 12px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.coverage-view > div[group].seg \"coverage\" > button[button].active \"By layer (× 1 gap)\"": {
+      "color": "rgb(255, 255, 255)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "background-color": "rgb(74, 123, 164)",
+      "box-shadow": "rgb(197, 206, 214) -1px 0px 0px 0px",
+      "padding": "4px 12px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > p[paragraph].table-lead": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled": {
+      "display": "block",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "border-bottom": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "border-radius": "6px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\"": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > thead[rowgroup] > tr[row] > th[columnheader] \"Target\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > thead[rowgroup] > tr[row] > th[columnheader] \"Outside\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "padding": "8px 4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > thead[rowgroup] > tr[row] > th[columnheader] \"Told\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px 4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > thead[rowgroup] > tr[row] > th[columnheader] \"Inside\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px 4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] > th[rowheader].mono \"orders\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] > td[cell] \"gap\"": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "padding": "8px 4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] > td[cell] \"gap\" > span.state-mark": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] > td[cell] \"gap\" > span.state-mark > span.sign": {
+      "color": "rgb(213, 94, 0)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(213, 94, 0)",
+      "border-right": "1px solid rgb(213, 94, 0)",
+      "border-bottom": "1px solid rgb(213, 94, 0)",
+      "border-left": "1px solid rgb(213, 94, 0)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] > td[cell] \"checked 2d ago\"": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px 4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] > td[cell] \"checked 2d ago\" > span.state-mark": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] > td[cell] \"checked 2d ago\" > span.state-mark > span.sign.filled": {
+      "color": "rgb(11, 14, 17)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "background-color": "rgb(0, 158, 115)",
+      "border-top": "1px solid rgb(0, 158, 115)",
+      "border-right": "1px solid rgb(0, 158, 115)",
+      "border-bottom": "1px solid rgb(0, 158, 115)",
+      "border-left": "1px solid rgb(0, 158, 115)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] > td[cell] \"checked 2d ago\" > span.when": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] > td[cell] \"recorded 1d ago\"": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px 4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] > td[cell] \"recorded 1d ago\" > span.state-mark": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] > td[cell] \"recorded 1d ago\" > span.state-mark > span.sign": {
+      "color": "rgb(0, 158, 115)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(0, 158, 115)",
+      "border-right": "1px solid rgb(0, 158, 115)",
+      "border-bottom": "1px solid rgb(0, 158, 115)",
+      "border-left": "1px solid rgb(0, 158, 115)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] > td[cell] \"recorded 1d ago\" > span.when": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #2": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #2 > th[rowheader].mono \"payments\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #2 > td[cell] \"checked 5d ago\"": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "padding": "8px 4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #2 > td[cell] \"checked 5d ago\" > span.state-mark": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #2 > td[cell] \"checked 5d ago\" > span.state-mark > span.sign.filled": {
+      "color": "rgb(11, 14, 17)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "background-color": "rgb(0, 158, 115)",
+      "border-top": "1px solid rgb(0, 158, 115)",
+      "border-right": "1px solid rgb(0, 158, 115)",
+      "border-bottom": "1px solid rgb(0, 158, 115)",
+      "border-left": "1px solid rgb(0, 158, 115)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #2 > td[cell] \"checked 5d ago\" > span.when": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #2 > td[cell] \"none\"": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px 4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #2 > td[cell] \"none\" > span.state-mark": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #2 > td[cell] \"none\" > span.state-mark > span.sign": {
+      "color": "rgb(111, 124, 135)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(111, 124, 135)",
+      "border-right": "1px solid rgb(111, 124, 135)",
+      "border-bottom": "1px solid rgb(111, 124, 135)",
+      "border-left": "1px solid rgb(111, 124, 135)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #2 > td[cell] \"none\" #2": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px 4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #2 > td[cell] \"none\" #2 > span.state-mark": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #2 > td[cell] \"none\" #2 > span.state-mark > span.sign": {
+      "color": "rgb(111, 124, 135)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(111, 124, 135)",
+      "border-right": "1px solid rgb(111, 124, 135)",
+      "border-bottom": "1px solid rgb(111, 124, 135)",
+      "border-left": "1px solid rgb(111, 124, 135)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #3": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #3 > th[rowheader].mono \"legacy\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #3 > td[cell] \"not recorded\"": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "padding": "8px 4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #3 > td[cell] \"not recorded\" > span.state-mark": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #3 > td[cell] \"not recorded\" > span.state-mark > span.sign": {
+      "color": "rgb(111, 124, 135)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(111, 124, 135)",
+      "border-right": "1px solid rgb(111, 124, 135)",
+      "border-bottom": "1px solid rgb(111, 124, 135)",
+      "border-left": "1px solid rgb(111, 124, 135)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #3 > td[cell] \"not said\"": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px 4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #3 > td[cell] \"not said\" > span.state-mark": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #3 > td[cell] \"not said\" > span.state-mark > span.sign": {
+      "color": "rgb(111, 124, 135)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(111, 124, 135)",
+      "border-right": "1px solid rgb(111, 124, 135)",
+      "border-bottom": "1px solid rgb(111, 124, 135)",
+      "border-left": "1px solid rgb(111, 124, 135)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #3 > td[cell] \"stale 40d ago\"": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px 4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #3 > td[cell] \"stale 40d ago\" > span.state-mark": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #3 > td[cell] \"stale 40d ago\" > span.state-mark > span.sign.filled": {
+      "color": "rgb(11, 14, 17)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "background-color": "rgb(194, 134, 0)",
+      "border-top": "1px solid rgb(194, 134, 0)",
+      "border-right": "1px solid rgb(194, 134, 0)",
+      "border-bottom": "1px solid rgb(194, 134, 0)",
+      "border-left": "1px solid rgb(194, 134, 0)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > div.table-frame.ruled > table[table].data \"Coverage by layer\" > tr[row] #3 > td[cell] \"stale 40d ago\" > span.when": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What to do about the gaps\"": {
+      "display": "grid",
+      "margin": "12px 0px 0px",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What to do about the gaps\" > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What to do about the gaps\" > li[listitem] > span.state-mark": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What to do about the gaps\" > li[listitem] > span.state-mark > span.sign": {
+      "color": "rgb(213, 94, 0)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(213, 94, 0)",
+      "border-right": "1px solid rgb(213, 94, 0)",
+      "border-bottom": "1px solid rgb(213, 94, 0)",
+      "border-left": "1px solid rgb(213, 94, 0)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What to do about the gaps\" > li[listitem] > a[link] \"Show me how\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > p[paragraph]": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "12px 0px 0px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > p[paragraph] > b": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > p[paragraph] > b #2": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > p[paragraph] > b #3": {
+      "font-weight": "700",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "grid",
+      "margin": "12px 0px 0px",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] > span.state-mark": {
+      "color": "rgb(27, 35, 41)",
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] > span.state-mark > span.sign.filled": {
+      "color": "rgb(11, 14, 17)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "background-color": "rgb(0, 158, 115)",
+      "border-top": "1px solid rgb(0, 158, 115)",
+      "border-right": "1px solid rgb(0, 158, 115)",
+      "border-bottom": "1px solid rgb(0, 158, 115)",
+      "border-left": "1px solid rgb(0, 158, 115)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #2": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #2 > span.state-mark": {
+      "color": "rgb(27, 35, 41)",
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #2 > span.state-mark > span.sign": {
+      "color": "rgb(0, 158, 115)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(0, 158, 115)",
+      "border-right": "1px solid rgb(0, 158, 115)",
+      "border-bottom": "1px solid rgb(0, 158, 115)",
+      "border-left": "1px solid rgb(0, 158, 115)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #3": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #3 > span.state-mark": {
+      "color": "rgb(27, 35, 41)",
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #3 > span.state-mark > span.sign": {
+      "color": "rgb(213, 94, 0)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(213, 94, 0)",
+      "border-right": "1px solid rgb(213, 94, 0)",
+      "border-bottom": "1px solid rgb(213, 94, 0)",
+      "border-left": "1px solid rgb(213, 94, 0)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #4": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #4 > span.state-mark": {
+      "color": "rgb(27, 35, 41)",
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #4 > span.state-mark > span.sign.filled": {
+      "color": "rgb(11, 14, 17)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "background-color": "rgb(194, 134, 0)",
+      "border-top": "1px solid rgb(194, 134, 0)",
+      "border-right": "1px solid rgb(194, 134, 0)",
+      "border-bottom": "1px solid rgb(194, 134, 0)",
+      "border-left": "1px solid rgb(194, 134, 0)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #5": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #5 > span.state-mark": {
+      "color": "rgb(27, 35, 41)",
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #5 > span.state-mark > span.sign": {
+      "color": "rgb(111, 124, 135)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(111, 124, 135)",
+      "border-right": "1px solid rgb(111, 124, 135)",
+      "border-bottom": "1px solid rgb(111, 124, 135)",
+      "border-left": "1px solid rgb(111, 124, 135)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #6": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #6 > span.state-mark": {
+      "color": "rgb(27, 35, 41)",
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #6 > span.state-mark > span.sign": {
+      "color": "rgb(111, 124, 135)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(111, 124, 135)",
+      "border-right": "1px solid rgb(111, 124, 135)",
+      "border-bottom": "1px solid rgb(111, 124, 135)",
+      "border-left": "1px solid rgb(111, 124, 135)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #7": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #7 > span.state-mark": {
+      "color": "rgb(27, 35, 41)",
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2 > section.panel #2 > ul[list] \"What the signs mean\" > li[listitem] #7 > span.state-mark > span.sign": {
+      "color": "rgb(111, 124, 135)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(111, 124, 135)",
+      "border-right": "1px solid rgb(111, 124, 135)",
+      "border-bottom": "1px solid rgb(111, 124, 135)",
+      "border-left": "1px solid rgb(111, 124, 135)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below": {
+      "display": "grid",
+      "grid-template-columns": "1fr",
+      "margin": "16px 0px 0px",
+      "gap": "16px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > h2[heading] \"OBJECTIVES\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > p[paragraph].table-lead": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled": {
+      "display": "block",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "border-bottom": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "border-radius": "6px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\"": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > thead[rowgroup] > tr[row] > th[columnheader] \"Target\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > thead[rowgroup] > tr[row] > th[columnheader] \"Objective\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > thead[rowgroup] > tr[row] > th[columnheader] \"Verdict\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > thead[rowgroup] > tr[row] > th[columnheader].num \"Margin\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > thead[rowgroup] > tr[row] > th[columnheader].num \"Observed\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > thead[rowgroup] > tr[row] > th[columnheader].num \"Limit\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] > th[rowheader].mono \"database\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] > td[cell] \"p50_latency pg-failover\"": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] > td[cell] \"p50_latency pg-failover\" > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] > td[cell] \"p50_latency pg-failover\" > span.experiment": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] > td[cell] \"breached\"": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] > td[cell] \"breached\" > span.state-mark": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] > td[cell] \"breached\" > span.state-mark > span.sign.filled": {
+      "color": "rgb(11, 14, 17)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "background-color": "rgb(213, 94, 0)",
+      "border-top": "1px solid rgb(213, 94, 0)",
+      "border-right": "1px solid rgb(213, 94, 0)",
+      "border-bottom": "1px solid rgb(213, 94, 0)",
+      "border-left": "1px solid rgb(213, 94, 0)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] > td[cell].mono.num \"-20\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] > td[cell].mono.num \"270\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] > td[cell].mono.num \"250\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] #2": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] #2 > th[rowheader].mono \"database\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-weight": "600",
+      "display": "table-cell",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-right": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] #2 > td[cell] \"p99_latency pg-failover\"": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] #2 > td[cell] \"p99_latency pg-failover\" > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] #2 > td[cell] \"p99_latency pg-failover\" > span.experiment": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] #2 > td[cell] \"met\"": {
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] #2 > td[cell] \"met\" > span.state-mark": {
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] #2 > td[cell] \"met\" > span.state-mark > span.sign.filled": {
+      "color": "rgb(11, 14, 17)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "background-color": "rgb(0, 158, 115)",
+      "border-top": "1px solid rgb(0, 158, 115)",
+      "border-right": "1px solid rgb(0, 158, 115)",
+      "border-bottom": "1px solid rgb(0, 158, 115)",
+      "border-left": "1px solid rgb(0, 158, 115)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] #2 > td[cell].mono.num \"+70\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] #2 > td[cell].mono.num \"180\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > div.table-frame.ruled > table[table].data \"Objectives by target\" > tr[row] #2 > td[cell].mono.num \"250\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-top": "1px solid rgb(141, 149, 157)",
+      "border-left": "1px solid rgb(141, 149, 157)",
+      "padding": "8px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > ul[list] \"What the signs mean\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "grid",
+      "margin": "12px 0px 0px",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > ul[list] \"What the signs mean\" > li[listitem]": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > ul[list] \"What the signs mean\" > li[listitem] > span.state-mark": {
+      "color": "rgb(27, 35, 41)",
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > ul[list] \"What the signs mean\" > li[listitem] > span.state-mark > span.sign.filled": {
+      "color": "rgb(11, 14, 17)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "background-color": "rgb(213, 94, 0)",
+      "border-top": "1px solid rgb(213, 94, 0)",
+      "border-right": "1px solid rgb(213, 94, 0)",
+      "border-bottom": "1px solid rgb(213, 94, 0)",
+      "border-left": "1px solid rgb(213, 94, 0)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > ul[list] \"What the signs mean\" > li[listitem] #2": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > ul[list] \"What the signs mean\" > li[listitem] #2 > span.state-mark": {
+      "color": "rgb(27, 35, 41)",
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > ul[list] \"What the signs mean\" > li[listitem] #2 > span.state-mark > span.sign": {
+      "color": "rgb(111, 124, 135)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "border-top": "1px solid rgb(111, 124, 135)",
+      "border-right": "1px solid rgb(111, 124, 135)",
+      "border-bottom": "1px solid rgb(111, 124, 135)",
+      "border-left": "1px solid rgb(111, 124, 135)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > ul[list] \"What the signs mean\" > li[listitem] #3": {
+      "display": "list-item"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > ul[list] \"What the signs mean\" > li[listitem] #3 > span.state-mark": {
+      "color": "rgb(27, 35, 41)",
+      "display": "inline-flex",
+      "gap": "4px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel > ul[list] \"What the signs mean\" > li[listitem] #3 > span.state-mark > span.sign.filled": {
+      "color": "rgb(11, 14, 17)",
+      "font-size": "11px",
+      "font-weight": "700",
+      "line-height": "1",
+      "display": "grid",
+      "background-color": "rgb(0, 158, 115)",
+      "border-top": "1px solid rgb(0, 158, 115)",
+      "border-right": "1px solid rgb(0, 158, 115)",
+      "border-bottom": "1px solid rgb(0, 158, 115)",
+      "border-left": "1px solid rgb(0, 158, 115)",
+      "border-radius": "2px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel #2": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel #2 > h2[heading] \"COMPLIANCE SCORE, 14D\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel #2 > p[paragraph].muted.meaning": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel #2 > div[image] \"Compliance score over 14d\"": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel #2 > div[image] \"Compliance score over 14d\" > div": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel #2 > div[image] \"Compliance score over 14d\" > canvas[Canvas]": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > div.grid.cols-2.below > section.panel #2 > div[image] \"Compliance score over 14d\" > div #2": {
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel.below": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px",
+      "margin": "16px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel.below > h2[heading] \"TELEMETRY CONTRACT, 24H\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.counts": {
+      "display": "flex",
+      "margin": "0px 0px 12px",
+      "gap": "8px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.counts > span.badge.ok": {
+      "color": "rgb(9, 120, 82)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "block",
+      "background-color": "color(srgb 0.864941 0.925882 0.90502)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.counts > span.badge.warn": {
+      "color": "rgb(171, 77, 4)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "block",
+      "background-color": "color(srgb 0.953882 0.902274 0.862196)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.counts > span.badge.fail": {
+      "color": "rgb(190, 55, 41)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "block",
+      "background-color": "color(srgb 0.964314 0.890196 0.88251)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.counts > span.muted": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame": {
+      "display": "block",
+      "border-top": "1px solid rgb(197, 206, 214)",
+      "border-right": "1px solid rgb(197, 206, 214)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(197, 206, 214)",
+      "border-radius": "6px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\"": {
+      "display": "table"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > thead[rowgroup]": {
+      "display": "table-header-group"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > thead[rowgroup] > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > thead[rowgroup] > tr[row] > th[columnheader] \"SERVICE\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "background-color": "rgb(233, 238, 242)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > thead[rowgroup] > tr[row] > th[columnheader].num \"SPANS\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "background-color": "rgb(233, 238, 242)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > thead[rowgroup] > tr[row] > th[columnheader] \"LEVEL\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "background-color": "rgb(233, 238, 242)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > thead[rowgroup] > tr[row] > th[columnheader] \"MISSING\"": {
+      "font-size": "11px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "text-transform": "uppercase",
+      "display": "table-cell",
+      "background-color": "rgb(233, 238, 242)",
+      "border-bottom": "1px solid rgb(197, 206, 214)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tbody": {
+      "display": "table-row-group"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tr[row]": {
+      "display": "table-row"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tr[row] > th[rowheader].mono \"checkout\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-weight": "600",
+      "display": "table-cell",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tr[row] > td[cell].mono.num \"120\"": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.96px",
+      "display": "table-cell",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tr[row] > td[cell] \"spine\"": {
+      "display": "table-cell",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tr[row] > td[cell] \"spine\" > span.badge.ok": {
+      "color": "rgb(9, 120, 82)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.864941 0.925882 0.90502)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.table-frame > table[table].data \"Telemetry contract by service\" > tr[row] > td[cell].mono.missing \"–\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "12px",
+      "display": "table-cell",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "padding": "8px 12px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.malformed": {
+      "font-size": "12px",
+      "display": "block",
+      "margin": "12px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.malformed > span.badge.ok": {
+      "color": "rgb(9, 120, 82)",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "inline-block",
+      "background-color": "color(srgb 0.864941 0.925882 0.90502)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div.shell > main[main].main > section.panel.below > div.malformed > span.muted": {
+      "color": "rgb(59, 71, 81)",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel.below > div.malformed > span.muted > span.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "11.04px",
+      "display": "inline"
+    },
+    "div.shell > main[main].main > section.panel.score": {
+      "display": "block",
+      "background-color": "rgb(255, 255, 255)",
+      "border-top": "1px solid rgb(227, 232, 237)",
+      "border-right": "1px solid rgb(227, 232, 237)",
+      "border-bottom": "1px solid rgb(227, 232, 237)",
+      "border-left": "1px solid rgb(227, 232, 237)",
+      "border-radius": "6px",
+      "padding": "16px",
+      "margin": "16px 0px 0px"
+    },
+    "div.shell > main[main].main > section.panel.score > h2[heading] \"RESILIENCE SCORE\"": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.6px",
+      "text-transform": "uppercase",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > section.panel.score > p[paragraph].muted.meaning": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 12px"
+    },
+    "div.shell > main[main].main > section.panel.score > div.headline": {
+      "display": "flex",
+      "margin": "0px 0px 12px",
+      "gap": "12px"
+    },
+    "div.shell > main[main].main > section.panel.score > div.headline > span.value.mono": {
+      "font-family": "\"SF Mono\", \"JetBrains Mono\", ui-monospace, Menlo, Consolas, monospace",
+      "font-size": "32px",
+      "font-weight": "600",
+      "display": "block"
+    },
+    "div.shell > main[main].main > section.panel.score > div.headline > span.badge.warn": {
+      "color": "rgb(171, 77, 4)",
+      "font-size": "12px",
+      "font-weight": "600",
+      "letter-spacing": "0.5px",
+      "display": "block",
+      "background-color": "color(srgb 0.953882 0.902274 0.862196)",
+      "border-radius": "999px",
+      "padding": "2px 8px"
+    },
+    "div": {
+      "display": "block"
+    }
+  }
+}

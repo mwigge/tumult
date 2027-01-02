@@ -27,6 +27,7 @@ fn validate_rejects_invalid_regex_pattern() {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
         ..Default::default()
     };
@@ -61,6 +62,7 @@ fn validate_accepts_valid_regex_pattern() {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
         ..Default::default()
     };

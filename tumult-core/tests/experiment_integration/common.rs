@@ -143,6 +143,7 @@ pub(crate) fn action(name: &str) -> Activity {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     }
 }
 
@@ -168,6 +169,7 @@ pub(crate) fn probe_with_tolerance(name: &str, expected: serde_json::Value) -> A
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     }
 }
 

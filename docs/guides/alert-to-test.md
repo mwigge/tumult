@@ -56,10 +56,11 @@ A Viewer reads the same page, without the button.
 
 | Source | How |
 |---|---|
-| An alert that a tool sent | [Receive alerts](receive-alerts.md) |
+| An alert that a tool sent | [Receive alerts](receive-alerts.md), with [rules to copy](warn-before-a-limit.md) |
 | An alert that Tumult read | [Connect Tumult to your tools](../operate/connect-your-tools.md) |
 | An incident of PagerDuty or incident.io | [By its title](../operate/incidents-of-your-tools.md#from-an-incident-to-a-test) |
 | A post-mortem, once you confirm what went wrong | [Read the cause from a post-mortem](odd-behaviour.md#read-the-cause-from-a-post-mortem) |
+| A forecast that a service will pass its limit | [The test to run before that](odd-behaviour.md#the-test-to-run-before-that), on the page **Alerts** |
 
 ## When an alert leads to a test
 
@@ -67,6 +68,7 @@ A Viewer reads the same page, without the button.
 |---|---|
 | The alert names a service | Add the label `service` to the rule of the alert |
 | A registered experiment has that service as its target, by the same name and in the same environment | Register one |
+| For a test of a database: one step of that experiment gives its address, and its password, if it has one, [from a declared secret](../concepts/suggested-experiments.md#a-database-with-a-password) | Put both in one step, and move the password to a variable |
 | The table below knows the symptom | Add the label `tumult_symptom` to the rule, with a name of the table |
 | The symptom has a test for this kind of service | Do what the page says |
 | It came during no run of Tumult | Nothing: it shows the [time to detect](receive-alerts.md#alerts-during-a-test) |

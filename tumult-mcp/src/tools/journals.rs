@@ -44,6 +44,7 @@ pub fn read_journal(
         "method_count": journal.method_results.len(),
         "rollback_count": journal.rollback_results.len(),
         "rollback_failures": journal.rollback_failures,
+        "looks": journal.looks,
     });
 
     let mut structured = serde_json::Map::new();
@@ -281,6 +282,36 @@ mod tests {
         // Text is the same object as pretty JSON.
         let parsed: serde_json::Value = serde_json::from_str(&result.text).unwrap();
         assert_eq!(parsed["summary"], *summary);
+    }
+
+    /// A run of today says where its checks looked from, also in the summary,
+    /// and one of 3.1.2 says that it does not know.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn read_journal_says_where_the_checks_looked_from() {
+        let dir = TempDir::new().unwrap();
+        let new = write_run_journal(dir.path());
+        let mut journal = tumult_core::journal::read_journal(&new).unwrap();
+        assert_eq!(journal.looks, Some(vec![]), "the run has no probe");
+        journal.looks = Some(vec![tumult_core::types::Look {
+            step: "checkout answers".into(),
+            layer: Some(tumult_core::types::Layer::Black),
+            by: None,
+        }]);
+        tumult_core::journal::write_journal(&journal, &new).unwrap();
+
+        let read = read_journal(new.to_str().unwrap(), "json", false).unwrap();
+
+        let looks = serde_json::json!([{"step": "checkout answers", "layer": "black"}]);
+        assert_eq!(read.structured["summary"]["looks"], looks);
+        assert_eq!(read.structured["journal"]["looks"], looks);
+
+        let old = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../dr-lab/tests/journals/failover.journal.toon"
+        );
+        let read = read_journal(old, "json", false).unwrap();
+        assert_eq!(read.structured["summary"]["looks"], serde_json::Value::Null);
+        assert!(read.structured["journal"].get("looks").is_none());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -531,6 +562,7 @@ mod tests {
             tool_policy: None,
             people: None,
             planned_outages: vec![],
+            looks: None,
         };
         let path = dir.path().join("traced.toon");
         std::fs::write(&path, tumult_core::toon::write(&journal).unwrap()).unwrap();

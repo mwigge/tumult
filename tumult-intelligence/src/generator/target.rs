@@ -9,6 +9,7 @@ use tumult_core::types::holds_a_key;
 use super::fit::{Property, TargetClass};
 use super::ownership::{Reached, Server};
 use super::refusal::Refusal;
+use super::secret::Sent;
 use crate::sanitise::lake_value;
 
 /// A value the node holds, and where it came from.
@@ -75,6 +76,10 @@ pub struct Target {
     /// The secrets that the registered steps give to get in.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub secrets: BTreeSet<Secret>,
+    /// The secrets that the step sends which the address, the port, the user
+    /// and the database are of: a step of the definition itself.
+    #[serde(skip)]
+    pub(super) sent: Option<Sent>,
     /// Where the node and its environment came from, such as `the
     /// registered definition redis-chaos`.
     pub source: String,
@@ -191,6 +196,7 @@ impl Target {
             check: None,
             table: None,
             secrets: BTreeSet::new(),
+            sent: None,
             source: "the node".to_string(),
             unclean: BTreeSet::new(),
         }

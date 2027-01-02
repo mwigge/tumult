@@ -14,7 +14,7 @@ use tumult_lake::{
 use tumult_plugin::discovery::DiscoveryReport;
 
 use super::alerts::{AlertSuggestions, PutAway};
-use super::causes::TestOfCause;
+use super::causes::{TestOfCause, TestState};
 use super::draft::names_this_machine;
 use super::fit::{script_sources, ArgumentSource, FitTable, Property};
 use super::generate::{
@@ -27,7 +27,8 @@ use super::ownership::{
     OF_NO_SERVER,
 };
 use super::refusal::Refusal;
-use super::rules::Fired;
+use super::rules::{Fired, LONG_AGO_NS};
+use super::secret::Given;
 use super::target::{secret_in_address, Check, Table, Target};
 
 /// Each version of each registered experiment definition, the newest of a
@@ -123,12 +124,22 @@ pub fn target_of_definition(
         .iter()
         .chain(looks())
         .filter_map(|step| {
-            let (plugin, function, arguments) = arguments_of(&step.provider)?;
+            let (plugin, function, mut arguments) = arguments_of(&step.provider)?;
+            let declared = arguments_declared(table, plugins, plugin, function);
+            let of_a_secret = declared.values().filter(|argument| argument.secret);
+            let secrets = of_a_secret
+                .filter_map(|argument| {
+                    let value = arguments.remove(&argument.name)?;
+                    let given = Given::read(&value, &experiment.secrets);
+                    Some((argument.name.clone(), given))
+                })
+                .collect();
             Some(StepRead {
                 plugin: plugin.to_string(),
                 acts: step.activity_type == ActivityType::Action,
-                declared: arguments_declared(table, plugins, plugin, function),
+                declared,
                 arguments,
+                secrets,
             })
         })
         .collect();
@@ -477,9 +488,36 @@ impl Lake {
             &Confirmed {
                 symptoms: confirmed,
                 services,
+                environment: None,
                 since_ns,
             },
         )
+    }
+
+    /// The test to run before `service` shows `symptom` in `environment`, where
+    /// it is expected to. A run of it that passed in the 30 days before
+    /// `now_ns` counts as one. `None` when the table has no such symptom.
+    #[must_use]
+    pub fn test_of(
+        &self,
+        symptom: &str,
+        service: &str,
+        environment: &str,
+        now_ns: i64,
+    ) -> Option<TestState> {
+        let tests = from_causes(
+            &self.registered.targets,
+            &self.table,
+            &self.knowledge,
+            &self.plugins,
+            &Confirmed {
+                symptoms: &[symptom.to_string()],
+                services: &[service.to_string()],
+                environment: Some(environment),
+                since_ns: now_ns - LONG_AGO_NS,
+            },
+        );
+        tests.into_iter().next().map(|test| test.state)
     }
 
     /// The candidates for the target system `system` alone, in any case, the

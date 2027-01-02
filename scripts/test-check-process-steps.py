@@ -184,6 +184,30 @@ class StepsOfTest(unittest.TestCase):
         self.assertEqual(group("during"), "HTTP check")
         self.assertEqual(group("inject"), "lab control call (HTTP POST)")
 
+    def test_an_own_script_is_kept_only_on_the_pages_that_explain_its_layer(self):
+        group = (
+            "own script of a user (the page shows the key layer, which such a"
+            " step needs)"
+        )
+        step = {"path": "/usr/local/bin/queue-length", "args": ""}
+        for page in ("add-an-outside-check", "experiment-format"):
+            self.assertEqual(
+                counter.group_of({**step, "file": f"docs/guides/{page}.md"}), group
+            )
+        self.assertEqual(
+            counter.group_of({**step, "file": "docs/guides/other.md"}), "UNSORTED"
+        )
+        self.assertEqual(
+            counter.group_of(
+                {
+                    "file": "docs/guides/experiment-format.md",
+                    "path": "/usr/local/bin/other",
+                    "args": "",
+                }
+            ),
+            "UNSORTED",
+        )
+
     def test_a_step_no_group_knows_is_unsorted(self):
         found = steps(EXPERIMENT.format(command="frobnicate"))
 

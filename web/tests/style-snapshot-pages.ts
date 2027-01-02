@@ -24,6 +24,7 @@ import type {
 } from '../src/lib/types';
 import { runBands, runWindows, SERVICES, withForecast } from './service-data';
 import { bodies, HOUR_NS, NOW_MS, NOW_NS } from './chart-theme-data';
+import { layerCoverage } from './layer-coverage-data';
 import {
     alertList,
     NO_ALERTS,
@@ -47,7 +48,7 @@ import {
     toolIncident,
 } from './incidents-data';
 import { manualApi } from './manual-data';
-import { CAUSES, NO_CAUSES, ODD } from './odd-data';
+import { CAUSES, EXPECTED, NO_CAUSES, NOTHING_EXPECTED, ODD } from './odd-data';
 import { experiment as evidenceRun, FULL } from './run-evidence-data';
 import { ordersDetail, ordersTests, proposals, sloList } from './slo-data';
 import { demoStar } from './starmap-demo';
@@ -235,6 +236,7 @@ const draft = {
     content_hash: 'b'.repeat(64),
     drafted_at_ns: NOW_NS - 60e9,
     definition_toon: 'title: Freeze cache for 20 seconds\nkind: chaos\n',
+    reads: [],
     drafted_by: 'olga',
     client: 'claude-code',
     candidate: 'cand-1',
@@ -347,6 +349,7 @@ const catalog: CatalogResponse = {
                     name: 'ping',
                     description: 'Check that a host answers',
                     kind: 'probe',
+                    layer: 'black',
                     args: [],
                 },
             ],
@@ -731,6 +734,7 @@ export const PAGES: SnapshotPage[] = [
             ...charts('/api/posture', '/api/risks', '/api/scores/tree'),
             '/api/alerts/suggestions': suggestionList([SUGGESTION], { put_away: [PUT_AWAY] }),
             '/api/otel/conformance': conformance,
+            '/api/coverage/layers': layerCoverage(NOW_NS),
         },
     },
     {
@@ -784,6 +788,7 @@ export const PAGES: SnapshotPage[] = [
         heading: 'Alerts',
         api: {
             '/api/alerts': alertList([OPEN, noticed('exp-1', 42)]),
+            '/api/alerts/expected': EXPECTED,
             '/api/connectors': SIGNOZ,
         },
     },
@@ -1096,13 +1101,27 @@ const failed = new Refusal(500, { error: 'lake query failed' });
  * own.
  */
 export const STATES: SnapshotPage[] = [
+    stateOf('resilience', {
+        name: 'resilience-by-layer',
+        path: '/resilience',
+        shows: 'the coverage by layer',
+        phoneToo: true,
+        open: async (page) => {
+            await page.getByRole('button', { name: /^By layer/ }).click();
+            await expect(page.getByRole('table', { name: 'Coverage by layer' })).toBeVisible();
+        },
+    }),
     {
         name: 'alerts-connect',
         path: '/alerts',
         shows: 'no alert yet',
         phoneToo: true,
         heading: 'Alerts',
-        api: { '/api/alerts': NO_ALERTS, '/api/connectors': NO_CONNECTORS },
+        api: {
+            '/api/alerts': NO_ALERTS,
+            '/api/alerts/expected': NOTHING_EXPECTED,
+            '/api/connectors': NO_CONNECTORS,
+        },
     },
     stateOf('manual', {
         name: 'manual-plans-open',

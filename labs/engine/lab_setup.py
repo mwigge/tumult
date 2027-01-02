@@ -64,10 +64,15 @@ it, and revokes it. The token is never written, so the labs still get no
 token of reviewer. An SLO that is active already is kept, and no token is
 minted, so a second start changes nothing.
 
+It registers one experiment of the demo too, as a user does in their own
+Tumult: demo-postgres.toon. So an alert on that database leads to a suggested
+test from the first minute. Krönika keeps one copy of the same file.
+
 Settings: KRONIKA_URL (the daemon), KRONIKA_ADMIN_TOKEN (its bootstrap
 token), KRONIKA_INGEST_TOKEN (the token of its OTLP routes), LAB_TOKEN_DIR
-(the token volume), DEMO_PASSWORD (the password of each person it makes) and
-LAB_SLO_DIR (the SLO files of the labs).
+(the token volume), DEMO_PASSWORD (the password of each person it makes),
+DEMO_EXPERIMENT_FILE (the experiment it registers) and LAB_SLO_DIR (the SLO
+files of the labs).
 
     python lab_setup.py
     python lab_setup.py --write-traffic SLO_DIR OUT_DIR NOW_S
@@ -170,6 +175,12 @@ def main(args: Sequence[str] = ()) -> None:
             dir_owner=DIRECTORY_OWNER,
         )
         said += tour_token(url, admin_token, token_dir, owner=LAB_OWNER)
+        experiment = os.environ.get("DEMO_EXPERIMENT_FILE", "")
+        said.append(
+            register_experiment(url, admin_token, Path(experiment))
+            if experiment
+            else "registered no experiment: DEMO_EXPERIMENT_FILE names no file"
+        )
         folder = Path(slo_dir)
         said += (
             send_traffic(url, admin_token, ingest_token, folder, int(time.time()))
@@ -624,6 +635,22 @@ def write_traffic(folder: Path, out: Path, now_s: int) -> None:
         for ago in range(TRAFFIC_DAYS, 0, -1):
             path = out / f"{slo.get('id')}.{ago:02d}-days-ago.pb"
             path.write_bytes(day_request(slo, number, ago, now_s, traffic))
+
+
+def register_experiment(url: str, admin_token: str, path: Path) -> str:
+    """Register the experiment in `path` in Krönika, which checks it first; what
+    was done."""
+    step = f"register the experiment {path.name}"
+    client = _Client(url, admin_token)
+    try:
+        toon = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RuntimeError(f"cannot {step}: {exc.strerror}") from exc
+    status, answer = client.request("/api/runs/validate", {"toon": toon})
+    if status != 200 or answer.get("valid") is not True:
+        raise RuntimeError(_refusal(step, status, answer))
+    done = "registered" if answer.get("registered") else "kept"
+    return f"{done} the experiment {path.name}"
 
 
 def save_slos(url: str, admin_token: str, folder: Path) -> list[str]:

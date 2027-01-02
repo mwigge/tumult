@@ -52,6 +52,7 @@ One row per run of an experiment, from its journal.
 | `approved_by` | `VARCHAR` | yes | Who approved the run. The same name as requested_by when the person who asked approved it, outside production. NULL when it needed no approval, and when an admin started it by break-glass. | `root` |
 | `break_glass_by` | `VARCHAR` | yes | The admin who started the run without an approval. | `NULL` |
 | `planned_outages` | `VARCHAR` | yes | What each guard with back_within_s measured, as a JSON list: the guard, how long it gave the target, and after how many seconds it was down and back. NULL when no guard waited for an outage, and on rows stored before schema v43. | `[{"guard":"db-guard","allowed_s":10.0,"down_after_s":1.0,"back_after_s":5.1}]` |
+| `looks` | `VARCHAR` | yes | Where each check that ran looked from, as a JSON list: the step, its layer (black, grey, white or none), and by when the test itself said it. A check without a layer did not say it. An empty list when no check ran. NULL for a run of a Tumult older than 3.2.0, and on rows stored before schema v44. | `[{"step":"checkout-answers","layer":"black"},{"step":"my-script"}]` |
 
 ## `activity_results`
 

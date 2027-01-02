@@ -36,6 +36,7 @@ mod init;
 pub mod install;
 mod k6_imports;
 mod kept;
+pub mod layer;
 mod left_behind;
 mod load_folder;
 mod native;
@@ -670,6 +671,10 @@ impl ActivityExecutor for ProviderExecutor {
 
     fn execute_until(&self, activity: &Activity, stop: &CancellationToken) -> ActivityOutcome {
         self.dispatch(activity, Some(stop))
+    }
+
+    fn layer_of(&self, step: &Activity) -> Option<tumult_core::types::Layer> {
+        layer::layer_of(step, self.plugins())
     }
 
     /// The step of the control is judged as declared; a `process` step then
@@ -1350,6 +1355,7 @@ mod tests {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         };
         let executor = ProviderExecutor::new(allowing(&activity), injected());
         let outcome = executor.execute(&activity);

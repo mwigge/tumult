@@ -318,7 +318,7 @@ fn every_field(secret: &std::path::Path) -> Experiment {
                 "list": ["v", {"k": "v"}],
             }},
             "pause_before_s": 0.0, "pause_after_s": 0.0, "background": false,
-            "label_selector": {"app": "v"},
+            "label_selector": {"app": "v"}, "layer": "grey",
         })
     };
     let steps = serde_json::json!([step(&native), step(&script), step(&process)]);
@@ -601,12 +601,14 @@ fn sets_every_field_of_a_step(activity: &Activity) -> bool {
         pause_after_s,
         background: _,
         label_selector,
+        layer,
     } = activity;
     sets_every_field_of_a_provider(provider)
         && tolerance.is_some()
         && pause_before_s.is_some()
         && pause_after_s.is_some()
         && label_selector.is_some()
+        && layer.is_some()
 }
 
 /// Each field of `provider` is set.

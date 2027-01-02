@@ -45,6 +45,7 @@ probes[1]:
   - name: k6-metrics
     script: drivers/k6-metrics.sh
     description: Capture k6 end-of-test summary metrics
+    layer: black
     programs[2]: "python3?",wc
     arguments[1]:
       - name: k6_results

@@ -131,6 +131,11 @@ Journal SHA-256: e97edc233991dfdebf733d0af92a92e83b29c9710320016b7e814cfc2c80f47
 Ingested into persistent analytics store
 ```
 
+The summary ends with
+[where the checks looked from](read-the-evidence.md#what-the-test-looked-at),
+such as `Looked from: Outside (1 check), Told (1 check)`. When Tumult can not
+know it for a check, a line names the check and says what to add to the step.
+
 A load that measured no request prints `no requests measured` in place
 of its numbers. A load that a guard or an interrupt ended early adds
 `cut before its planned end`.
@@ -246,13 +251,22 @@ Programs: WARNING, a run on this machine is refused: the function tumult-loadtes
 `tumult run`, also in a dry run, and `tumult gameday run` refuse it, before
 the first step of the run or of the first experiment of the day.
 
+It also says [where the checks look from](experiment-format.md#where-a-probe-looks-from).
+This is advice, and the file still passes:
+
+```text
+Looks from: Told (1 check)
+  No check looks from outside, as a user does: a health page is what the service says about itself. Add a check of a page or a request that a user makes
+```
+
 ## tumult discover
 
 `tumult discover [--plugin <PLUGIN>]` lists the script plugins a run may
 use and the native plugins built into the binary, with their actions and
 probes.
 `--plugin` shows one plugin in detail, with the description of each script
-action and probe. A name it does not know gets the list of known names.
+action and probe, and [where each probe looks from](experiment-format.md#where-a-probe-looks-from):
+`[Outside]`, `[Told]`, `[Inside]`, `[Nothing]` or `[Not said]`. A name it does not know gets the list of known names.
 
 ```bash
 tumult discover --plugin tumult-http
@@ -363,7 +377,12 @@ in [What the summary counts](../regulatory-mapping.md#what-the-summary-counts).
 ![The HTML report of one run](../images/3.0/screenshots/report-html.png)
 
 The HTML report is one file with every table and up to five charts, and
-needs no network. In a chart, `✓`, `×` or `–` stands before the name of what
+needs no network. Its tables have a column for
+[where each check looked from](../concepts/where-the-test-looked-from.md).
+
+![The part What this test looked at of the HTML report: where the checks looked from, and that the report knows the checks only](../images/3.2.0/screenshots/report-looked-from.png)
+
+In a chart, `✓`, `×` or `–` stands before the name of what
 succeeded, failed or was skipped, and a legend says so. Its header names the target system and the environment
 of the run, when the definition declares them. `pdf` writes the HTML and
 prints how to turn it into a PDF. `junit` has one test case per step, per
@@ -498,7 +517,7 @@ has is skipped, and each pair of files is committed only when both load.
 restores nothing:
 
 ```text
-the backup holds a lake at schema v44, newer than this build supports (v43); restore it with the build that made it, or a later one
+the backup holds a lake at schema v45, newer than this build supports (v44); restore it with the build that made it, or a later one
 ```
 
 An older backup restores. The first open of the restored lake copies it and

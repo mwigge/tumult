@@ -13,12 +13,14 @@
 //!
 //! Split by feature area: `registry` (registry reads + validate),
 //! `plan` (dry-run + scope summary), `control` (create/stop/stop-all),
-//! `read` (list/detail/audit_verify), `runnable` (what the queue can run).
+//! `read` (list/detail/audit_verify), `reads` (the secrets of a test),
+//! `runnable` (what the queue can run).
 
 mod aims;
 mod control;
 mod plan;
 mod read;
+mod reads;
 mod registry;
 mod runnable;
 
@@ -36,7 +38,8 @@ pub use control::{create, retry_rollback, stop, stop_all, CreateRunRequest};
 pub(crate) use plan::plan_to_bind;
 pub use plan::{dry_run, DryRunRequest};
 pub use read::{audit_verify, detail, list, ListParams};
-pub(crate) use registry::checked;
+pub(crate) use reads::{secrets_read, to_do_first};
+pub(crate) use registry::{checked, checked_unread};
 pub use registry::{registry_detail, registry_list, validate, ValidateRequest};
 pub(crate) use runnable::require_runnable;
 

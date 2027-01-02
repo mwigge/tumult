@@ -46,6 +46,8 @@ tempfile.workspace = true
 # Finds the shipped plugin scripts, to check what the catalog names.
 # The tests find their stand-in programs, never a real program of the machine.
 tumult-plugin = { path = "../tumult-plugin", features = ["test-programs"] }
+# Reads the example rules of `examples/alerts`.
+serde_yaml = { workspace = true }
 async-trait.workspace = true
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 # Captures what a request logs (`logging::testing`).

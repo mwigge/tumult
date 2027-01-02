@@ -54,6 +54,7 @@ fn script_activity(
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     }
 }
 

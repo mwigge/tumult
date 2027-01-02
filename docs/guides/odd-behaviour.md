@@ -11,7 +11,8 @@ summary: "See which services behave in an odd way or will reach a limit, and rea
 A service often gets slow before it breaks. When Tumult is
 [connected to your tool](../operate/connect-your-tools.md), it compares each
 hour with the same hour of the weeks before. The page **Metrics** says
-which service is not as usual, and which one will reach its limit.
+which service is not as usual, and which one will reach its limit. The page
+**Alerts** names the test to run before that.
 
 After an incident, Tumult reads your post-mortem with you and says which test
 is missing.
@@ -19,12 +20,13 @@ is missing.
 ```mermaid
 flowchart TD
     accTitle: From numbers and a post-mortem to a test
-    accDescr: The connector brings hourly numbers of each service. Tumult compares each hour with the same hour of the weeks before, and shows what is odd with a run of the same time beside it. It also forecasts seven days and compares them with the threshold of an SLO. From a post-mortem, a table of words proposes a symptom, a person confirms it, and Tumult says which test is missing.
+    accDescr: The connector brings hourly numbers of each service. Tumult compares each hour with the same hour of the weeks before, and shows what is odd with a run of the same time beside it. It also forecasts seven days and compares them with the threshold of an SLO. A service that will reach it gets a test to run before that day. From a post-mortem, a table of words proposes a symptom, a person confirms it, and Tumult says which test is missing.
     C[Hourly numbers<br/>of your tool] --> U{Like the same hour<br/>of the weeks before?}
     U -->|no| O[Odd, with the runs<br/>of the same time]
     C --> F[Next 7 days,<br/>with a range]
     F --> L{Past the threshold<br/>of an SLO?}
     L -->|yes| R[Will reach its limit]
+    R --> N[The test to run<br/>before that day]
     P[Post-mortem] --> W[Words propose<br/>a symptom]
     W --> H{A person says yes?}
     H -->|yes| M[The missing test]
@@ -134,6 +136,42 @@ Each value has a range that is made to hold 8 of 10 days.
 | is past its limit | The slowest hour of yesterday was past it |
 | is expected to reach | The expected value is past it, around that day |
 | can reach | Only the upper end of the range is. This is only in the table of all series |
+
+### The test to run before that
+
+Each service that **is expected to reach** its limit is also on the page
+**Alerts**, in the panel **Expected in the next 7 days**, the soonest first.
+
+![The panel Expected in the next 7 days on the page Alerts: which service is expected to reach its limit, and when. This one is made up for the demo, so it offers no test](../images/3.2.0/screenshots/alerts-expected.png)
+
+| The service | What the row offers |
+|---|---|
+| A registered experiment has it as its target | The test that an alert about [slow answers](alert-to-test.md#symptoms-and-tests) leads to: **See the test** |
+| Such a test ran before | Its experiments, to run it again before that day |
+| Tumult does not know it, or has no test for its kind | Why, and what to do |
+| It is made up for the demo | No test: there is no real service |
+
+Example: `orders-db` has an SLO of 475 ms and gets 10 ms slower each day. The row
+says that it is expected to reach 475 ms around Wednesday, and offers to run a
+slow query in it for a few seconds. So you see today whether it copes.
+
+A forecast is not an alert. It starts no test, sends no message and opens no
+incident. Tumult works it out each time you open the page, so it goes away by
+itself when the numbers no longer say it.
+
+### How sure a warning is
+
+Measured on made-up numbers, 300 services of each kind:
+
+| The service | Warned | Not warned |
+|---|---|---|
+| Gets slower, and will be twice as slow after two weeks | 206 | 94 |
+| Stays as it is | **0 wrong warnings** | 300 |
+
+- It is not measured on real numbers yet. Yours can differ.
+- It misses about one of three. **No warning does not mean that all is well.**
+- It cannot foresee a jump, such as the one after a bad release.
+- A service without a [limit](#turn-it-on) is never in the panel.
 
 ## Read the cause from a post-mortem
 

@@ -284,7 +284,7 @@ breaks the glass.
 | Route | Role | What it does |
 |---|---|---|
 | `GET /api/candidates` | viewer | The faults worth a run on the targets of the registered definitions, the most urgent first, in the environments of the caller. Query: `env`, `limit` (1 to 50, 10 by default). See [How Tumult suggests an experiment](../concepts/suggested-experiments.md). |
-| `GET /api/candidates/{id}` | viewer | One of them as its draft would be: its text, its reasons with the `summary`, its tier, and the `drafts` that were made of it. It keeps nothing. |
+| `GET /api/candidates/{id}` | viewer | One of them as its draft would be: its text, its reasons with the `summary`, its tier, the secrets it `reads`, and the `drafts` that were made of it. It keeps nothing. |
 | `GET /api/backlog` | viewer | Each draft with its candidate, its runs, the open risks that rest on them and the re-test, the newest first. Query: `env`, `target`, `draft`, `candidate`, `run` (its id or that of its evidence), `risk`, `limit` (1 to 100, 20 by default). See [What came of a draft](#what-came-of-a-draft). |
 | `POST /api/drafts` | operator | Make a draft of a candidate. It passes the checks of `validate`, starts nothing and approves nothing. See [Drafts](#drafts). |
 | `GET /api/drafts/{id}` | viewer | One draft: its text, its reasons, its versions, what a person has to do, and what came of it. Query: `version`; without it, the version asked for last. An unknown version is a 404. |
@@ -331,6 +331,7 @@ breaks the glass.
 | Where may it run? | In its own environment only. Elsewhere it is a 422 |
 | Which tier? | T3 until an admin [binds](../guides/execution-bindings.md) it. Then the tier of its shape |
 | How many? | 50 a user in 24 hours, and 64 kB each. A new version counts, and so does asking for an older value again. More is a 409 |
+| Which secrets does it read? | `reads` has each one: `secret`, `from` (`variable` or `file`), its `name`, and `listed`, whether the tool policy lists it. `says` and `what_to_do` are the words of the page. It never says whether the variable is set. The candidates and the suggestions from alerts have it too |
 | What when the daemon would not run it? | A 200 with `valid: false` and each refusal, as `validate` answers. Nothing is kept |
 
 #### What came of a draft
@@ -380,7 +381,7 @@ flowchart LR
 |---|---|---|
 | `GET /api/overview` | viewer | The cards and charts of the Overview. Query: `range`. |
 | `GET /api/experiments` | viewer | The runs in the lake, newest first. Query: `range`, `outcome`, `target`, `fault`, `q`, `name`, `slo`, `env`. `env` keeps one environment, one of yours, else 403. `slo` keeps the runs whose objectives named that SLO, and no manual record. At most the newest 500 that match. |
-| `GET /api/experiments/{id}` | viewer | One run: its spans, logs, metric points and journal. Each entry of `evidence.slos` has `band_at_start`: the band of the test advice of the SLO when the run started, `null` when the run kept none. |
+| `GET /api/experiments/{id}` | viewer | One run: its spans, logs, metric points and journal. Each entry of `evidence.slos` has `band_at_start`: the band of the test advice of the SLO when the run started, `null` when the run kept none. `looks` stands beside `evidence`: see [the fields of `looks`](#what-a-run-looked-at). |
 | `GET /api/experiments/windows` | viewer | The start, the end and the environment of the runs in a time window. Query: `from`, `to`. |
 | `GET /api/dimensions` | viewer | The values the filters offer. |
 | `POST /api/import/journal` | operator | Store a journal, as `tumult run` does with `TUMULT_DAEMON_URL`. The id of a run of the daemon itself is a 409. |
@@ -412,6 +413,18 @@ flowchart LR
 | `GET /api/entities/{key}/history` | viewer | The stored rows of one entity. |
 | `DELETE /api/entities` | admin | Remove the entities of one environment, with their history. |
 
+#### What a run looked at
+
+`looks` of `GET /api/experiments/{id}`:
+
+| Field | Meaning |
+|---|---|
+| `checks` | Each check that ran, [as the journal has it](../guides/execution-flow.md#where-the-checks-looked-from). `null` for a run older than 3.2.0, and for one the lake has no journal of |
+| `load` | Whether a load test used the target. It looks from outside |
+| `signals` | What the lake has of the `target` in its `environment`, from the start to the end of the run: how many `spans`, `logs` and `metrics` (points). Counted now, so it can grow while late signals arrive. Only of environments you may see, and never what Tumult itself sent. `null` when the test names no target |
+| `gaps` | The gaps of the target today, as [the coverage by layer](#from-where-a-service-was-looked-at) has them. Empty for a run older than 30 days. `nothing_says_why` is only on a run that failed |
+| `acts_on` | Each action of the method that ran: its `step`, its `function` and the `place` it acts on, such as `container`. They come from the trace of the run, and from its plan when it started in Krönika. Both are `null` for a program of yours, and when there is no trace and no plan. A wait is not in it |
+
 ### Star Map, scores and risks
 
 | Route | Role | What it does |
@@ -428,11 +441,13 @@ flowchart LR
 | `POST /api/risks/{id}/suppress` | operator | Accept a finding for a while. |
 | `POST /api/risks/{id}/recommend` | operator | Turn a finding into a draft that fits its target, or the experiment to run again, and an autopilot candidate. |
 | `GET /api/posture` | viewer | The resilience score, the risk summary and the top findings. Query: `env`. |
+| `GET /api/coverage/layers` | viewer | From where each tested service was looked at in the last 30 days, and the gaps. Query: `env`. See [the fields](#from-where-a-service-was-looked-at). |
 | `GET /api/dr` | viewer | The DR register and the DR tests. See [Disaster recovery](kronika-recovery.md#disaster-recovery). |
 | `GET /api/changes` | viewer | The recorded changes of services, newest first. Query: `service`, `environment`, `from`, `to` (unix nanoseconds, both included), `limit` (100, at most 1000). `truncated` says more match. |
 | `POST /api/changes` | operator | Record a change of a service, such as a new version deployed. See [`tumult change`](../guides/cli-reference.md#tumult-change). |
 | `GET /api/alerts` | viewer | The [alerts](../guides/receive-alerts.md) of other tools, the one that started last first, each with the `run` it was noticed in. `state` of an alert is `open`, `past`, or `unknown` when [no connector reads it any more](../operate/what-connectors-read.md#when-an-alert-ends): it was open at `confirmed_ns`, and nobody can tell if it ended. Query: `state` (`open`, or `past` for every other one), `environment`, `service`, `source` (`alertmanager`, `grafana`, `signoz` or `dynatrace`), `range` (an open alert is listed whenever it started), `run`, `limit` (100, at most 1000). `sent`, what the source sent, is `null` for a viewer. `receiver` has the `state` and `last_notice_ns` of the receiver. `test` says whether an alert that came during no run leads to a [test](../guides/alert-to-test.md) (`can_make`, `suggestion`, `candidate`, `summary`), and else `why_not` and `what_to_do`. `truncated` says more match. |
 | `GET /api/alerts/suggestions` | viewer | The [tests that alerts and incidents lead to](../guides/alert-to-test.md), the newest first, at most 20 of the `total`. Each has its `alerts` (how many, when, `names`, which are text from outside, and `incidents`) and its `test` with a `summary` of what it does and the `candidate` for `GET /api/candidates/{id}` and `POST /api/drafts`. `put_away` lists the ones a person put away. Query: `environment`. |
+| `GET /api/alerts/expected` | viewer | The services that are [expected to pass their limit](../guides/odd-behaviour.md#the-test-to-run-before-that) in 7 days, the soonest first. Query: `environment`, `service`. Each of `expected` is a row of `ahead` of `GET /api/odd-behaviour` with a `test`: `can_make` with its `candidate` and `summary`, or `why_not` and `what_to_do`, and `run_again` when a run did it already. `with_limit`, `without_limit` and `past` count the services with a forecast. `has_hours` says whether a tool sent hourly numbers. |
 | `POST /api/alerts/suggestions/{id}/put-away` | operator | Put a suggestion away with a reason. It comes back when it happens again. |
 | `POST /api/alerts/alertmanager` | viewer | Take the alerts of Alertmanager or Grafana. Only a [token for alerts](#a-token-for-alerts) opens it. Busy is a 503 with `Retry-After`. |
 | `GET /api/connectors` | viewer | How each [connector](../operate/what-connectors-read.md#watch-a-connector) of your environments is: `file` (`none`, `taken` or `not_taken`), and each connector with its `state` (`unknown`, `degraded`, `up`) and its `feeds`: `read_to_ns`, `last_good_ns`, `next_try_ns`, `facts`, `note`. `problem` says why a feed fails, for Operator and up. No address and no key is in it. |
@@ -450,6 +465,21 @@ flowchart LR
 | `POST /api/org` | admin | Check an org file and put it in force at once. The body is the YAML file. The answer has the counts and the `warnings` of the check. |
 | `POST /api/topology` | admin | Check a topology file and put it in place of what its source declared, at once. Query: `source` (default `file`). The body is the TOML file of `tumult topology import`. The answer has the `source` and the counts of `services` and `dependencies`. A file over 2 MiB gets `413`. A caller with environment scopes gets `403`. |
 | `DELETE /api/topology/sources/{source}` | admin | Take away what one source declared. The answer has the `source` and the counts of what is gone. A source that declares nothing gets `404`. A caller with environment scopes gets `403`. |
+
+#### From where a service was looked at
+
+`GET /api/coverage/layers` gives `days` (30), `as_of_ns` and `targets`, those
+with most gaps first. Each target has its `target` and `environment`, and:
+
+| Field | Meaning |
+|---|---|
+| `places` | Three: `layer` `black` (outside), `grey` (told) and `white` (inside), each with its `state` |
+| `state` | `checked`, `recorded`, `stale` (the last check is older), `gap`, `not_said`, `not_recorded` or `none`. See [what each means](../guides/read-the-evidence.md#from-where-each-service-was-looked-at) |
+| `checked_ns`, `recorded_ns` | When the last run with such a check started, and when the last signal came. `null` when there is none |
+| `gaps` | Each with its `rule` (`never_from_outside` or `nothing_says_why`), a `text`, `what_to_do` and the `guide` that shows how |
+
+Only your environments are in it. A signal that names no environment is then
+left out.
 
 #### The test of a finding
 

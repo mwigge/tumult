@@ -211,6 +211,7 @@ mod tests {
                             name: "is-up".into(),
                             script: PathBuf::from("probes/is-up.sh"),
                             description: "a probe of the test".into(),
+                            layer: None,
                             arguments: Vec::new(),
                             programs: Vec::new(),
                             on_a_service: crate::manifest::OnAService::default(),

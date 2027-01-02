@@ -1,0 +1,233 @@
+# What the rules of prometheus-rules.yml catch, and what they miss. Every
+# reading here is made up. The limit is 250 ms and the early line 200 ms.
+#
+#   promtool test rules prometheus-rules.test.yml
+#
+# "0.12x59" is 60 readings of 120 ms, one a minute. "0.12+0.001x160" climbs by
+# 1 ms a minute. Most tests give the readings of 5 % themselves. The last ones
+# begin at the metric.
+rule_files:
+  - prometheus-rules.yml
+evaluation_interval: 1m
+
+tests:
+  - name: a calm service gives no alert
+    input_series:
+      - series: 'service:http_server_request_duration_seconds:p95{service="checkout"}'
+        values: '0.12+0.001x9 0.13-0.001x9 0.12+0.001x9 0.13-0.001x9 0.12+0.001x9 0.13-0.001x9 0.12+0.001x9 0.13-0.001x9 0.12+0.001x9 0.13-0.001x9'
+    promql_expr_test:
+      - expr: max_over_time(ALERTS[99m])
+        eval_time: 99m
+        exp_samples: []
+
+  # It passes the early line after minute 140 and the limit after minute 190.
+  - name: a slow climb is said early by both, and the early line is first
+    input_series:
+      - series: 'service:http_server_request_duration_seconds:p95{service="checkout"}'
+        values: '0.12x59 0.12+0.001x160'
+    alert_rule_test:
+      - alertname: HttpSlowPastEarlyLine
+        eval_time: 150m
+        exp_alerts:
+          - exp_labels: {service: checkout, severity: warning, tumult_symptom: slow}
+            exp_annotations:
+              summary: "checkout is slower than usual: it is past its early line"
+              description: "The slowest 5 % of its answers now take 210ms or more. Look at it before it reaches the limit."
+      - alertname: HttpSlowLimitExpected
+        eval_time: 165m
+        exp_alerts:
+          - exp_labels: {service: checkout, severity: info, tumult_symptom: slow}
+            exp_annotations:
+              summary: "checkout is expected to pass its limit within 30 minutes, if it goes on like this"
+              description: "It is not past the limit yet. Straight lines through the last 15 and the last 60 minutes both pass it. The line of 15 minutes is at 255ms in 30 minutes. The climb may also stop."
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 140m
+        exp_samples: []
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 155m
+        exp_samples:
+          - {labels: '{alertname="HttpSlowPastEarlyLine"}', value: 1}
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 185m
+        exp_samples:
+          - {labels: '{alertname="HttpSlowPastEarlyLine"}', value: 1}
+          - {labels: '{alertname="HttpSlowLimitExpected"}', value: 1}
+      # Past the limit, the prediction ends after its 10 minutes.
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 205m
+        exp_samples:
+          - {labels: '{alertname="HttpSlowPastEarlyLine"}', value: 1}
+          - {labels: '{alertname="HttpSlowPastLimit"}', value: 1}
+
+  # From 120 to 250 ms in 13 minutes: the limit is passed after minute 73.
+  - name: a fast climb is missed by every rule until it is past the limit
+    input_series:
+      - series: 'service:http_server_request_duration_seconds:p95{service="checkout"}'
+        values: '0.12x59 0.119+0.01x17'
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 73m
+        exp_samples: []
+      - expr: max_over_time(ALERTS{alertname="HttpSlowLimitExpected"}[77m])
+        eval_time: 77m
+        exp_samples: []
+
+  - name: a jump is said 5 minutes after, and never before
+    input_series:
+      - series: 'service:http_server_request_duration_seconds:p95{service="checkout"}'
+        values: '0.12x59 0.4x40'
+    alert_rule_test:
+      - alertname: HttpSlowPastLimit
+        eval_time: 66m
+        exp_alerts:
+          - exp_labels: {service: checkout, severity: critical, tumult_symptom: slow}
+            exp_annotations:
+              summary: "checkout is past its limit: it answers too slowly"
+              description: "The slowest 5 % of its answers now take 400ms or more, and were past the limit for 5 minutes. Look at what changed just before."
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 63m
+        exp_samples: []
+      - expr: max_over_time(ALERTS{alertname="HttpSlowLimitExpected"}[99m])
+        eval_time: 99m
+        exp_samples: []
+
+  - name: a jump that goes back after 4 minutes gives no alert
+    input_series:
+      - series: 'service:http_server_request_duration_seconds:p95{service="checkout"}'
+        values: '0.12x59 0.4x3 0.12x60'
+    promql_expr_test:
+      - expr: max_over_time(ALERTS{alertstate="firing"}[124m])
+        eval_time: 124m
+        exp_samples: []
+
+  - name: a jump that goes back after 10 minutes is said, and is no prediction
+    input_series:
+      - series: 'service:http_server_request_duration_seconds:p95{service="checkout"}'
+        values: '0.12x59 0.4x9 0.12x60'
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 68m
+        exp_samples:
+          - {labels: '{alertname="HttpSlowPastEarlyLine"}', value: 1}
+          - {labels: '{alertname="HttpSlowPastLimit"}', value: 1}
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 72m
+        exp_samples: []
+      - expr: max_over_time(ALERTS{alertname="HttpSlowLimitExpected"}[130m])
+        eval_time: 130m
+        exp_samples: []
+
+  - name: a climb that stops half way to the limit gives no alert
+    input_series:
+      - series: 'service:http_server_request_duration_seconds:p95{service="checkout"}'
+        values: '0.12x59 0.12+0.002x32 0.185x80'
+    promql_expr_test:
+      - expr: max_over_time(ALERTS[170m])
+        eval_time: 170m
+        exp_samples: []
+
+  # WRONG: the limit is never passed. The early line stays on, the prediction
+  # goes away again.
+  - name: a climb that stops just under the limit gives a wrong prediction
+    input_series:
+      - series: 'service:http_server_request_duration_seconds:p95{service="checkout"}'
+        values: '0.12x59 0.12+0.002x55 0.23x80'
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 115m
+        exp_samples:
+          - {labels: '{alertname="HttpSlowPastEarlyLine"}', value: 1}
+          - {labels: '{alertname="HttpSlowLimitExpected"}', value: 1}
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 150m
+        exp_samples:
+          - {labels: '{alertname="HttpSlowPastEarlyLine"}', value: 1}
+
+  # WRONG: a jump looks like a climb for some minutes.
+  - name: a jump that stays just under the limit gives a wrong prediction
+    input_series:
+      - series: 'service:http_server_request_duration_seconds:p95{service="checkout"}'
+        values: '0.12x59 0.23x80'
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 75m
+        exp_samples:
+          - {labels: '{alertname="HttpSlowPastEarlyLine"}', value: 1}
+          - {labels: '{alertname="HttpSlowLimitExpected"}', value: 1}
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 95m
+        exp_samples:
+          - {labels: '{alertname="HttpSlowPastEarlyLine"}', value: 1}
+
+  - name: a prediction waits for 45 readings
+    input_series:
+      - series: 'service:http_server_request_duration_seconds:p95{service="checkout"}'
+        values: '0.12+0.002x60'
+    promql_expr_test:
+      - expr: ALERTS{alertname="HttpSlowLimitExpected"}
+        eval_time: 42m
+        exp_samples: []
+      - expr: count by (alertname) (ALERTS{alertname="HttpSlowLimitExpected", alertstate="firing"})
+        eval_time: 47m
+        exp_samples:
+          - {labels: '{alertname="HttpSlowLimitExpected"}', value: 1}
+
+  - name: a service with no limit gives no alert
+    input_series:
+      - series: 'service:http_server_request_duration_seconds:p95{service="orders"}'
+        values: '5x90'
+    promql_expr_test:
+      - expr: max_over_time(ALERTS[90m])
+        eval_time: 90m
+        exp_samples: []
+
+  # From the metric on. Two instances, 100 requests a minute: 90 under 100 ms
+  # and 10 from 100 to 250 ms, so the slowest 5 % begin at 175 ms.
+  - name: the metric gives one reading for each service, named without its namespace
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{job="shop/checkout", instance="a", le="0.1"}'
+        values: '0+45x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="shop/checkout", instance="a", le="0.25"}'
+        values: '0+50x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="shop/checkout", instance="a", le="+Inf"}'
+        values: '0+50x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="shop/checkout", instance="b", le="0.1"}'
+        values: '0+45x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="shop/checkout", instance="b", le="0.25"}'
+        values: '0+50x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="shop/checkout", instance="b", le="+Inf"}'
+        values: '0+50x20'
+    promql_expr_test:
+      - expr: round(1000 * service:http_server_request_duration_seconds:p95)
+        eval_time: 20m
+        exp_samples:
+          - {labels: '{service="checkout"}', value: 175}
+
+  # WRONG: each answer may take 110 ms. Prometheus knows only that all are
+  # between its steps of 100 and 250 ms, and reads 242.5 ms.
+  - name: steps that are too wide make a calm service look slow
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{job="checkout", le="0.1"}'
+        values: '0+0x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="checkout", le="0.25"}'
+        values: '0+100x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="checkout", le="+Inf"}'
+        values: '0+100x20'
+    promql_expr_test:
+      - expr: count by (alertname, service) (ALERTS{alertstate="firing"})
+        eval_time: 20m
+        exp_samples:
+          - {labels: '{alertname="HttpSlowPastEarlyLine", service="checkout"}', value: 1}
+
+  - name: a service with no requests gives no reading and no alert
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{job="checkout", le="0.25"}'
+        values: '100x20'
+      - series: 'http_server_request_duration_seconds_bucket{job="checkout", le="+Inf"}'
+        values: '100x20'
+    promql_expr_test:
+      - expr: '{__name__=~"ALERTS|service:http_server_request_duration_seconds:p95"}'
+        eval_time: 20m
+        exp_samples: []

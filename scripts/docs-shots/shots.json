@@ -94,6 +94,16 @@
    "name": "forecast",
    "stack": "demo",
    "data": "The demo with the forecast service on, as docs/guides/turn-on-timestral.md says, after an hour of traffic. For metrics-forecast-built-in the service is off, and for metrics-service-away it was stopped a moment ago."
+  },
+  {
+   "name": "layers",
+   "stack": "demo",
+   "data": "A new demo with its seed, and then the steps of docs/guides/add-an-outside-check.md, by hand: outside-check-gap after step 3, and the others after step 5."
+  },
+  {
+   "name": "secret",
+   "stack": "demo",
+   "data": "The demo with an alert DemoPostgresSlow of the symptom slow on demo-postgres, sent as docs/guides/alert-to-passed-test.md says. For suggested-test-not-listed, tumultd runs with a tool policy without env_names."
   }
  ],
  "shots": [
@@ -1857,6 +1867,20 @@
    ]
   },
   {
+   "name": "starmap-entities-sources",
+   "file_in_docs": "docs/images/3.2.0/screenshots/starmap-entities-sources.png",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
+   "name": "starmap-host-sources",
+   "file_in_docs": "docs/images/3.2.0/screenshots/starmap-host-sources.png",
+   "group": "mock",
+   "by": "mock",
+   "script": "web/docs-shots/star-map-data.spec.ts"
+  },
+  {
    "name": "dora-history",
    "group": "mock",
    "by": "mock",
@@ -1943,6 +1967,7 @@
   {
    "name": "starmap-entities",
    "group": "mock",
+   "old": "The page of 3.1.0 shows the drawer of its time. The new one is starmap-entities-sources.",
    "by": "mock",
    "script": "web/docs-shots/star-map-data.spec.ts"
   },
@@ -1955,6 +1980,7 @@
   {
    "name": "starmap-host",
    "group": "mock",
+   "old": "The page of 3.1.0 shows the drawer of its time. The new one is starmap-host-sources.",
    "by": "mock",
    "script": "web/docs-shots/star-map-data.spec.ts"
   },
@@ -4253,6 +4279,168 @@
    "crop": "[data-testid=attention]",
    "shows": [
     "[data-testid=attention]"
+   ]
+  },
+  {
+   "name": "author-looks-from",
+   "file_in_docs": "docs/images/3.2.0/screenshots/author-looks-from.png",
+   "group": "docs",
+   "route": "/author",
+   "height": 1000,
+   "steps": [
+    {
+     "fill": [
+      "input[type=search]",
+      "tumult-db-postgres"
+     ]
+    }
+   ],
+   "shows": [
+    "[data-testid=layer-legend]",
+    "th:text-is(\"Looks from\")"
+   ]
+  },
+  {
+   "name": "report-looked-from",
+   "file_in_docs": "docs/images/3.2.0/screenshots/report-looked-from.png",
+   "group": "docs",
+   "file": "report.html",
+   "crop": "section:has(h2:text-is(\"What this test looked at\"))",
+   "shows": [
+    "h2:text-is(\"What this test looked at\")"
+   ]
+  },
+  {
+   "name": "alerts-expected",
+   "file_in_docs": "docs/images/3.2.0/screenshots/alerts-expected.png",
+   "group": "docs",
+   "route": "/alerts",
+   "crop": "[data-testid=expected-limits]",
+   "shows": [
+    "[data-testid=expected-limit]"
+   ]
+  },
+  {
+   "name": "outside-check-gap",
+   "file_in_docs": "docs/images/3.2.0/screenshots/outside-check-gap.png",
+   "group": "layers",
+   "route": "/resilience",
+   "steps": [
+    {
+     "click": "text=By layer"
+    }
+   ],
+   "crop": "[data-testid=by-layer]",
+   "shows": [
+    "[data-testid=layer-gaps]",
+    "text=my-shop"
+   ],
+   "made": [
+    "my-shop"
+   ]
+  },
+  {
+   "name": "run-looked-at",
+   "file_in_docs": "docs/images/3.2.0/screenshots/run-looked-at.png",
+   "group": "layers",
+   "route": "/runs",
+   "steps": [
+    {
+     "click": "a:has-text(\"My shop, asked for its orders\")"
+    },
+    {
+     "waitFor": "[data-testid=run-looks]"
+    }
+   ],
+   "crop": "[data-testid=run-looks]",
+   "shows": [
+    "[data-testid=looks-acts-on]"
+   ],
+   "made": [
+    "My shop, asked for its orders"
+   ]
+  },
+  {
+   "name": "resilience-by-layer",
+   "file_in_docs": "docs/images/3.2.0/screenshots/resilience-by-layer.png",
+   "group": "layers",
+   "route": "/resilience",
+   "steps": [
+    {
+     "click": "text=By layer"
+    }
+   ],
+   "crop": "[data-testid=by-layer]",
+   "shows": [
+    "[data-testid=layer-gaps]"
+   ]
+  },
+  {
+   "name": "starmap-layers",
+   "file_in_docs": "docs/images/3.2.0/screenshots/starmap-layers.png",
+   "group": "layers",
+   "route": "/starmap?lens=layers",
+   "height": 1400,
+   "shows": [
+    "[data-testid=starmap-layer-key]"
+   ]
+  },
+  {
+   "name": "starmap-layer-gap",
+   "file_in_docs": "docs/images/3.2.0/screenshots/starmap-layer-gap.png",
+   "group": "layers",
+   "route": "/starmap?lens=layers&focus=sys%3Ademo%2Fmessage-queue&sel=sys%3Ademo%2Fmessage-queue",
+   "crop": "[data-testid=starmap-drawer]",
+   "shows": [
+    "h3:text-is(\"How we see it\")",
+    "[data-testid=layer-gaps]"
+   ]
+  },
+  {
+   "name": "suggested-test-secret",
+   "file_in_docs": "docs/images/3.2.0/screenshots/suggested-test-secret.png",
+   "group": "secret",
+   "route": "/resilience",
+   "made": [
+    "Run one query on demo-postgres"
+   ],
+   "height": 1060,
+   "steps": [
+    {
+     "click": "[data-testid=alert-suggestions] li:has-text(\"Run one query on demo-postgres\") a:text-is(\"See the test\")"
+    },
+    {
+     "waitFor": "[data-testid=draft-why]"
+    }
+   ],
+   "shows": [
+    "[data-testid=draft-start]",
+    "[data-testid=draft-reads]"
+   ]
+  },
+  {
+   "name": "suggested-test-not-listed",
+   "file_in_docs": "docs/images/3.2.0/screenshots/suggested-test-not-listed.png",
+   "group": "secret",
+   "route": "/resilience",
+   "made": [
+    "Run one query on demo-postgres"
+   ],
+   "height": 1060,
+   "may": [
+    "error"
+   ],
+   "steps": [
+    {
+     "click": "[data-testid=alert-suggestions] li:has-text(\"Run one query on demo-postgres\") a:text-is(\"See the test\")"
+    },
+    {
+     "waitFor": "[data-testid=draft-why]"
+    }
+   ],
+   "shows": [
+    "text=This test cannot start yet.",
+    "[data-testid=draft-reads]"
    ]
   }
  ]

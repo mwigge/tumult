@@ -18,6 +18,7 @@ use super::EngineError;
 /// Returns [`EngineError::EmptyMethod`] if the method contains no steps.
 /// Returns [`EngineError::EmptyHypothesisProbes`] if the hypothesis has no probes.
 /// Returns [`EngineError::InvalidRegex`] if a regex tolerance pattern fails to compile.
+/// Returns [`EngineError::LayerOnAnAction`] if a step that acts has a `layer`.
 /// Returns [`EngineError::InvalidToleranceBounds`] if a range tolerance has lower > upper.
 /// Returns [`EngineError::InvalidMaxConcurrentFaults`] if `max_concurrent_faults` is 0.
 /// Returns [`EngineError::InvalidScriptProvider`] if a script provider's plugin or
@@ -74,6 +75,7 @@ use super::EngineError;
 ///         pause_after_s: None,
 ///         background: false,
 ///         label_selector: None,
+///         layer: None,
 ///     }],
 ///     rollbacks: vec![],
 ///     rollbacks_only_after_method: false,
@@ -194,6 +196,16 @@ pub fn validate_experiment(experiment: &Experiment) -> Result<(), EngineError> {
     for control in &experiment.controls {
         validate_script_provider(&control.name, &control.provider)?;
         validate_timeout(&format!("control '{}'", control.name), &control.provider)?;
+    }
+
+    // A step of the steady state is a check, also when its file calls it an
+    // action, so it may say where it looks from.
+    for activity in experiment.method.iter().chain(&experiment.rollbacks) {
+        if activity.layer.is_some() && activity.activity_type == ActivityType::Action {
+            return Err(EngineError::LayerOnAnAction {
+                activity: activity.name.clone(),
+            });
+        }
     }
 
     // Validate all regex tolerance patterns compile, and every script

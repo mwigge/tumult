@@ -2296,6 +2296,15 @@ CREATE TABLE IF NOT EXISTS incident_texts (
 -- Like the DDL of step 26, the statement is IF NOT EXISTS.
 ALTER TABLE experiments ADD COLUMN IF NOT EXISTS planned_outages VARCHAR;
 
+-- tumult-lake/migrations/V44__looks.sql
+-- Step 44: a run keeps where each of its checks looked from. experiments.looks
+-- is a JSON list of {step, layer, by}: layer is black, grey, white or none, and
+-- is left out for a check that does not say it; by is step when the author of
+-- the test said it. An empty list is a run whose checks did not run. NULL on
+-- the rows stored before this step and on a run of an older Tumult.
+-- Like the DDL of step 26, the statement is IF NOT EXISTS.
+ALTER TABLE experiments ADD COLUMN IF NOT EXISTS looks VARCHAR;
+
 -- tumult-lake/src/sql/alerts.rs:NOTE_ALERT
 UPDATE alert_events SET
     resolved_at_ns = $1,
@@ -5821,7 +5830,7 @@ INSERT INTO experiments (experiment_id, status)
                  WHERE NOT EXISTS (SELECT 1 FROM experiments cur WHERE cur.experiment_id IS NOT DISTINCT FROM src.experiment_id);
 
 -- tumult-lake/src/duckdb_store/maintenance.rs:select_of(&experiments_schema(), "experiments")
-SELECT experiment_id, title, status, started_at_ns, ended_at_ns, duration_ms, method_step_count, rollback_count, hypothesis_before_met, hypothesis_after_met, estimate_accuracy, resilience_score, test_kind, rto_target_s, rpo_target_s, rto_measured_s, rpo_measured_s, target_version, version_source, version_shares, impact_observed, outage_started_at_ns, recovered_at_ns, mttr_s, dora_scenarios, requested_by, approved_by, break_glass_by, planned_outages FROM experiments;
+SELECT experiment_id, title, status, started_at_ns, ended_at_ns, duration_ms, method_step_count, rollback_count, hypothesis_before_met, hypothesis_after_met, estimate_accuracy, resilience_score, test_kind, rto_target_s, rpo_target_s, rto_measured_s, rpo_measured_s, target_version, version_source, version_shares, impact_observed, outage_started_at_ns, recovered_at_ns, mttr_s, dora_scenarios, requested_by, approved_by, break_glass_by, planned_outages, looks FROM experiments;
 
 -- tumult-lake/src/duckdb_store/maintenance.rs:select_of(&load_results_schema(), "load_results")
 SELECT experiment_id, tool, started_at_ns, ended_at_ns, duration_s, vus, throughput_rps, latency_p50_ms, latency_p95_ms, latency_p99_ms, error_rate, total_requests, thresholds_met, aborted, truncated, planned_windows, completed_windows, unanswered_windows, lost_to_unanswered, sampled_duration_s, requests_sent, requests_ok, requests_timed_out, requests_transport, requests_http_4xx, requests_http_5xx, requests_http_other, requests_unclassified, censored_windows FROM load_results;

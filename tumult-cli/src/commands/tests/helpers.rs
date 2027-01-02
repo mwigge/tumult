@@ -73,6 +73,7 @@ pub(crate) fn write_valid_experiment(dir: &Path) -> std::path::PathBuf {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
         rollbacks: vec![],
         rollbacks_only_after_method: false,
@@ -214,6 +215,7 @@ pub(crate) fn write_config_secrets_experiment(dir: &Path) -> std::path::PathBuf 
                 pause_after_s: None,
                 background: false,
                 label_selector: None,
+                layer: None,
             },
             Activity {
                 name: "templated-secret-matches-env".into(),
@@ -234,6 +236,7 @@ pub(crate) fn write_config_secrets_experiment(dir: &Path) -> std::path::PathBuf 
                 pause_after_s: None,
                 background: false,
                 label_selector: None,
+                layer: None,
             },
             Activity {
                 name: "escape-hatch".into(),
@@ -249,6 +252,7 @@ pub(crate) fn write_config_secrets_experiment(dir: &Path) -> std::path::PathBuf 
                 pause_after_s: None,
                 background: false,
                 label_selector: None,
+                layer: None,
             },
         ],
         rollbacks: vec![],
@@ -315,6 +319,7 @@ pub(crate) fn write_control_experiment(dir: &Path) -> (std::path::PathBuf, std::
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
         rollbacks: vec![],
         rollbacks_only_after_method: false,
@@ -394,6 +399,7 @@ pub(crate) fn journal_with_failure() -> tumult_core::types::Journal {
         tool_policy: None,
         people: None,
         planned_outages: vec![],
+        looks: None,
     }
 }
 

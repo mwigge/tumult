@@ -92,7 +92,12 @@ pub(crate) async fn candidates(
     })
     .await
     .map_err(|e| internal(format!("the generator failed: {e}")))?;
-    for candidate in found["candidates"].as_array_mut().into_iter().flatten() {
+    let candidates = found["candidates"].as_array().into_iter().flatten();
+    let texts = candidates.map(|one| one["draft"].as_str().unwrap_or_default().to_string());
+    let reads = crate::runs::secrets_read(&state, texts.collect()).await?;
+    let candidates = found["candidates"].as_array_mut().into_iter().flatten();
+    for (candidate, reads) in candidates.zip(reads) {
+        candidate["reads"] = reads;
         let made = candidate["id"].as_str().and_then(|id| drafts.get(id));
         candidate["drafts"] = json!(made.unwrap_or(&Vec::new()));
     }
@@ -415,6 +420,14 @@ async fn test_of(
         Ok(false) => json!("T3"),
         Err(_) => Value::Null,
     };
+    let reads = crate::runs::secrets_read(state, vec![toon.to_string()]).await?;
+    let reads = reads.into_iter().next().unwrap_or_default();
+    let mut next = next_of(
+        environment,
+        bound.as_ref().ok().copied(),
+        !principal.env_scopes.is_empty(),
+    );
+    next.splice(1..1, crate::runs::to_do_first(&reads).map(str::to_string));
     Ok(json!({
         "name": experiment.title,
         "environment": environment,
@@ -422,7 +435,8 @@ async fn test_of(
         "definition_toon": toon,
         "tier": tier,
         "bound": bound.as_ref().ok(),
-        "next": next_of(environment, bound.as_ref().ok().copied(), !principal.env_scopes.is_empty()),
+        "reads": reads,
+        "next": next,
     }))
 }
 

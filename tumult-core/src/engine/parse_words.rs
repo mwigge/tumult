@@ -143,6 +143,40 @@ mod tests {
     }
 
     #[test]
+    fn a_step_says_its_layer_and_a_wrong_word_is_told_the_words_there_are() {
+        use crate::types::Layer;
+        let with = |word: &str| {
+            STEP.replace(
+                "activity_type: probe\n",
+                &format!("activity_type: probe\n    layer: {word}\n"),
+            )
+        };
+        for (word, layer) in [
+            ("black", Layer::Black),
+            ("grey", Layer::Grey),
+            ("white", Layer::White),
+            ("none", Layer::Nothing),
+        ] {
+            let read = parse_experiment(&with(word)).unwrap();
+            assert_eq!(read.method[0].layer, Some(layer));
+            assert!(crate::toon::write(&read)
+                .unwrap()
+                .contains(&format!("layer: {word}")));
+        }
+
+        let silent = parse_experiment(STEP).unwrap();
+        assert_eq!(silent.method[0].layer, None);
+        assert!(!crate::toon::write(&silent).unwrap().contains("layer"));
+
+        let text = said(&with("gray"));
+        assert!(
+            text.contains("'gray' (line 5). Did you mean 'grey'? "),
+            "{text}"
+        );
+        assert!(text.ends_with("black, grey, white, none"), "{text}");
+    }
+
+    #[test]
     fn a_wrong_value_is_named_with_its_line_and_the_values_there_are() {
         let text = said(&STEP.replace("type: probe", "type: prob"));
         assert_eq!(

@@ -187,6 +187,7 @@ pub(super) fn journal_schema() -> Value {
             "load_result": opaque_nullable_object("Load-generation result, if run."),
             "analysis": opaque_nullable_object("Statistical analysis result, if computed."),
             "regulatory": opaque_nullable_object("Regulatory/compliance mapping, if declared."),
+            "looks": looks_schema(),
         },
     })
 }
@@ -211,6 +212,92 @@ pub(super) fn journal_summary_schema() -> Value {
             "method_count": { "type": "integer" },
             "rollback_count": { "type": "integer" },
             "rollback_failures": { "type": "integer" },
+            "looks": looks_schema(),
+        },
+    })
+}
+
+/// Schema for where the checks of a run looked from.
+fn looks_schema() -> Value {
+    json!({
+        "type": ["array", "null"],
+        "description": "Where each check that ran looked from. null or left out: the run is older than 3.2.0 and does not say it.",
+        "items": {
+            "type": "object",
+            "required": ["step"],
+            "properties": {
+                "step": { "type": "string" },
+                "layer": {
+                    "type": "string",
+                    "enum": ["black", "grey", "white", "none"],
+                    "description": "black: outside, as a user does. grey: told, what the service says about itself. white: inside, its code through traces. none: it looks at nothing. Left out: not said.",
+                },
+                "by": {
+                    "type": "string",
+                    "enum": ["step"],
+                    "description": "step: the author of the test said it. Left out: the plugin did.",
+                },
+            },
+        },
+    })
+}
+
+/// Schema for the coverage by layer of `tumult_coverage`.
+pub(super) fn layers_schema() -> Value {
+    json!({
+        "type": ["object", "null"],
+        "description": "From where each tested service was looked at in the last `days` days, those with most gaps first. null when no analytics store exists.",
+        "properties": {
+            "as_of_ns": { "type": "integer" },
+            "days": { "type": "integer" },
+            "targets": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "required": ["target", "environment", "places", "gaps"],
+                    "properties": {
+                        "target": { "type": "string" },
+                        "environment": { "type": ["string", "null"] },
+                        "places": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["layer", "state"],
+                                "properties": {
+                                    "layer": {
+                                        "type": "string",
+                                        "enum": ["black", "grey", "white"],
+                                        "description": "black: outside, as a user does. grey: told, what the service says about itself. white: inside, its code through traces.",
+                                    },
+                                    "state": {
+                                        "type": "string",
+                                        "enum": ["checked", "recorded", "stale", "gap", "not_said", "not_recorded", "none"],
+                                        "description": "checked: a check read it. recorded: the lake has signals, no check read them. Only gap asks for something to do.",
+                                    },
+                                    "checked_ns": { "type": ["integer", "null"] },
+                                    "recorded_ns": { "type": ["integer", "null"] },
+                                },
+                            },
+                        },
+                        "gaps": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["rule", "text", "what_to_do", "guide"],
+                                "properties": {
+                                    "rule": {
+                                        "type": "string",
+                                        "enum": ["never_from_outside", "nothing_says_why"],
+                                    },
+                                    "text": { "type": "string" },
+                                    "what_to_do": { "type": "string" },
+                                    "guide": { "type": "string" },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
         },
     })
 }

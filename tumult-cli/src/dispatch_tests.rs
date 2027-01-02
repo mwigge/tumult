@@ -103,6 +103,7 @@ fn test_journal(id: &str) -> tumult_core::types::Journal {
         tool_policy: None,
         people: None,
         planned_outages: vec![],
+        looks: None,
     }
 }
 

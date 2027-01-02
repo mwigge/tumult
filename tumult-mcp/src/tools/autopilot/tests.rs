@@ -103,6 +103,7 @@ fn seed_broken_store(dir: &std::path::Path) -> std::path::PathBuf {
         tool_policy: None,
         people: None,
         planned_outages: vec![],
+        looks: None,
     };
     store
         .ingest_journal_with_experiment(&journal, Some(&exp))
@@ -828,6 +829,7 @@ fn echo_probe(name: &str) -> Activity {
         pause_after_s: None,
         background: false,
         label_selector: None,
+        layer: None,
     }
 }
 

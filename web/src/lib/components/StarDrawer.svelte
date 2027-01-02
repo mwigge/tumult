@@ -13,18 +13,22 @@
         ManualExperiment,
         NfrCell,
         Risk,
+        ServiceLayers,
         StarNode,
     } from '#lib/types.js';
     import { disciplineLabel } from '#lib/coverage.js';
+    import { layerWord } from '#lib/layer.js';
     import { experimentDurationNs } from '#lib/duration.js';
     import { verdictNumbers } from '#lib/evidence.js';
     import { COMPLIANCE_SCORE, COMPLIANCE_SCORE_LINE } from '#lib/score-names.js';
     import {
         concentrationNote,
         declaredByLine,
+        detailGroups,
         detailLabel,
         detailText,
         flagText,
+        kindWord,
         livenessText,
         rollupLines,
         seenByLine,
@@ -34,11 +38,16 @@
     import { budgetText, percent, sloHref } from '#lib/slos.js';
     import Badge from './Badge.svelte';
     import Drawer from './Drawer.svelte';
+    import LayerGaps from './LayerGaps.svelte';
+    import LayerLegend from './LayerLegend.svelte';
+    import LayerState from './LayerState.svelte';
     import State from './State.svelte';
 
     let {
         node,
         same = [],
+        seen,
+        days = 0,
         range,
         onclose,
         onfocus,
@@ -46,6 +55,9 @@
         node: StarNode;
         /** The nodes that may be one thing with this one, from the map. */
         same?: SameLine[];
+        /** How the service was seen in the last `days` days; absent on any other node. */
+        seen?: ServiceLayers;
+        days?: number;
         range: string;
         onclose: () => void;
         onfocus: (id: string) => void;
@@ -178,7 +190,7 @@
     <section>
         <dl>
             <dt>kind</dt>
-            <dd>{node.kind === 'org' && node.org_kind ? node.org_kind : node.kind}</dd>
+            <dd>{kindWord(node)}</dd>
             {#if node.env}
                 <dt>environment</dt>
                 <dd>{node.env}</dd>
@@ -238,10 +250,6 @@
                 <dt>liveness</dt>
                 <dd>{livenessText(node.liveness)}</dd>
             {/if}
-            {#each node.details ?? [] as detail (detail.key)}
-                <dt>{detailLabel(detail.key, node.kind)}</dt>
-                <dd class="mono">{detailText(detail)}</dd>
-            {/each}
             {#if node.members !== null}
                 <dt>collapsed</dt>
                 <dd>{node.members} nodes</dd>
@@ -297,6 +305,37 @@
             {/if}
         </div>
     </section>
+
+    {#if seen}
+        <section>
+            <h3>How we see it</h3>
+            <dl>
+                {#each seen.places as place (place.layer)}
+                    <dt>{layerWord(place.layer)}</dt>
+                    <dd><LayerState {place} /></dd>
+                {/each}
+            </dl>
+            <p class="note">
+                {seen.environment ? `In ${seen.environment}, in` : 'In'} the last {days} days, whatever
+                range the map shows. <b>Checked</b>: a check of a test read it. <b>Recorded</b>: the
+                service sends it, and no check read it.
+            </p>
+            <LayerGaps gaps={seen.gaps} />
+            <LayerLegend />
+        </section>
+    {/if}
+
+    {#each detailGroups(node.details ?? []) as group (group.source)}
+        <section>
+            <h3>{group.title}</h3>
+            <dl>
+                {#each group.details as detail (detail.key)}
+                    <dt>{detailLabel(detail.key, node.kind)}</dt>
+                    <dd class="mono">{detailText(detail)}</dd>
+                {/each}
+            </dl>
+        </section>
+    {/each}
 
     {#if node.declared_by.length > 0}
         <section>

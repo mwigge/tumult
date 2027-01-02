@@ -8,9 +8,11 @@
 import { STARMAP } from '../chart-theme.js';
 import type { chartTokens } from '../echarts.js';
 import type {
+    ServiceLayers,
     StarDeclaredBy,
     StarDetail,
     StarDetailKey,
+    StarDetailSource,
     StarEdge,
     StarKind,
     StarLiveness,
@@ -19,13 +21,14 @@ import type {
     StarSeenBy,
 } from '../types.js';
 import type { Point } from './layout.js';
+import { layerLetters, layerWords } from '../layer.js';
 import { percent } from '../slos.js';
 import { fmtAgo, fmtDuration } from '../api.js';
 import { strong, tip } from '../tooltip';
 import type { Tip, TipLine } from '../tooltip';
 
-export type Lens = 'evidence' | 'risk' | 'conformance';
-export const LENSES: Lens[] = ['evidence', 'risk', 'conformance'];
+export type Lens = 'evidence' | 'risk' | 'conformance' | 'layers';
+export const LENSES: Lens[] = ['evidence', 'risk', 'conformance', 'layers'];
 
 export type Tokens = ReturnType<typeof chartTokens>;
 
@@ -37,6 +40,8 @@ export interface StyleContext {
     /** Current zoom factor of the graph, for level-of-detail labels. */
     zoom: number;
     nowNs: number;
+    /** How each service was seen, by node id. */
+    layers?: Record<string, ServiceLayers>;
 }
 
 /** Categories of the graph series, in ring order. */
@@ -98,6 +103,24 @@ export const KIND_NAME: Record<StarKind, string> = {
     gap: 'gap',
     cluster: 'cluster',
 };
+
+/** What an entity type is called, when that says more than the kind it is drawn as. */
+const THING_WORD = new Map([
+    ['k8s.pod', 'pod'],
+    ['container', 'container'],
+    ['k8s.node', 'node'],
+]);
+
+/** `pod`, `container` or `node`, when entity events say the node is one. */
+export function thingWord(n: StarNode): string | undefined {
+    const type = n.details?.find((d) => d.key === 'entity_type')?.values[0];
+    return type === undefined ? undefined : THING_WORD.get(type);
+}
+
+/** What a node is, in the word the drawer, the list and the tooltip show. */
+export function kindWord(n: StarNode): string {
+    return thingWord(n) ?? n.org_kind ?? n.kind;
+}
 
 /** Kinds that keep their caption when the map is zoomed out. */
 const ALWAYS_LABELLED = new Set<StarKind>(['org', 'entity', 'system', 'cluster']);
@@ -237,8 +260,10 @@ function evidenceStatus(n: StarNode): Status | null {
     return null;
 }
 
-/** What the lens says about a node, or null when it says nothing. */
-export function statusOf(n: StarNode, lens: Lens): Status | null {
+/** What the lens says about a node, or null when it says nothing. `seen` is
+    how the node was seen, for the lens of the layers: only a gap is marked. */
+export function statusOf(n: StarNode, lens: Lens, seen?: ServiceLayers): Status | null {
+    if (lens === 'layers') return seen?.places.some((p) => p.state === 'gap') ? 'fail' : null;
     if (lens === 'risk') return riskStatus(n);
     if (lens === 'conformance') return conformanceStatus(n);
     return evidenceStatus(n);
@@ -249,18 +274,30 @@ export const STATUS_MARK: Record<Status, string> = { ok: '\u2713', warn: '!', fa
 const RING: Record<Status, number> = { ok: 2.5, warn: 3.5, fail: 4.5 };
 
 /**
- * The caption under a node: the mark of its status under the lens, then
- * its name, cut to `limit` characters. The full name is in the tooltip.
+ * The caption under a node: the mark of the lens, then its name, cut to
+ * `limit` characters. The full name is in the tooltip. The lens of the
+ * layers has its letters on the line below, see `noteOf`.
  */
 export function caption(n: StarNode, lens: Lens, limit = CAPTION): string {
-    const status = statusOf(n, lens);
+    const status = lens === 'layers' ? null : statusOf(n, lens);
+    const mark = status ? STATUS_MARK[status] : '';
     const name = n.label.length > limit ? `${n.label.slice(0, limit - 1)}\u2026` : n.label;
     const text = labelText({ ...n, label: name });
-    return status ? `${STATUS_MARK[status]} ${text}` : text;
+    return mark ? `${mark} ${text}` : text;
+}
+
+/**
+ * The small line under a name: the letters of the places a service was seen
+ * from, and its kind when a neighbour has the same name (`twin`).
+ */
+export function noteOf(n: StarNode, c: StyleContext, twin: boolean): string {
+    const seen = c.lens === 'layers' ? c.layers?.[n.id] : undefined;
+    const kind = twin ? (thingWord(n) ?? KIND_NAME[n.kind]) : '';
+    return [seen ? layerLetters(seen.places) : '', kind].filter(Boolean).join(' · ');
 }
 
 function ring(n: StarNode, c: StyleContext): Partial<ItemStyle> {
-    const status = statusOf(n, c.lens);
+    const status = statusOf(n, c.lens, c.layers?.[n.id]);
     if (!status) return { borderColor: c.tokens.axis, borderWidth: 1 };
     return { borderColor: c.tokens[status], borderWidth: RING[status] };
 }
@@ -445,9 +482,8 @@ function evidenceLine(n: StarNode): string | null {
 }
 
 function headLine(n: StarNode): TipLine {
-    const kind = n.kind === 'org' && n.org_kind ? n.org_kind : n.kind;
     const env = n.env ? ` · ${n.env}` : '';
-    return [strong(n.label), ` (${kind}${env})`];
+    return [strong(n.label), ` (${kindWord(n)}${env})`];
 }
 
 const FLAG_TEXT: Record<string, string> = {
@@ -552,6 +588,22 @@ export function detailText(detail: StarDetail): string {
     return detail.more ? `${listed}, and more` : listed;
 }
 
+/** Who can tell a detail, as the drawer heads its group, in the order it lists them. */
+const DETAIL_SOURCES: [StarDetailSource, string][] = [
+    ['entity_events', 'Told by entity events'],
+    ['own_spans', 'From its own traces'],
+    ['caller_spans', 'Seen by its callers'],
+];
+
+/** The details of a node under who told them; a source that told nothing has no group. */
+export function detailGroups(details: StarDetail[]) {
+    return DETAIL_SOURCES.map(([source, title]) => ({
+        source,
+        title,
+        details: details.filter((d) => d.source === source),
+    })).filter((group) => group.details.length > 0);
+}
+
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -604,6 +656,8 @@ export function tooltipHtml(n: StarNode, c: StyleContext): Tip {
     if (c.lens === 'conformance' && n.kind === 'service') {
         lines.push(`conformance: ${n.conformance ?? 'unknown'}`);
     }
+    const seen = c.layers?.[n.id];
+    if (c.lens === 'layers' && seen) lines.push(layerWords(seen.places));
     lines.push(evidenceLine(n), ...gapLines(n), riskLine(n), suppressionLine(n));
     return tip(...lines);
 }

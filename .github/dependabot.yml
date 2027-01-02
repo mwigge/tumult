@@ -35,6 +35,10 @@ updates:
       # hand, together with the Rust version.
       - dependency-name: "kube"
         update-types: ["version-update:semver-major"]
+      # grafeo 0.6 needs a newer Rust too, and compares values in another way.
+      # It moves with the Rust version as well.
+      - dependency-name: "grafeo"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
       all:
         patterns:
@@ -142,6 +146,7 @@ updates:
       - /forecastd
       - /labs/engine
       - /perf-lab/targets/shop
+      - /scripts/install-check
     schedule:
       interval: quarterly
     cooldown:

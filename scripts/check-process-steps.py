@@ -142,6 +142,12 @@ KEPT = [
         r"curl -sf -m 5 http://shop\.internal",
     ),
     (
+        "own script of a user (the page shows the key layer, which such a"
+        " step needs)",
+        r"^docs/guides/(add-an-outside-check|experiment-format)\.md$",
+        r"^/usr/local/bin/(checkout-works|queue-length)$",
+    ),
+    (
         "Windows service query (tumult-windows has no such function)",
         r"",
         r"\bsc query\b",

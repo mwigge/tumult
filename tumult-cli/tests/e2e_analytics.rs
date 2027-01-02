@@ -48,6 +48,7 @@ async fn e2e_run_analyze_export() {
                 pause_after_s: None,
                 background: false,
                 label_selector: None,
+                layer: None,
             }],
         }),
         method: vec![Activity {
@@ -64,6 +65,7 @@ async fn e2e_run_analyze_export() {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
         rollbacks: vec![],
         rollbacks_only_after_method: false,
@@ -193,6 +195,7 @@ fn cmd_export_writes_arrow_ipc_readable_file() {
         tool_policy: None,
         people: None,
         planned_outages: vec![],
+        looks: None,
     };
     let journal_path = dir.path().join("arrow-fixture.toon");
     tumult_core::journal::write_journal(&journal, &journal_path).unwrap();

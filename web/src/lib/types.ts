@@ -259,6 +259,84 @@ export interface RunEvidence {
     probe_samples_total: number;
 }
 
+/** Where one probe of a run looked from. Without `layer` it is not said. */
+export interface RunLook {
+    step: string;
+    layer?: Layer;
+    /** `step`: the author of the test said it, not the plugin. */
+    by?: 'step';
+}
+
+/** What the lake has of the target of a run, from the time of the run. */
+export interface RunSignals {
+    /** The name that was looked for. */
+    target: string;
+    /** The environment of the run; `null` when it names none. */
+    environment: string | null;
+    spans: number;
+    logs: number;
+    metrics: number;
+}
+
+/** An action of the method that ran. */
+export interface RunFault {
+    step: string;
+    /** `null` for a run without a trace, and for a program of the user. */
+    function: string | null;
+    /** Such as `container`; `null` when Tumult does not know it. */
+    place: string | null;
+}
+
+/** What is known of one place of a service. */
+export type PlaceState =
+    'checked' | 'recorded' | 'stale' | 'gap' | 'not_said' | 'not_recorded' | 'none';
+
+/** A missing layer that asks for something to do. The daemon writes the texts. */
+export interface LayerGap {
+    rule: 'never_from_outside' | 'nothing_says_why';
+    text: string;
+    what_to_do: string;
+    /** The page that shows how. */
+    guide: string;
+}
+
+export interface LayerPlace {
+    layer: Layer;
+    state: PlaceState;
+    /** When the last run started whose check read it. */
+    checked_ns: number | null;
+    /** When the last signal came. */
+    recorded_ns: number | null;
+}
+
+/** How one service was seen: outside, told and inside, in this order. */
+export interface ServiceLayers {
+    target: string;
+    environment: string | null;
+    places: LayerPlace[];
+    gaps: LayerGap[];
+}
+
+/** `GET /api/coverage/layers`: the services with most gaps first. */
+export interface LayerCoverage {
+    as_of_ns: number;
+    days: number;
+    targets: ServiceLayers[];
+}
+
+/** What a run looked at, and what it acted on. */
+export interface RunLooks {
+    /** `null`: the run is older than 3.2.0, or the lake has no journal of it. */
+    checks: RunLook[] | null;
+    /** Whether a load test used the target, which looks from outside. */
+    load: boolean;
+    /** `null`: the run names no target. */
+    signals: RunSignals | null;
+    /** The gaps of its target today. */
+    gaps: LayerGap[];
+    acts_on: RunFault[];
+}
+
 export interface ExperimentDetail {
     experiment: ExperimentRow;
     spans: Span[];
@@ -266,6 +344,8 @@ export interface ExperimentDetail {
     metrics: MetricPoint[];
     /** `null`: the lake has no journal of this run. */
     evidence: RunEvidence | null;
+    /** Absent from a daemon before 3.2.0. */
+    looks?: RunLooks;
 }
 
 export interface Dimensions {
@@ -469,9 +549,13 @@ export interface StarSeenBy {
     p99_ns: number | null;
 }
 
+/** Who told a detail: the node's own spans, those of its callers, or entity events. */
+export type StarDetailSource = 'own_spans' | 'caller_spans' | 'entity_events';
+
 /** One fact telemetry reported about a node, as the senders said it. */
 export interface StarDetail {
     key: StarDetailKey;
+    source: StarDetailSource;
     /** Sorted, at most ten. */
     values: string[];
     /** More values were reported than `values` lists. */
@@ -618,6 +702,13 @@ export interface StarBlast {
     map_env: string | null;
 }
 
+/** How the services of a map were seen in the last `days` days, by node id. */
+export interface StarLayers {
+    /** The days of the coverage by layer, whatever range the map shows. */
+    days: number;
+    nodes: Record<string, ServiceLayers>;
+}
+
 export interface StarMap {
     as_of_ns: number;
     range: string;
@@ -644,6 +735,8 @@ export interface StarMap {
         gaps: number;
     };
     nodes: StarNode[];
+    /** Absent from a daemon before 3.2.0. */
+    layers?: StarLayers;
     edges: StarEdge[];
     clusters: StarCluster[];
     /**
@@ -1330,6 +1423,7 @@ export interface AlertSuggestion {
         summary: TestSummary;
         blast_radius: string;
         on_a_service: string | null;
+        reads: SecretRead[];
     };
 }
 
@@ -1522,6 +1616,26 @@ export interface OddBehaviour {
     odd: OddHours[];
     ahead: SeriesAhead[];
     too_little: (OutsideSeries & { hours: number; hours_missing: number })[];
+}
+
+/** The test to run before a service passes its limit, or why there is none.
+    With `run_again` a run did it already, so its experiment is there. */
+export type ExpectedTest =
+    | { can_make: true; candidate: string; summary: TestSummary }
+    | { can_make: false; why_not: string; what_to_do: string; run_again?: true };
+
+/** `GET /api/alerts/expected`: the services that are expected to pass their
+    limit in seven days, the soonest first. */
+export interface ExpectedLimits {
+    as_of_ns: number;
+    expected: (SeriesAhead & { test: ExpectedTest })[];
+    /** How many services have a forecast and a limit, a forecast only, and are
+        past their limit already. */
+    with_limit: number;
+    without_limit: number;
+    past: number;
+    /** Whether a tool sent hourly numbers at all. */
+    has_hours: boolean;
 }
 
 /** A symptom that a text about an incident may speak of. */
@@ -1911,6 +2025,18 @@ export interface TestSummary {
     steps: string[];
 }
 
+/** A secret that a test reads of the server when it runs: its names, and never
+    its value. `what_to_do` is there when the tool policy does not list it. */
+export interface SecretRead {
+    secret: string;
+    from: 'variable' | 'file';
+    /** The name of the variable, or the path of the file. */
+    name: string;
+    listed: boolean;
+    says: string;
+    what_to_do: string | null;
+}
+
 /** What a suggested test and the draft of it both say. */
 export interface SuggestedTest {
     name: string;
@@ -1929,6 +2055,7 @@ export interface SuggestedTest {
     };
     tier: string | null;
     bound: boolean | null;
+    reads: SecretRead[];
     next: string[];
 }
 
@@ -2335,12 +2462,20 @@ export interface CatalogArg {
     kind?: string;
 }
 
+/** Where a check looks from: outside the service (black box), told by the
+    service (grey box), inside its code (white box), or at nothing. */
+export type Layer = 'black' | 'grey' | 'white' | 'none';
+
 /** A single fault action or probe in the fault catalog. */
 export interface CatalogAction {
     plugin: string;
     name: string;
     description: string;
     kind: 'action' | 'probe';
+    /** Absent on an action, and on a probe whose plugin does not say it. */
+    layer?: Layer;
+    /** The rule in words, when the layer changes with the arguments. */
+    layer_note?: string;
     args: CatalogArg[];
     /** Its manifest declares no argument, so a step of it takes none. */
     takes_no_arguments?: boolean;

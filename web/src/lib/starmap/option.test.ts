@@ -20,15 +20,22 @@ import {
     legendRels,
     linksAt,
     nameLimit,
+    nodeShare,
+    padOf,
     spinePairs,
     starSeries,
     statusKey,
     tipPlace,
+    turnToCanvas,
     twins,
 } from './option.js';
-import type { StarView } from './option.js';
-import { KIND_COLOR, relStroke } from './style.js';
-import type { RelKey } from './style.js';
+import type { Canvas, StarView } from './option.js';
+import { spread } from './force.js';
+import { layoutStar } from './layout.js';
+import { KIND_COLOR, LENSES, relStroke } from './style.js';
+import type { Lens, RelKey } from './style.js';
+import { service } from '../../../tests/layer-coverage-data';
+import { busyStar } from '../../../tests/starmap-demo';
 
 function node(id: string, kind: StarKind, parent: string | null = null): StarNode {
     return {
@@ -175,18 +182,99 @@ describe('nameLimit', () => {
         expect(nameLimit(1)).toBe(16);
         expect(nameLimit(2)).toBe(16);
         expect(nameLimit(0.8)).toBe(15);
-        expect(nameLimit(0.55)).toBe(9);
-        expect(nameLimit(0.1)).toBe(6);
+        expect(nameLimit(0.65)).toBe(12);
+    });
+
+    it('keeps enough of a name to tell it from the next', () => {
+        expect(nameLimit(0.1)).toBe('demo-post…'.length);
+    });
+});
+
+describe('a map on a phone', () => {
+    const PHONE = { width: 355, height: 800 };
+    const WIDE = { width: 1130, height: 800 };
+    const { nodes, edges } = busyStar(0) as unknown as Pick<StarView, 'nodes' | 'edges'>;
+    const places = spread(nodes, edges, layoutStar(nodes, edges));
+    const layers = Object.fromEntries(
+        nodes
+            .filter((n) => n.kind === 'service')
+            .map((n) => [n.id, service(n.label, [['gap'], ['checked'], ['none']])]),
+    ) as unknown as NonNullable<StarView['context']['layers']>;
+    const draw = (canvas: Canvas, over: Partial<StarView['context']> = {}) =>
+        starSeries(view({ nodes, edges, positions: places, canvas }, { layers, ...over }));
+    const extent = (values: number[]) => Math.max(...values) - Math.min(...values);
+
+    /** How much of the canvas lies between the outer nodes: across and down. */
+    function filled(canvas: Canvas): Point {
+        const { data, left, top } = draw(canvas);
+        const [w, h] = [extent(data.map((d) => d.x)), extent(data.map((d) => d.y))];
+        const room = [canvas.width - 2 * left, canvas.height - 2 * top];
+        const scale = Math.min(room[0] / w, room[1] / h);
+        return [(w * scale) / canvas.width, (h * scale) / canvas.height];
+    }
+
+    it('fills the height too: a wide map lies on its side', () => {
+        const [across, down] = filled(PHONE);
+        expect(across).toBeGreaterThan(0.7);
+        expect(down).toBeGreaterThan(0.8);
+        // A wide canvas keeps the map as it is.
+        expect(turnToCanvas(places, WIDE)).toBe(places);
+        const high = new Map<string, Point>([...places].map(([id, [x, y]]) => [id, [y, x]]));
+        expect(turnToCanvas(high, PHONE)).toBe(high);
+        expect(turnToCanvas(places, PHONE)).toEqual(high);
+    });
+
+    it('draws the nodes smaller, and as before on a wide canvas', () => {
+        const size = (canvas: Canvas) => itemOf(draw(canvas), 'org:').symbolSize;
+        expect(size(WIDE)).toBe(44);
+        expect(size(PHONE)).toBeLessThan(36);
+        expect(nodeShare(0.001)).toBe(0.5);
+        expect(nodeShare(0.2)).toBeCloseTo(0.51, 2);
+    });
+
+    it('writes no name over another under any lens, and says which services have which letters', () => {
+        for (const canvas of [PHONE, WIDE]) {
+            for (const lens of LENSES) {
+                const series = draw(canvas, { lens });
+                const fit = fitScale(new Map(series.data.map((d) => [d.id, [d.x, d.y]])), canvas);
+                const written = series.data.filter((d) => d.label.show);
+                expect(written.length).toBeGreaterThan(canvas === WIDE ? 85 : 35);
+                const boxes = written.map((d) => {
+                    const lines = series.label
+                        .formatter({ data: d })
+                        .replace(/\{kind\||\}/g, '')
+                        .split('\n');
+                    const wide = Math.max(...lines.map((l) => l.length)) * 5.4;
+                    const high = lines.length * 10;
+                    const y = d.y * fit + d.symbolSize / 2 + high / 2;
+                    return { x: d.x * fit, y, w: wide / 2, h: high / 2 };
+                });
+                boxes.forEach((box, i) => {
+                    expect(overlaps(box, boxes.slice(0, i)), `${lens} ${i}`).toBe(false);
+                });
+            }
+        }
+        const shown = (lens: Lens) =>
+            draw(PHONE, { lens }).data.filter((d) => d.label.show && d.category === 'service');
+        expect(shown('layers').length).toBeGreaterThan(shown('evidence').length);
+    });
+
+    it('writes the name of the selected node before any other', () => {
+        const left = draw(PHONE).data.filter((d) => !d.label.show);
+        expect(left.length).toBeGreaterThan(0);
+        for (const { id } of left) {
+            expect(itemOf(draw(PHONE, { selected: id }), id).label.show, id).toBe(true);
+        }
     });
 });
 
 describe('fitScale', () => {
     it('is the pixels per layout unit when the map is fitted inside the padded canvas', () => {
         expect(fitScale(positions, canvas)).toBeCloseTo(1, 5);
-        expect(fitScale(positions, { width: 300 + 2 * VIEW_PAD[0], height: 2000 })).toBeCloseTo(
-            0.5,
-            5,
-        );
+        // A canvas as narrow as a phone has a narrower margin.
+        const narrow = padOf({ width: 380, height: 2000 })[0];
+        expect(narrow).toBeLessThan(VIEW_PAD[0]);
+        expect(fitScale(positions, { width: 300 + 2 * narrow, height: 2000 })).toBeCloseTo(0.5, 5);
         // The height binds when the canvas is low.
         expect(fitScale(positions, { width: 5000, height: 30 + 2 * VIEW_PAD[1] })).toBeCloseTo(
             0.5,
@@ -543,6 +631,9 @@ describe('statusKey', () => {
         ]);
         expect(statusKey('risk').map((k) => k.status)).toEqual(['warn', 'fail']);
         expect(statusKey('conformance').map((k) => k.status)).toEqual(['ok', 'warn', 'fail']);
+        expect(statusKey('layers')).toEqual([
+            { status: 'fail', mark: '×', text: 'a gap in how it was seen' },
+        ]);
     });
 });
 
@@ -578,7 +669,7 @@ describe('starSeries', () => {
                 data: { raw: long },
             });
         expect(text(canvas.width)).toBe('queue-of-messag…');
-        expect(text(330 + 2 * VIEW_PAD[0])).toBe('queue-of…');
+        expect(text(400 + 2 * VIEW_PAD[0])).toBe('queue-of-me…');
     });
 
     it('draws every API edge and a PART_OF arrow to each parent without one', () => {
@@ -627,9 +718,11 @@ describe('starSeries', () => {
                 [b.id, [150, 0]],
                 [c.id, [75, y]],
             ]);
-        const big = { width: 150 + 2 * VIEW_PAD[0], height: 2000 };
+        const pad = padOf({ width: 0, height: 0 });
+        const big = { width: 150 + 2 * pad[0], height: 2000 };
+        const square = { ...big, height: 150 + 2 * pad[1] };
         const shown = (y: number) =>
-            starSeries(view({ ...some, positions: at(y), canvas: big })).links[0].label.show;
+            starSeries(view({ ...some, positions: at(y), canvas: square })).links[0].label.show;
         // The caption of `c` hangs over every place where CALLS would be written.
         expect(shown(-16)).toBe(false);
         expect(shown(-150)).toBe(true);
@@ -791,6 +884,11 @@ describe('starSeries', () => {
         expect(text(nodes[3])).toBe('queue\n{kind|system}');
         expect(text(wl)).toBe('queue\n{kind|workload}');
         expect(text(nodes[2])).not.toContain('{kind|');
+        const pod = {
+            ...wl,
+            details: [{ key: 'entity_type', values: ['k8s.pod'] }],
+        } as unknown as StarNode;
+        expect(text(pod)).toBe('queue\n{kind|pod}');
         expect(series.label.rich.kind.fontSize).toBeLessThan(series.label.fontSize);
     });
 

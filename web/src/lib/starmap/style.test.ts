@@ -1,11 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chartTokens } from '../echarts.js';
 import type { ChartTheme } from '../echarts.js';
-import type { StarEdge, StarNode, StarSlo } from '../types.js';
+import type {
+    PlaceState,
+    ServiceLayers,
+    StarDetail,
+    StarEdge,
+    StarNode,
+    StarSlo,
+} from '../types.js';
 import {
     KINDS,
     KIND_COLOR,
     KIND_NAME,
+    detailGroups,
+    kindWord,
     LENSES,
     RELS,
     REL_KEYS,
@@ -15,6 +24,7 @@ import {
     flagText,
     labelShown,
     labelText,
+    noteOf,
     detailLabel,
     detailText,
     livenessText,
@@ -574,12 +584,52 @@ describe('details', () => {
     });
 
     it('writes the values on one line and says when there are more', () => {
-        expect(detailText({ key: 'ip', values: ['10.0.0.4', 'fd00::4'], more: false })).toBe(
+        const ip: StarDetail = { key: 'ip', source: 'own_spans', values: ['10.0.0.4'], more: true };
+        expect(detailText({ ...ip, values: ['10.0.0.4', 'fd00::4'], more: false })).toBe(
             '10.0.0.4, fd00::4',
         );
-        expect(detailText({ key: 'ip', values: ['10.0.0.4'], more: true })).toBe(
-            '10.0.0.4, and more',
-        );
+        expect(detailText(ip)).toBe('10.0.0.4, and more');
+    });
+});
+
+describe('what a node is and who told us', () => {
+    const typed = (kind: StarNode['kind'], type: string) =>
+        node({
+            kind,
+            details: [{ key: 'entity_type', source: 'entity_events', values: [type], more: false }],
+        });
+
+    it('says pod, container or node for the kind the map draws it as', () => {
+        expect(kindWord(typed('workload', 'k8s.pod'))).toBe('pod');
+        expect(kindWord(typed('workload', 'container'))).toBe('container');
+        expect(kindWord(typed('host', 'k8s.node'))).toBe('node');
+        expect(tooltipHtml(typed('workload', 'k8s.pod'), ctx()).html).toContain('(pod');
+    });
+
+    it('keeps the kind of every other node', () => {
+        expect(kindWord(typed('workload', 'k8s.statefulset'))).toBe('workload');
+        expect(kindWord(typed('host', 'host'))).toBe('host');
+        expect(kindWord(node({ kind: 'workload' }))).toBe('workload');
+        expect(kindWord(node({ kind: 'org', org_kind: 'team' }))).toBe('team');
+        expect(kindWord(node({ kind: 'org', org_kind: null }))).toBe('org');
+    });
+
+    it('puts each detail under who told it, in the order it came', () => {
+        const ip: StarDetail = {
+            key: 'ip',
+            source: 'own_spans',
+            values: ['10.1.2.3'],
+            more: false,
+        };
+        const version: StarDetail = { ...ip, key: 'version', values: ['1.4'] };
+        const phase: StarDetail = { ...ip, key: 'phase', source: 'entity_events' };
+        const endpoint: StarDetail = { ...ip, key: 'endpoint', source: 'caller_spans' };
+        expect(detailGroups([ip, version, endpoint, phase])).toEqual([
+            { source: 'entity_events', title: 'Told by entity events', details: [phase] },
+            { source: 'own_spans', title: 'From its own traces', details: [ip, version] },
+            { source: 'caller_spans', title: 'Seen by its callers', details: [endpoint] },
+        ]);
+        expect(detailGroups([])).toEqual([]);
     });
 });
 
@@ -776,5 +826,55 @@ describe('flags and roll-ups', () => {
         expect(html).toContain('agreed form');
         expect(html).toContain('&lt;b&gt;');
         expect(html).toContain('5 of 6 systems untested');
+    });
+});
+
+describe('the lens Layers', () => {
+    const queue = node({ kind: 'service', label: 'orders' });
+    const seen = (...states: PlaceState[]): ServiceLayers => ({
+        target: 'orders',
+        environment: 'demo',
+        places: (['black', 'grey', 'white'] as const).map((layer, i) => ({
+            layer,
+            state: states[i],
+            checked_ns: null,
+            recorded_ns: null,
+        })),
+        gaps: [],
+    });
+    const gap = seen('gap', 'checked', 'none');
+    const fine = seen('checked', 'none', 'recorded');
+
+    it('puts the letters of a service on the line under its name, in this lens only', () => {
+        const layers = { [queue.id]: gap };
+        const lens = ctx({ lens: 'layers', layers });
+        expect(caption(queue, 'layers')).toBe('orders');
+        expect(noteOf(queue, lens, false)).toBe('O×T');
+        expect(noteOf(queue, { ...lens, layers: { [queue.id]: fine } }, false)).toBe('OI');
+        expect(noteOf(queue, lens, true)).toBe('O×T · service');
+        expect(noteOf(queue, ctx({ lens: 'layers' }), false)).toBe('');
+        expect(noteOf(queue, ctx({ layers }), false)).toBe('');
+        expect(noteOf(queue, ctx({ layers }), true)).toBe('service');
+    });
+
+    it('rings a gap only', () => {
+        expect(statusOf(queue, 'layers', gap)).toBe('fail');
+        expect(statusOf(queue, 'layers', seen('none', 'gap', 'none'))).toBe('fail');
+        expect(statusOf(queue, 'layers', fine)).toBeNull();
+        expect(statusOf(queue, 'layers', seen('not_said', 'not_recorded', 'stale'))).toBeNull();
+        expect(statusOf(queue, 'layers')).toBeNull();
+        const ringOf = (layers: ServiceLayers) =>
+            toItem(queue, [0, 0], ctx({ lens: 'layers', layers: { [queue.id]: layers } })).itemStyle
+                .borderColor;
+        expect(ringOf(gap)).toBe(t.fail);
+        expect(ringOf(fine)).toBe(t.axis);
+    });
+
+    it('says each place in words in the tooltip, in this lens only', () => {
+        const layers = { [queue.id]: gap };
+        const words = 'Outside gap · Told checked · Inside none';
+        expect(tooltipHtml(queue, ctx({ lens: 'layers', layers })).html).toContain(words);
+        expect(tooltipHtml(queue, ctx({ layers })).html).not.toContain(words);
+        expect(tooltipHtml(queue, ctx({ lens: 'layers' })).html).not.toContain('Outside');
     });
 });

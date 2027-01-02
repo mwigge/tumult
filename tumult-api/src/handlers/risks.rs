@@ -55,7 +55,7 @@ pub(crate) const PEER_WINDOW_NS: i64 = 7 * DAY_NS;
 
 #[derive(Deserialize)]
 pub(crate) struct ScopeQuery {
-    env: Option<String>,
+    pub(crate) env: Option<String>,
 }
 
 #[derive(Deserialize)]

@@ -89,6 +89,42 @@ pub fn domain_for(plugin: &str) -> Domain {
     }
 }
 
+/// Where an action of a plugin does its work, in words for a person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActsOn {
+    /// It changes nothing, such as a wait.
+    Nothing,
+    /// Such as `container` or `network`.
+    Place(&'static str),
+    /// Nobody told Tumult: a command over SSH, or a plugin of someone else.
+    NotKnown,
+}
+
+/// What the actions of `plugin` act on. A fault does not look, so it has a
+/// place and no layer. The domains group the catalog; these words say what was
+/// faulted, also for a plugin in [`Domain::Other`].
+#[must_use]
+pub fn acts_on(plugin: &str) -> ActsOn {
+    ActsOn::Place(match plugin {
+        "tumult-hold" => return ActsOn::Nothing,
+        "tumult-network" | "tumult-net" => "network",
+        "tumult-containers" | "tumult-pumba" => "container",
+        "tumult-process" => "process",
+        "tumult-stress" => "host",
+        "tumult-timewarp" => "clock",
+        "tumult-db-postgres" | "tumult-db-mysql" => "database",
+        "tumult-db-redis" => "data store",
+        "tumult-kafka" => "message broker",
+        "tumult-http" | "tumult-loadtest" => "service",
+        "tumult-agentic" => "AI agent",
+        "tumult-kubernetes" => "Kubernetes",
+        "tumult-cloud" => "cloud",
+        "tumult-windows" => "Windows host",
+        "tumult-rehearsal" => "folder of the run",
+        _ => return ActsOn::NotKnown,
+    })
+}
+
 /// Whether a catalog entry is a fault-injecting action or a steady-state probe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -130,6 +166,14 @@ pub struct CatalogAction {
     pub description: String,
     /// Whether this is an `action` (fault) or a `probe`.
     pub kind: ActionKind,
+    /// Where a probe looks from: `black`, `grey`, `white` or `none`. Absent
+    /// on an action, which does not look, and on a probe whose plugin does
+    /// not say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<tumult_plugin::Layer>,
+    /// When the layer of the probe changes with its arguments, in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer_note: Option<String>,
     /// The arguments its manifest declares. A run refuses any other.
     pub args: Vec<CatalogArg>,
     /// Its manifest declares no argument, so a step of it takes none.
@@ -226,6 +270,8 @@ pub fn catalog_from_plugins(plugins: &[DiscoveredPlugin]) -> FaultCatalog {
                 name: action.name.clone(),
                 description: action.description.clone(),
                 kind: ActionKind::Action,
+                layer: None,
+                layer_note: None,
                 args: args_of(&action.arguments),
                 takes_no_arguments: action.arguments.is_empty(),
                 on_a_service: None,
@@ -237,6 +283,8 @@ pub fn catalog_from_plugins(plugins: &[DiscoveredPlugin]) -> FaultCatalog {
                 name: probe.name.clone(),
                 description: probe.description.clone(),
                 kind: ActionKind::Probe,
+                layer: probe.layer,
+                layer_note: None,
                 args: args_of(&probe.arguments),
                 takes_no_arguments: probe.arguments.is_empty(),
                 on_a_service: None,
@@ -286,15 +334,26 @@ pub fn add_native_functions(
             if declared.is_empty() {
                 continue;
             }
+            let is_probe = plugin.is_probe(function);
+            let (layer, layer_note) = if is_probe {
+                (
+                    plugin.layer(function, &tumult_plugin::native::NativeArgs::new()),
+                    plugin.layer_note(function).map(str::to_string),
+                )
+            } else {
+                (None, None)
+            };
             let action = CatalogAction {
                 plugin: name.to_string(),
                 name: (*function).to_string(),
                 description: String::new(),
-                kind: if plugin.is_probe(function) {
+                kind: if is_probe {
                     ActionKind::Probe
                 } else {
                     ActionKind::Action
                 },
+                layer,
+                layer_note,
                 args: declared
                     .iter()
                     .map(|argument| CatalogArg {
@@ -406,6 +465,16 @@ mod tests {
             }
             &[]
         }
+        fn layer(
+            &self,
+            _function: &str,
+            _args: &tumult_plugin::native::NativeArgs,
+        ) -> Option<tumult_plugin::Layer> {
+            Some(tumult_plugin::Layer::Grey)
+        }
+        fn layer_note(&self, _function: &str) -> Option<&'static str> {
+            Some("by its target")
+        }
         fn arguments(&self, function: &str) -> &'static [tumult_plugin::native::NativeArgument] {
             if function == "act" {
                 return ACT_ARGUMENTS;
@@ -431,6 +500,8 @@ mod tests {
                     name: format!("a{n}"),
                     description: String::new(),
                     kind: ActionKind::Action,
+                    layer: None,
+                    layer_note: None,
                     args: Vec::new(),
                     takes_no_arguments: true,
                     on_a_service: None,
@@ -483,7 +554,11 @@ mod tests {
         assert!(act.args[0].required);
         assert_eq!(act.args[0].kind, "text");
         assert_eq!(act.args[0].description, "what to act on");
-        assert_eq!(catalog.domains[3].actions[0].kind, ActionKind::Probe);
+        assert_eq!((act.layer, act.layer_note.as_deref()), (None, None));
+        let probe = &catalog.domains[3].actions[0];
+        assert_eq!(probe.kind, ActionKind::Probe);
+        assert_eq!(probe.layer, Some(tumult_plugin::Layer::Grey));
+        assert_eq!(probe.layer_note.as_deref(), Some("by its target"));
     }
 
     #[test]
@@ -498,6 +573,40 @@ mod tests {
 
     /// A network plugin with one action and one probe. The probe names a
     /// script that is not in its tree.
+    #[test]
+    fn a_plugin_has_a_place_a_wait_has_none_and_an_unknown_one_is_not_guessed() {
+        for (plugin, place) in [
+            ("tumult-containers", "container"),
+            ("tumult-net", "network"),
+            ("tumult-http", "service"),
+            ("tumult-kubernetes", "Kubernetes"),
+            ("tumult-cloud", "cloud"),
+            ("tumult-windows", "Windows host"),
+            ("tumult-agentic", "AI agent"),
+        ] {
+            assert_eq!(acts_on(plugin), ActsOn::Place(place), "{plugin}");
+        }
+        assert_eq!(acts_on("tumult-hold"), ActsOn::Nothing);
+        for plugin in ["tumult-ssh", "their-plugin", ""] {
+            assert_eq!(acts_on(plugin), ActsOn::NotKnown, "{plugin}");
+        }
+    }
+
+    /// Each bundled plugin with an action says what it acts on.
+    #[test]
+    fn every_bundled_plugin_that_acts_has_a_place() {
+        let bundled = tumult_plugin::discovery::bundled().plugins;
+        let acting = bundled
+            .iter()
+            .filter(|plugin| !plugin.manifest.actions.is_empty());
+        let silent: Vec<&str> = acting
+            .map(|plugin| plugin.manifest.name.as_str())
+            .filter(|name| acts_on(name) == ActsOn::NotKnown)
+            .collect();
+        assert!(bundled.len() > 5, "{}", bundled.len());
+        assert_eq!(silent, Vec::<&str>::new());
+    }
+
     fn network_plugin() -> DiscoveredPlugin {
         use std::path::PathBuf;
         use tumult_plugin::manifest::{ScriptAction, ScriptProbe};
@@ -536,6 +645,7 @@ mod tests {
                     name: "ping-latency".into(),
                     script: PathBuf::from("probes/ping-latency.sh"),
                     description: "ping".into(),
+                    layer: None,
                     arguments: Vec::new(),
                     programs: Vec::new(),
                     on_a_service: tumult_plugin::manifest::OnAService::default(),

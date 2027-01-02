@@ -42,6 +42,8 @@
     const scope = $derived(dry?.valid ? dry.plan.scope : null);
     const blocked = $derived(dryRunBlocked(dry));
     const mayStart = $derived(!!dry?.valid && dry.allowed && !blocked);
+    // Its start is refused until the tool policy lists each of them.
+    const notListed = $derived(test?.reads.some((read) => !read.listed) ?? false);
     const role = $derived(me && !me.auth_required ? 'admin' : me?.role);
     const reads = $derived(role === 'viewer');
     const approves = $derived(whoApproves(dry, role));
@@ -192,6 +194,8 @@
             <p class="hint">{startText(dry, test.target)} {approves ?? ''}</p>
         {:else if reads}
             <p class="hint">Your role reads this test. An Operator can start it.</p>
+        {:else if notListed}
+            <State kind="error">This test cannot start yet.</State>
         {:else if dry && !dry.valid}
             <State kind="error">This test cannot start: {dry.error}</State>
         {:else if blocked}
@@ -214,6 +218,9 @@
         {#if startError}
             <State kind="error">Failed to start the run: {startError}</State>
         {/if}
+        {#each test.reads as read (read.secret)}
+            <p data-testid="draft-reads">{read.says} {read.what_to_do ?? ''}</p>
+        {/each}
     </Panel>
 
     {#if made.length > 0}

@@ -114,6 +114,7 @@ probes[4]:
   - name: entropy-available
     script: probes/entropy-available.sh
     description: Read /proc/sys/kernel/random/entropy_avail (available entropy in bits)
+    layer: grey
     fits[1]: host
     programs[3]: cat,dirname,"docker?"
     arguments[1]:
@@ -126,6 +127,7 @@ probes[4]:
   - name: crypto-throughput
     script: probes/crypto-throughput.sh
     description: Measure milliseconds to complete a fixed RNG/crypto operation (higher under pressure)
+    layer: black
     programs[4]: date,dd,dirname,openssl
     arguments[1]:
       - name: crypto_bytes
@@ -137,6 +139,7 @@ probes[4]:
   - name: clock-offset
     script: probes/clock-offset.sh
     description: Measure wall-clock offset in seconds between a target and the runner (0 when clocks agree)
+    layer: grey
     fits[1]: host
     programs[3]: date,dirname,docker
     arguments[1]:
@@ -149,4 +152,5 @@ probes[4]:
   - name: token-result
     script: probes/token-result.sh
     description: The result line that token-ttl wrote in the folder of this run; it runs no check again
+    layer: none
     programs[1]: cat

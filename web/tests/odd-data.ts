@@ -1,7 +1,7 @@
 // What `GET /api/odd-behaviour` and the causes of an incident answer, for the
 // mocked browser tests.
 
-import type { CausesRead, IncidentCauses, OddBehaviour } from '../src/lib/types';
+import type { CausesRead, ExpectedLimits, IncidentCauses, OddBehaviour } from '../src/lib/types';
 
 const HOUR = 3_600 * 1e9;
 const DAY = 24 * HOUR;
@@ -76,6 +76,64 @@ export const ODD: OddBehaviour = {
         },
     ],
     too_little: [{ ...of('new', 'p99_ns'), hours: 100, hours_missing: 404 }],
+};
+
+/** No connected tool sends hourly numbers, so nothing is expected. */
+export const NOTHING_EXPECTED: ExpectedLimits = {
+    as_of_ns: NOON,
+    expected: [],
+    with_limit: 0,
+    without_limit: 0,
+    past: 0,
+    has_hours: false,
+};
+
+const [ORDERS] = ODD.ahead;
+
+/** One service with a test, one without, and one of a demo. */
+export const EXPECTED: ExpectedLimits = {
+    ...NOTHING_EXPECTED,
+    with_limit: 5,
+    past: 1,
+    has_hours: true,
+    expected: [
+        {
+            ...ORDERS,
+            test: {
+                can_make: true,
+                candidate: 'cand-0123456789abcdef',
+                summary: {
+                    does: 'Run a slow query in orders for 4 seconds',
+                    passes: 'It must stay healthy.',
+                    steps: ['Run a slow query in orders for 4 seconds.'],
+                },
+            },
+        },
+        {
+            ...ORDERS,
+            service: 'till<b>',
+            test: {
+                can_make: false,
+                why_not: 'A run of Tumult did this test on 2026-11-28, and it passed.',
+                what_to_do:
+                    'Run it again before that day: the service is expected to be slower then.',
+                run_again: true,
+            },
+        },
+        {
+            ...ORDERS,
+            service: 'made-up-search',
+            source: 'numbers made up for this demo',
+            made_up: true,
+            test: {
+                can_make: false,
+                why_not:
+                    'The numbers of this service are made up for this demo, so there is no real service to test.',
+                what_to_do:
+                    'Connect your own tool. Then you see your own services here, with a test.',
+            },
+        },
+    ],
 };
 
 /** An incident with no confirmed cause. */

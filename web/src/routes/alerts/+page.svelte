@@ -1,7 +1,7 @@
 <script lang="ts">
     // Alerts: what other tools sent and what Tumult read there, open and past,
     // with the run of Tumult each was noticed in, the test each leads to, and
-    // how each connector is. The filters are in the address, so a filtered
+    // how each connector is. What is only expected stands in a panel apart. The filters are in the address, so a filtered
     // list can be shared. The texts of an alert come from another tool and
     // stay text.
     import { goto } from '$app/navigation';
@@ -30,6 +30,7 @@
     import { oneOf, withParam } from '#lib/tabs.js';
     import { webLink } from '#lib/web-link.js';
     import Badge from '#lib/components/Badge.svelte';
+    import ExpectedLimits from '#lib/components/ExpectedLimits.svelte';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import Panel from '#lib/components/Panel.svelte';
     import RangeSwitch from '#lib/components/RangeSwitch.svelte';
@@ -136,6 +137,8 @@
         onchange={(event) => filter('environment', event.currentTarget.value.trim())}
     />
 </div>
+
+<ExpectedLimits {service} {environment} />
 
 {#if error}
     <State kind="error" panel>Failed to load the alerts: {error}</State>

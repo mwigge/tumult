@@ -417,7 +417,7 @@ secret_sources[1]: /run/secrets/tumult
 step_env[1]: DOCKER_HOST
 load_scripts[1]: /srv/tumult/k6
 allow_plugins[1]{folder,tree_sha256,added_by,reason}:
-  /srv/tumult/plugins/acme-spool,5773c434ac92fe816199f8c98ff1a8a2fc0d9e4f6acc1b5e1c1d09359e1e857f,ops-admin,acme mailer spool checks
+  /srv/tumult/plugins/acme-spool,966948b68c4474645ab0a5d02dcef6768efec6a4ae0b8b501b78fe6a0b5f6f59,ops-admin,acme mailer spool checks
 allow_steps[1]:
   - program: /usr/local/bin/orders-selftest
     arguments[1]: "--quick"
@@ -441,7 +441,7 @@ allow_steps[1]:
 
 | File | Used by | What it lists |
 |---|---|---|
-| `docker/policies/demo.toon` | The daemon and the MCP server of the demo, through `TUMULT_TOOL_POLICY` | The hosts and targets the demo steps call, `DOCKER_HOST` for the steps, the k6 folder of the examples, the marked functions of the demo (rehearsal, proxies, timewarp, one CPU load, and the backup, drop and restore of `orders`), and the four SSH commands of `demo-ssh.toon` on the throwaway host `demo-sshd` |
+| `docker/policies/demo.toon` | The daemon and the MCP server of the demo, through `TUMULT_TOOL_POLICY` | The hosts and targets the demo steps call, `DOCKER_HOST` for the steps, the password of `demo-postgres` from a variable, the k6 folder of the examples, the marked functions of the demo (rehearsal, proxies, timewarp, one CPU load, and the backup, drop and restore of `orders`), and the four SSH commands of `demo-ssh.toon` on the throwaway host `demo-sshd` |
 | `docker/policies/labs.toon` | The labs image, as its system file | The hosts the lessons call, the two lab Postgres servers, `PGPASSWORD` for the steps, the PostgreSQL 16 client on the path, and the backup, drop and restore of `orders` |
 | `docker/policies/kronika.toon` | The daemon of the Krönika stack, through `TUMULT_TOOL_POLICY` | Only the rehearsal functions that the Krönika experiments start |
 
@@ -453,6 +453,7 @@ targets[4]: "127.0.0.1:18080", demo-app, demo-postgres, demo-postgres-standby
 load_scripts[1]: /demo/examples/k6
 service_functions[14]: tumult-db-postgres/backup, "tumult-db-postgres/drop-database:orders", "tumult-db-postgres/restore:orders", tumult-net/inject_latency, tumult-net/stop_proxy, tumult-rehearsal/burn-cpu, tumult-rehearsal/fill, tumult-rehearsal/freeze-worker, tumult-rehearsal/kill-worker, tumult-rehearsal/make-files, tumult-rehearsal/start-worker, tumult-stress/cpu-stress, tumult-timewarp/rng-pressure, tumult-timewarp/token-ttl
 step_env[1]: DOCKER_HOST
+env_names[1]: DEMO_POSTGRES_PASSWORD
 allow_remote[4]{host,user,port,command,key_file,accept_any_host_key}:
   demo-sshd,tumult,22,echo alive,/demo/ssh-key/id_ed25519,true
   demo-sshd,tumult,22,uname -a,/demo/ssh-key/id_ed25519,true

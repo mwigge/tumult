@@ -88,6 +88,9 @@ def test_tumultd_gets_the_proxy_the_key_and_the_policy_and_no_token(added):
         "DOCKER_HOST",
         "TUMULT_TOOL_POLICY",
         "TUMULT_FILES_DIR",
+        # The secret that demo-postgres.toon names. tumultd reads it for a
+        # run, as the demo policy lists the name.
+        "DEMO_POSTGRES_PASSWORD",
         # What the script asks: which tools run, and the ports of the links.
         "SIGNOZ",
         "SIGNOZ_PORT",
@@ -151,6 +154,8 @@ def test_lab_setup_makes_the_lab_users_once_krönika_is_healthy(compose):
         "LAB_TOKEN_DIR": "/lab-daemon",
         # The one password of every person of a new demo.
         "DEMO_PASSWORD": "${DEMO_PASSWORD:-admin}",
+        # The experiment it registers, so an alert leads to a test at once.
+        "DEMO_EXPERIMENT_FILE": "/demo-experiments/demo-postgres.toon",
         "LAB_SLO_DIR": "/lab-slos",
         # The made-up traffic of the lab SLOs goes to the OTLP route.
         "KRONIKA_INGEST_TOKEN": "${KRONIKA_INGEST_TOKEN:?required - run make demo, which writes .env}",

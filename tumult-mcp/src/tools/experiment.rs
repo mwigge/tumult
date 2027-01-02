@@ -44,6 +44,7 @@ pub fn validate_experiment(
         Ok(filled) => filled,
         Err(NotFilled::Refused(reason)) => return Err(ToolError::Validation(reason)),
         Err(NotFilled::Missing(reason)) => {
+            add_looks(&mut valid, &experiment, &experiment, policy);
             return Ok(format!(
                 "{valid}\nWarning: the values it is filled in with are not checked, and the tool \
                  policy judges the plan once its values are there: {reason}"
@@ -53,6 +54,7 @@ pub fn validate_experiment(
     valid_when_filled(&filled).map_err(ToolError::Validation)?;
     clear_before_run(&filled, tool_policy, &experiment, runs_here)
         .map_err(ToolError::Validation)?;
+    add_looks(&mut valid, &experiment, &filled, policy);
     let missing = tool_policy
         .as_ref()
         .ok()
@@ -63,6 +65,25 @@ pub fn validate_experiment(
         }
         None => valid,
     })
+}
+
+/// Add to `said` where the checks of the experiment look from, one line
+/// each, as `tumult validate` says it. Without a tool policy the plugins are
+/// not known, and nothing is added.
+fn add_looks(
+    said: &mut String,
+    written: &tumult_core::types::Experiment,
+    filled: &tumult_core::types::Experiment,
+    policy: Option<&tumult_core::tool_policy::ToolPolicy>,
+) {
+    let Some(policy) = policy else {
+        return;
+    };
+    let plugins = tumult_exec::policy::plugins_of(policy);
+    for line in tumult_exec::layer::looks_from(written, filled, &plugins) {
+        said.push('\n');
+        said.push_str(&line);
+    }
 }
 
 /// The experiment in the file at `path`, and a warning on a new line when the
@@ -783,6 +804,56 @@ mod tests {
         assert!(here.to_string().contains(missing), "{here}");
         assert!(there.starts_with("Valid: "), "{there}");
         assert!(there.contains(&format!("is refused: {missing}")), "{there}");
+    }
+
+    /// The value of the address comes from the environment: with it and
+    /// without it the answer says where the checks look from, as far as it
+    /// is known, and never shows the address.
+    #[test]
+    fn validate_says_where_the_checks_look_from_and_hides_the_address() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("look.toon");
+        std::fs::write(
+            &path,
+            "title: look\nconfiguration:\n  page:\n    type: env\n    key: MCP_LAB_PAGE\n\
+             method[1]:\n  - name: ask\n    activity_type: probe\n    provider:\n      type: \
+             native\n      plugin: tumult-http\n      function: check\n      arguments:\n        \
+             url: \"${config.page}\"\n",
+        )
+        .unwrap();
+        let path = path.to_str().unwrap();
+        let mut env = tumult_test_utils::EnvGuard::lock();
+        let admin = dir.path().join("tools.toon");
+        let listed = tumult_core::tool_policy::PolicyFile {
+            env_names: vec!["MCP_LAB_PAGE".into()],
+            http_hosts: vec!["127.0.0.1:9".into()],
+            ..Default::default()
+        };
+        std::fs::write(&admin, listed.to_toon().unwrap()).unwrap();
+        std::fs::set_permissions(&admin, std::os::unix::fs::PermissionsExt::from_mode(0o600))
+            .unwrap();
+        let reader = tumult_core::tool_policy::Reader::Service {
+            operator: Some(admin),
+        };
+        let policy: tumult_exec::TakenPolicy = Ok(std::sync::Arc::new(
+            tumult_core::tool_policy::ToolPolicy::load(&reader).unwrap(),
+        ));
+
+        env.set("MCP_LAB_PAGE", "http://127.0.0.1:9/inner/health");
+        let here = validate_experiment(path, &policy, false).unwrap();
+        env.remove("MCP_LAB_PAGE");
+        let not_here = validate_experiment(path, &policy, false).unwrap();
+
+        assert!(here.contains("\nLooks from: Told (1 check)\n"), "{here}");
+        assert!(
+            here.contains("No check looks from outside, as a user does"),
+            "{here}"
+        );
+        assert!(!here.contains("inner"), "{here}");
+        assert!(
+            not_here.contains("\nLooks from: not known yet\n"),
+            "{not_here}"
+        );
     }
 
     #[test]

@@ -163,6 +163,8 @@
 //!   policy is loaded; a 422 when nothing fits (Operator);
 //!   `GET /api/posture?env=` — the continuous posture score next to the
 //!   risk summary and the top findings.
+//! * `GET /api/coverage/layers?env=` — how each tested service was seen in
+//!   the last 30 days: from outside, told by it, inside it, and the gaps.
 //! * `GET /api/dr?target=&environment=&from=&to=&limit=&cursor=`: the DR
 //!   view. Per target of the DR test register: its state (`ok`, `due`,
 //!   `overdue`, `never_tested`), last DR test, next due date and interval,
@@ -183,6 +185,9 @@
 //!   it reads, such as `SigNoz`. See `handlers::connectors`.
 //! * `GET /api/odd-behaviour?environment=` (Viewer): the services that are
 //!   not as usual or on their way to a limit. See `odd`.
+//! * `GET /api/alerts/expected?environment=&service=` (Viewer): the services
+//!   that are expected to pass their limit in seven days, each with the test
+//!   to run before that. See `odd::expected`.
 //! * `GET /api/dora?lei=&profile=&by=entity|org&env=` — DORA coverage per
 //!   article and function of one legal entity, each number with its
 //!   unknown share, the expectation table (expected against actual
@@ -897,6 +902,7 @@ fn routes() -> Router<ApiState> {
             post(handlers::recommend::recommend),
         )
         .route("/api/posture", get(handlers::risks::posture))
+        .route("/api/coverage/layers", get(handlers::layers::coverage))
         .route("/api/dr", get(handlers::dr::view))
         .route(
             "/api/changes",
@@ -905,6 +911,7 @@ fn routes() -> Router<ApiState> {
         .route("/api/alerts", get(handlers::alerts::list))
         .route("/api/connectors", get(handlers::connectors::list))
         .route("/api/odd-behaviour", get(odd::behaviour))
+        .route("/api/alerts/expected", get(odd::expected::expected))
         .route(
             "/api/alerts/alertmanager",
             post(handlers::alerts::receive)

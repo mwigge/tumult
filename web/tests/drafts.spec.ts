@@ -170,7 +170,8 @@ const look = (over: Record<string, unknown> = {}) => {
     const { name, environment, target, definition_toon, candidate, reasons, tier, bound, next } =
         draft;
     const test = { name, environment, target, definition_toon, candidate, reasons, tier, bound };
-    const api = { '/api/candidates/cand-1': { ...test, next, drafts: [] }, ...over };
+    const shown = { ...test, next, reads: [], drafts: [] };
+    const api = { '/api/candidates/cand-1': shown, ...over };
     return { ...targetOf('draft', { api }), path: '/drafts/cand-1' };
 };
 
@@ -234,6 +235,53 @@ test('a viewer reads all of a suggested test, and is told who can start it', asy
     await expect(page.getByTestId('draft-steps').getByRole('listitem')).toHaveCount(4);
     await expect(page.getByTestId('map-dependants')).toContainText('What may feel it');
     await expect(page.getByTestId('draft-text')).toContainText('kind: chaos');
+});
+
+/** What the daemon says of a secret that it reads for a test. */
+const secret = (listed: boolean) => ({
+    secret: 'db.password',
+    from: 'variable',
+    name: 'ORDERS_DB_PASSWORD',
+    listed,
+    says: 'It reads the secret db.password from the variable ORDERS_DB_PASSWORD.',
+    what_to_do: listed ? null : 'Run: tumult tools allow-env ORDERS_DB_PASSWORD --policy <file>.',
+});
+
+test('a test whose secret the tool policy does not list says so before the start', async ({
+    page,
+}) => {
+    const [test] = Object.values(look().api).filter(
+        (one) => typeof one === 'object' && one !== null && 'drafts' in one,
+    ) as object[];
+    const dry = { valid: false, error: 'sources: 1 value of this server is refused for the run' };
+    const api = {
+        '/api/candidates/cand-1': { ...test, reads: [secret(false)] },
+        '/api/runs/dry-run': dry,
+    };
+    await show(page, look(api));
+
+    const top = page.getByTestId('draft-next');
+    await expect(top).toContainText('This test cannot start yet.');
+    await expect(top).toContainText('allow-env ORDERS_DB_PASSWORD --policy <file>');
+    await expect(top).not.toContainText('sources:');
+    await expect(page.locator('main').getByRole('button')).toHaveCount(0);
+
+    // A viewer reads the same words.
+    const me = { authenticated: true, username: 'vera', role: 'viewer', auth_required: true };
+    await show(page, look({ ...api, '/api/me': me }));
+    await expect(page.getByTestId('draft-reads')).toContainText('allow-env ORDERS_DB_PASSWORD');
+});
+
+test('a test that may read its secret says which one, beside its button', async ({ page }) => {
+    const base = targetOf('draft').api['/api/runs/dry-run'] as { plan: unknown };
+    const api = {
+        '/api/drafts/draft-1': { ...draft, reads: [secret(true)] },
+        '/api/runs/dry-run': { ...base, allowed: true, refusals: [] },
+    };
+    await show(page, targetOf('draft', { api }));
+
+    await expect(page.getByTestId('draft-start')).toBeVisible();
+    await expect(page.getByTestId('draft-reads')).toHaveText(secret(true).says);
 });
 
 test('a suggested test leads to the draft that was made of it', async ({ page }) => {

@@ -51,6 +51,7 @@ Route `/experiments/{id}`. What happened in one run?
 
 | Part | What it shows | Data from |
 |---|---|---|
+| What this test looked at | [Where its checks looked from](../concepts/where-the-test-looked-from.md), what the lake recorded besides, and what the run acted on | `GET /api/experiments/{id}`; `experiments`, [`spans`, `logs`, `metric_sums`, `metric_gauges`, `metric_histograms`](../operate/lake-tables.md#telemetry), and the plan in [`runs`, `run_registry`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Steady state, objectives, steps | The hypothesis before and after, each objective, each step | `GET /api/experiments/{id}`; [`experiments`, `activity_results`, `nfr_verdicts`](../operate/lake-tables.md#a-run-and-its-evidence) |
 | Recovery | The RTO and RPO the run declares, against what it measured | `GET /api/experiments/{id}`; `experiments` |
 | Detection | The [alerts](../guides/receive-alerts.md#alerts-during-a-test) on the service of the run after its fault, and the time to detect. Not shown when no tool sends alerts | `GET /api/alerts`; [`alert_events`](../operate/lake-tables.md#telemetry) |
@@ -113,7 +114,7 @@ yet. What does this test do, why, and how do I start it?
 
 | Part | What it shows | Data from |
 |---|---|---|
-| The top | What the test does and when it passes. **Start this test** asks for the run once the dry run says that it may start (Operator). Of a suggested test it makes the draft first. Else the page says why it cannot start | `GET /api/drafts/{id}` or `GET /api/candidates/{id}`; `POST /api/drafts`, `POST /api/runs`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
+| The top | What the test does and when it passes. **Start this test** asks for the run once the dry run says that it may start (Operator). Of a suggested test it makes the draft first. Else the page says why it cannot start. It names each variable or file that the test [reads a secret from](../concepts/suggested-experiments.md#a-database-with-a-password), and the command when the tool policy does not list it | `GET /api/drafts/{id}` or `GET /api/candidates/{id}`; `POST /api/drafts`, `POST /api/runs`; [`experiment_drafts`](lake/daemon.md#experiment_drafts) |
 | What came of it | One sentence, each run of each version, and the open risks that rest on them. Only once a run was asked for | `GET /api/drafts/{id}`; `runs` |
 | Why this test | The reasons, in words | The same |
 | What it does, step by step | What a run does, from the first check to the undo | The same |
@@ -139,6 +140,7 @@ Route `/runs/{id}`. How is one daemon run going, and who approved it?
 |---|---|---|
 | Header | The run and its state, with the stop button (Operator) | `GET /api/runs/{id}`, `POST /api/runs/{id}/stop`; [`runs`](../operate/lake-tables.md#runs-the-daemon-starts) |
 | Why | For a run that did not pass: the steps that failed, at most three, each with its reason, and what to do next | `GET /api/experiments/{id}`; [`activity_results`](../operate/lake-tables.md#a-run-and-its-evidence) |
+| What this test looked at | As on the [experiment](#experiment-detail), once the run ended | `GET /api/experiments/{id}` |
 | Blast radius | The planned [blast radius](../architecture/runs-and-approvals.md#the-blast-radius-of-a-plan): the targets, and what may feel it, with a link to the Star Map. A plan, not a measure (Operator) | `POST /api/runs/dry-run`, `GET /api/starmap/dependants` |
 | Live trace | The trace of the run as it runs | `GET /api/experiments/{id}`, `GET /api/experiments/windows` |
 | Impact | After how long the target was back, of how long its guard gave it. Then what each check read before the fault, the highest since and the last. The chart has the usual range where there are readings enough; see [Forecasting](../guides/forecasting.md#read-the-impact) | `GET /api/runs/{id}/impact`; [`probe_samples`](../operate/lake-tables.md#a-run-and-its-evidence), the forecast sidecar |

@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::draft::names_this_machine;
 use super::fit::{ArgumentSource, FitTable, Property, TargetClass};
 use super::refusal::Refusal;
+use super::secret::{Given, Sent};
 use super::target::{address_host, server_of, Known, Secret, Target, Tie};
 use crate::sanitise::lake_value;
 
@@ -192,6 +193,8 @@ pub(super) struct Connection {
     parts: BTreeMap<Part, String>,
     /// The definition it comes from.
     source: String,
+    /// The secrets that the step sends there, when it names one server.
+    sent: Option<Sent>,
 }
 
 impl Connection {
@@ -219,7 +222,10 @@ pub(super) struct StepRead {
     /// Whether the step acts, and does not only look.
     pub(super) acts: bool,
     pub(super) declared: BTreeMap<String, ArgumentSource>,
+    /// The arguments it gives, without the secrets.
     pub(super) arguments: BTreeMap<String, String>,
+    /// How it gives each of its secrets.
+    pub(super) secrets: BTreeMap<String, Given>,
 }
 
 impl StepRead {
@@ -279,6 +285,11 @@ impl StepRead {
         self.servers().iter().any(|own| own.is(server))
     }
 
+    /// Whether the step works inside a container.
+    fn is_in_a_container(&self) -> bool {
+        self.given(&[Property::Container]).next().is_some()
+    }
+
     fn connection(&self, source: &str) -> Connection {
         let of_the_server = self
             .given(&OF_A_SERVER)
@@ -291,9 +302,16 @@ impl StepRead {
                 let value = self.arguments.get(&argument.name)?;
                 Some((Part::Argument(argument.name.clone()), value.clone()))
             });
+        let sent = Sent {
+            in_the_container: self.is_in_a_container(),
+            given: self.secrets.clone(),
+            source: source.to_string(),
+        };
         Connection {
             parts: of_the_server.chain(reaching).collect(),
             source: source.to_string(),
+            // Of two servers, nothing says which one a secret is for.
+            sent: (self.servers().len() == 1).then_some(sent),
         }
     }
 }
@@ -359,12 +377,12 @@ pub(super) fn take_its_server(
         on_it.iter().map(|step| step.connection(source)).collect();
     share_the_container(&mut connections);
     for step in &on_it {
-        let in_the_container = step.given(&[Property::Container]).next().is_some();
+        let in_the_container = step.is_in_a_container();
         for argument in step.declared.values().filter(|argument| argument.secret) {
             target.secrets.insert(Secret {
                 argument: argument.name.clone(),
                 in_the_container,
-                given: step.arguments.contains_key(&argument.name),
+                given: step.secrets.contains_key(&argument.name),
             });
         }
     }
@@ -436,9 +454,19 @@ const ANOTHER: &str = "and another";
 /// step, or all those of one step that gives the same ones and more, of its own
 /// definition or of `others`. Where such steps disagree, the value is withheld:
 /// the generator does not pick one.
+///
+/// A definition whose own steps refer to a secret keeps to its own steps, and
+/// no definition takes a secret of another one. So a secret only ever goes with
+/// the address, the port, the user and the database of the step that sends it.
 fn connect(target: &mut Target, others: &[&Connection]) {
     let Some(reached) = target.reached.clone() else {
         return;
+    };
+    let refers = |own: &Connection| own.sent.as_ref().is_some_and(Sent::has_a_reference);
+    let others = if reached.connections.iter().any(refers) {
+        &[]
+    } else {
+        others
     };
     let Some((first, own)) = reached.connections.split_first() else {
         return;
@@ -467,8 +495,10 @@ fn connect(target: &mut Target, others: &[&Connection]) {
             )
         })
         .collect();
-    // The last of the equal ones of a reversed list is the first.
-    let fullest = more.iter().rev().max_by_key(|c| c.parts.len());
+    // The last of the equal ones of a reversed list is the first. Of two that
+    // say as much, the one that refers to a secret says how to get in.
+    let says = |c: &&&Connection| (c.parts.len(), refers(c));
+    let fullest = more.iter().rev().max_by_key(says);
     let taken = match fullest {
         Some(fullest) if apart.is_empty() => *fullest,
         _ => first,
@@ -478,6 +508,9 @@ fn connect(target: &mut Target, others: &[&Connection]) {
     }
     target.reached_with.clear();
     target.withheld.clear();
+    let is_taken = |own: &Connection| std::ptr::eq(own, taken);
+    let is_its_own = reached.connections.iter().any(is_taken);
+    target.sent = taken.sent.clone().filter(|_| is_its_own);
     for (part, value) in &taken.parts {
         let is_own = first.parts.contains_key(part);
         let mut source = if is_own { first } else { taken }.source.clone();
@@ -574,6 +607,7 @@ fn leave_out_its_server(target: &mut Target, reason: &Refusal) {
     target.reached_with.clear();
     target.withheld.clear();
     target.secrets.clear();
+    target.sent = None;
 }
 
 /// Take from each of `targets` the server and the address that another system

@@ -11,6 +11,7 @@ use tumult_plugin::manifest::TargetKind;
 use tumult_plugin::native::{
     arg_float, arg_num, arg_str, NativeArgs, NativeArgument, NativeError, NativeExecutor,
 };
+use tumult_plugin::Layer;
 
 use crate::actions;
 use crate::config::FaultProfile;
@@ -216,6 +217,11 @@ impl NativeExecutor for NetExecutor {
 
     fn probes(&self) -> &'static [&'static str] {
         PROBES
+    }
+
+    fn layer(&self, function: &str, _args: &NativeArgs) -> Option<Layer> {
+        // They connect as a client does.
+        self.is_probe(function).then_some(Layer::Black)
     }
 
     fn arguments(&self, function: &str) -> &'static [NativeArgument] {
@@ -441,6 +447,17 @@ fn arg_addr(args: &NativeArgs, key: &str) -> Result<SocketAddr, NativeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_probe_says_where_it_looks_from_and_an_action_does_not() {
+        let args = NativeArgs::new();
+        for function in NetExecutor.functions() {
+            let layer = NetExecutor
+                .is_probe(function)
+                .then_some(tumult_plugin::Layer::Black);
+            assert_eq!(NetExecutor.layer(function, &args), layer, "{function}");
+        }
+    }
 
     #[test]
     fn each_function_gives_its_own_arguments() {

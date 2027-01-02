@@ -191,7 +191,8 @@ pub struct ArgumentSource {
     pub value: Option<String>,
     /// The value the manifest gives when a step sets none.
     pub default: Option<String>,
-    /// It holds a password or a key: the generator never sets it.
+    /// It holds a password or a key: the generator sets it only by the name
+    /// of a declared secret, never to a value.
     pub secret: bool,
     /// It says how the target is reached and names no part of it, as a user
     /// or a container runtime does: see `reached_with`. A draft takes it as
@@ -888,8 +889,8 @@ fn parse_classes(id: &str, names: &[String]) -> Result<BTreeSet<TargetClass>, Ta
 /// The declarations tell them: every function that reaches its target by one
 /// target argument, a probe among them, takes such an argument too. A probe
 /// changes nothing, so what it shares with every fault is no strength or
-/// length of a fault. A secret is among them: a draft never holds one, and
-/// it has to know that the target asks for it.
+/// length of a fault. A secret is among them: a draft has to know that the
+/// target asks for it.
 fn reached_with(manifest: &ScriptPluginManifest) -> BTreeSet<String> {
     let actions = manifest.actions.iter().map(|a| (false, &a.arguments));
     let probes = manifest.probes.iter().map(|p| (true, &p.arguments));

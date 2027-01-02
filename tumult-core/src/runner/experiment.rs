@@ -20,6 +20,7 @@ use opentelemetry::KeyValue;
 use super::activity::{evaluate_hypothesis, execute_activities, run_rollbacks};
 use super::guard::{finish_guard_monitor, spawn_guard_monitor, Watched};
 use super::load::{self, LoadEnd};
+use super::looks;
 use super::nfr;
 use super::phases::{
     build_post_result, collect_post_samples, compute_analysis, samples_for_journal,
@@ -368,6 +369,7 @@ fn run_cleared(
         halt,
         not_seen,
         outages: planned_outages,
+        looks: guard_looks,
     } = guard_monitor.map(finish_guard_monitor).unwrap_or_default();
 
     // A planned outage that no look saw is no evidence of anything: the step
@@ -434,6 +436,7 @@ fn run_cleared(
             blast_radius,
             probe_samples,
             planned_outages,
+            looks: Some(guard_looks),
             ..ended
         }));
     }
@@ -470,6 +473,7 @@ fn run_cleared(
             analysis,
             blast_radius,
             probe_samples,
+            looks: Some(guard_looks),
             ..ended
         }));
     }
@@ -594,6 +598,7 @@ fn run_cleared(
         objectives,
         probe_samples,
         planned_outages,
+        looks: Some(guard_looks),
         ..run.ended(status)
     }))
 }
@@ -674,7 +679,8 @@ impl RunStart<'_> {
         *results = self.settle(true, true);
     }
 
-    /// Count the failed rollbacks of `journal`, and close the run with it
+    /// Count the failed rollbacks of `journal`, say where its probes looked
+    /// from ([`looks::of_run`]), and close the run with it
     /// ([`seal`]). A control may have run a step after the run was settled:
     /// what it left counts too.
     fn seal(&self, mut journal: Journal) -> Journal {
@@ -691,6 +697,11 @@ impl RunStart<'_> {
             .count();
         let journal = Journal {
             rollback_failures: u32::try_from(failed).unwrap_or(u32::MAX),
+            looks: Some(looks::of_run(
+                self.experiment,
+                self.executor.as_ref(),
+                &journal,
+            )),
             ..journal
         };
         seal(journal, self.experiment, self.config, &self.started)
@@ -995,5 +1006,6 @@ fn run_probe_only(
     journal.ended_at_ns = epoch_nanos_now();
     journal.duration_ms = elapsed_ms(&started);
     journal.steady_state_before = Some(result);
+    journal.looks = Some(looks::of_run(experiment, executor.as_ref(), &journal));
     Ok(journal)
 }

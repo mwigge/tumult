@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { StarNode } from '../types.js';
 import { listNodes, twinEnvs } from './list.js';
 
-const node = (id: string, kind: string, label: string) => ({ id, kind, label }) as StarNode;
+const node = (id: string, kind: string, label: string, type?: string) =>
+    ({
+        id,
+        kind,
+        label,
+        details: type ? [{ key: 'entity_type', values: [type] }] : [],
+    }) as unknown as StarNode;
 
 const nodes = [
     node('wl:demo/deployment/api', 'workload', 'api'),
@@ -30,6 +36,19 @@ describe('listNodes', () => {
         expect(listNodes(nodes, 'nothing')).toEqual([]);
     });
 
+    it('finds a node by the word the list shows for it, and by its kind', () => {
+        const some = [
+            node('obj:1', 'workload', 'orders-7d9f', 'k8s.pod'),
+            node('obj:2', 'workload', 'broker', 'container'),
+            node('host:3', 'host', 'worker-1', 'k8s.node'),
+        ];
+        const found = (filter: string) => listNodes(some, filter).map((n) => n.id);
+        expect(found('pod')).toEqual(['obj:1']);
+        expect(found('Container')).toEqual(['obj:2']);
+        expect(found('node')).toEqual(['host:3']);
+        expect(found('workload')).toEqual(['obj:2', 'obj:1']);
+    });
+
     it('does not reorder the list it is given', () => {
         const before = nodes.map((n) => n.id);
         listNodes(nodes, '');
@@ -52,6 +71,13 @@ describe('twinEnvs', () => {
             'sys:production/cdn': 'production',
             'sys:demo/cdn': 'demo',
         });
+    });
+
+    it('needs no environment for a pod and a container of one name', () => {
+        const pod = node('obj:1', 'workload', 'broker', 'k8s.pod');
+        const container = node('obj:2', 'workload', 'broker', 'container');
+        expect(twinEnvs([pod, container]).size).toBe(0);
+        expect(twinEnvs([pod, { ...pod, id: 'obj:3' }]).size).toBe(2);
     });
 
     it('says so when a twin has no environment', () => {

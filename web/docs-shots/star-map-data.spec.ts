@@ -16,6 +16,10 @@ import { NOW_MS } from '../tests/style-snapshot-pages';
 const OUT =
     process.env.SHOTS_OUT ??
     fileURLToPath(new URL('../../docs/images/3.0/screenshots/', import.meta.url));
+/** Pictures that changed since. The pages of old releases keep the old ones. */
+const OUT_3_2 =
+    process.env.SHOTS_OUT ??
+    fileURLToPath(new URL('../../docs/images/3.2.0/screenshots/', import.meta.url));
 const NOW_NS = NOW_MS * 1_000_000;
 const MINUTE_NS = 60_000_000_000;
 const DAY_NS = 1440 * MINUTE_NS;
@@ -68,7 +72,7 @@ function node(id: string, kind: string, label: string, parent: string | null, ov
         declared_by: [],
         seen_by: [],
         liveness: null as string | null,
-        details: [] as { key: string; values: string[]; more: boolean }[],
+        details: [] as { key: string; source: string; values: string[]; more: boolean }[],
         children: 0,
         members: null,
         ...over,
@@ -557,7 +561,15 @@ test('a deployment that entity events report deleted says gone', async ({ page }
 // What a host, a service and a database say about themselves: the details
 // that telemetry reported, on the map of the peers.
 const HOST = 'host:9f2c4a1e';
-const detail = (key: string, values: string[], more = false) => ({ key, values, more });
+const told = (source: string) => (key: string, values: string[]) => ({
+    key,
+    source,
+    values,
+    more: false,
+});
+const detail = told('entity_events');
+const ownDetail = told('own_spans');
+const callerDetail = told('caller_spans');
 const hostDetails = [
     detail('host_id', ['9f2c4a1e']),
     detail('host_name', ['node-a']),
@@ -572,18 +584,18 @@ const hostDetails = [
     detail('zone', ['eu-north-1a']),
 ];
 const serviceDetails = [
-    detail('host_name', ['node-a', 'node-b']),
-    detail('ip', ['10.1.2.3', '10.1.2.7']),
-    detail('version', ['2.4.0', '2.4.1']),
-    detail('endpoint', ['checkout.shop.svc:8080']),
+    ownDetail('host_name', ['node-a', 'node-b']),
+    ownDetail('ip', ['10.1.2.3', '10.1.2.7']),
+    ownDetail('version', ['2.4.0', '2.4.1']),
+    ownDetail('endpoint', ['checkout.shop.svc:8080']),
 ];
 const databaseDetails = [
-    detail('endpoint', ['payments-db.internal:5432']),
-    detail('network_peer', ['10.0.3.17:5432']),
-    detail('transport', ['tcp']),
-    detail('protocol', ['postgresql/3.0']),
-    detail('database', ['payments']),
-    detail('db_instance', ['pg-payments-eu-1']),
+    callerDetail('endpoint', ['payments-db.internal:5432']),
+    callerDetail('network_peer', ['10.0.3.17:5432']),
+    callerDetail('transport', ['tcp']),
+    callerDetail('protocol', ['postgresql/3.0']),
+    callerDetail('database', ['payments']),
+    callerDetail('db_instance', ['pg-payments-eu-1']),
 ];
 const withDetails = (n: ReturnType<typeof node>) => {
     if (n.id === CHECKOUT_SVC) return { ...n, details: serviceDetails };
@@ -642,11 +654,11 @@ const ENTITIES: Fixture = {
     pairs: [],
 };
 
-/** A picture of the drawer alone, from its top to the end of its facts. */
+/** A picture of the drawer alone, from its top to the end of its details. */
 async function drawerShot(page: Page, name: string) {
     const drawer = page.getByTestId('starmap-drawer');
     const box = await drawer.boundingBox();
-    const facts = await drawer.locator('dl').first().boundingBox();
+    const facts = await drawer.locator('dl').last().boundingBox();
     if (!box || !facts) throw new Error('the drawer has no box');
     const clip = {
         x: box.x - 12,
@@ -662,7 +674,10 @@ test('a host says what it is', async ({ page }) => {
     const drawer = page.getByTestId('starmap-drawer');
     await expect(drawer.getByText('10.0.0.4, fd00::4')).toBeVisible();
     await expect(drawer.getByText('operating system')).toBeVisible();
-    await page.screenshot({ path: join(OUT, 'starmap-host.png'), animations: 'disabled' });
+    await page.screenshot({
+        path: join(OUT_3_2, 'starmap-host-sources.png'),
+        animations: 'disabled',
+    });
     await drawerShot(page, 'starmap-details-host.png');
 });
 
@@ -687,5 +702,8 @@ test('every entity that entity events report is on the map', async ({ page }) =>
     const drawer = page.getByTestId('starmap-drawer');
     await expect(drawer.getByText('k8s.pod', { exact: true })).toBeVisible();
     await expect(drawer.getByText('worker-1', { exact: true })).toBeVisible();
-    await page.screenshot({ path: join(OUT, 'starmap-entities.png'), animations: 'disabled' });
+    await page.screenshot({
+        path: join(OUT_3_2, 'starmap-entities-sources.png'),
+        animations: 'disabled',
+    });
 });

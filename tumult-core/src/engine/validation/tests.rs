@@ -90,6 +90,7 @@ fn validate_rejects_empty_hypothesis_probes() {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
         rollbacks_only_after_method: false,
         rollbacks: vec![],
@@ -137,6 +138,7 @@ fn validate_accepts_experiment_with_method() {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
         rollbacks_only_after_method: false,
         rollbacks: vec![],
@@ -1588,4 +1590,38 @@ fn a_script_step_waits_at_most_an_hour() {
     }
     // A process step keeps the bounds it had.
     assert!(validate_experiment(&file_with("method", "7200", "5")).is_ok());
+}
+
+#[test]
+fn a_layer_belongs_on_a_probe_and_not_on_an_action() {
+    let with = |activity_type: ActivityType| Experiment {
+        version: "v1".into(),
+        title: "layers".into(),
+        method: vec![Activity {
+            name: "look or act".into(),
+            activity_type,
+            layer: Some(Layer::Grey),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    assert!(validate_experiment(&with(ActivityType::Probe)).is_ok());
+    let said = validate_experiment(&with(ActivityType::Action))
+        .unwrap_err()
+        .to_string();
+    assert!(said.contains("'look or act' has a layer"), "{said}");
+    assert!(said.contains("Take the line `layer:` away"), "{said}");
+
+    let mut undone = with(ActivityType::Probe);
+    undone.rollbacks = with(ActivityType::Action).method;
+    assert!(validate_experiment(&undone).is_err());
+
+    // A step of the steady state is a check, whatever its file calls it.
+    let mut steady = with(ActivityType::Probe);
+    steady.steady_state_hypothesis = Some(Hypothesis {
+        title: "it answers".into(),
+        probes: with(ActivityType::Action).method,
+    });
+    assert!(validate_experiment(&steady).is_ok());
 }

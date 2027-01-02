@@ -24,7 +24,9 @@ struct Printed {
     status: ExperimentStatus,
     /// The lines every run prints after its status and before its summary.
     duration: String,
-    /// The two lines about the journal, after the summary.
+    /// The lines about where the checks looked from, after the summary.
+    looked: String,
+    /// The two lines about the journal, after those.
     journal: String,
     /// The last lines of a run that did not complete: why, and what to do.
     why: String,
@@ -36,6 +38,29 @@ fn why_of(stdout: &str) -> String {
     stdout
         .find("\nWhy: ")
         .map_or_else(String::new, |at| stdout[at..].to_string())
+}
+
+/// What a run of `definition` says of where it looked from. Its checks are
+/// `sh` steps, and nobody can know what such a step looks at.
+fn looked(definition: &str) -> String {
+    let checks: Vec<&str> = ["steady", "state-watch"]
+        .into_iter()
+        .filter(|name| definition.contains(&format!("name: {name}\n")))
+        .collect();
+    let from = match (definition.contains("\nload:"), checks.is_empty()) {
+        (true, _) => "Outside (the load test)",
+        (false, false) => "not known",
+        (false, true) => "nowhere, no check looked at the system",
+    };
+    if checks.is_empty() {
+        return format!("Looked from: {from}\n");
+    }
+    format!(
+        "Looked from: {from}\n  Not said: Tumult can not know what '{}' looks at. Add a line to \
+         the step: layer: black (outside), grey (told), white (inside) or none (it looks at \
+         nothing)\n",
+        checks.join("', '")
+    )
 }
 
 /// Run `definition` with the stand-in in the place of `oha`.
@@ -63,6 +88,7 @@ fn run_with_load(lab: &Lab, definition: &str, oha: &Path) -> Printed {
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         status: journal.status,
         duration: format!("Duration: {}ms\n", journal.duration_ms),
+        looked: looked(definition),
         journal: format!("Journal written to: journal.toon\nJournal SHA-256: {hash}\n"),
     }
 }
@@ -85,6 +111,7 @@ fn expected(printed: &Printed, status: &str, steps: &str, summary: &str) -> Stri
         &printed.duration,
         steps,
         summary,
+        &printed.looked,
         &printed.journal,
         &printed.why,
     ]

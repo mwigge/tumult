@@ -16,8 +16,8 @@ regulatory:
       evidence: Safety guard halts the run and rollback restores demo-postgres when demo-app health breaches tolerance
 
 steady_state_hypothesis:
-  title: demo-app is healthy before the fault
-  probes[1]:
+  title: demo-app is healthy and gives its orders before the fault
+  probes[2]:
     - name: app-health-before
       activity_type: probe
       provider:
@@ -28,6 +28,15 @@ steady_state_hypothesis:
           url: "http://demo-app:8080/health"
           body_contains: ok
           timeout_s: 3
+    - name: orders-answer
+      activity_type: probe
+      provider:
+        type: native
+        plugin: tumult-http
+        function: check
+        arguments:
+          url: "http://demo-app:8080/orders"
+          timeout_s: 5
 
 guards[1]:
   - name: app-health-guard

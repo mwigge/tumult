@@ -11,7 +11,9 @@ pub(crate) mod evidence;
 pub mod experiments;
 pub mod gate;
 pub mod incidents;
+pub mod layers;
 pub mod logs;
+pub(crate) mod looks;
 pub mod metrics;
 pub(crate) mod org;
 pub mod overview;
@@ -40,7 +42,9 @@ pub(crate) fn sql_corpus() -> Vec<tumult_test_utils::sql_corpus::Statement> {
         entities::sql_corpus(),
         evidence::sql_corpus(),
         experiments::sql_corpus(),
+        layers::sql_corpus(),
         logs::sql_corpus(),
+        looks::sql_corpus(),
         metrics::sql_corpus(),
         overview::sql_corpus(),
         perf::sql_corpus(),

@@ -128,6 +128,7 @@ Set it with `tumult run --baseline-mode`.
 | `objectives` | A verdict per objective: met, breached or inconclusive. |
 | `halt` | The guard that stopped the run, and when. |
 | `planned_outages` | Each guard with [`back_within_s`](experiment-format.md#guards-and-controls): how long it gave the target, and after how many seconds the target was down and back. |
+| `looks` | Each check that ran, and [where it looked from](#where-the-checks-looked-from). |
 | `analysis` | Only with an `estimate`: whether your guess was right. See [The estimate](experiment-format.md#the-estimate). |
 
 Read these with care:
@@ -143,6 +144,32 @@ Read these with care:
 - Tumult does not check your data for loss. Write a probe for that.
 - Units are in the name: `_ns` is nanoseconds since 1970, `_ms`
   milliseconds, `_s` seconds.
+
+### Where the checks looked from
+
+`looks` lists the probes that ran, each once: those of the steady state, the
+guards, then the probe steps of the method. An action is not in it.
+
+```toon
+looks[4]:
+  - step: checkout-answers
+    layer: black
+  - step: orders-is-healthy
+    layer: grey
+  - step: run-my-script
+  - step: my-trace-query
+    layer: white
+    by: step
+```
+
+| Key | Meaning |
+|---|---|
+| `step` | The name of the probe step |
+| `layer` | `black` (outside), `grey` (told), `white` (inside) or `none` (it looks at nothing). Left out: not said, so nobody told Tumult what the check looks at. See [Where a probe looks from](experiment-format.md#where-a-probe-looks-from) |
+| `by` | `step` when the test itself said it with `layer:`. Left out when the plugin said it |
+
+`looks[0]:` is a run whose checks did not run. A journal without `looks` is
+from a Tumult older than 3.2.0; it loads as before.
 
 ## Where the data goes
 

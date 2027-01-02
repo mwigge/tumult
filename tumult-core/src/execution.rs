@@ -123,6 +123,7 @@ mod tests {
             pause_after_s: None,
             background,
             label_selector: None,
+            layer: None,
         }
     }
 

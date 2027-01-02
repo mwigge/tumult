@@ -66,7 +66,7 @@ empty.
 | `last_seen_ns` | int | The last span of a service or a system, or the last time a connected tool saw it | |
 | `liveness` | text | Of a workload or a host that entity events report: `live`, `expired`, `gone` | `live` |
 | `technology` | text | What an external peer is | `postgresql` |
-| `details` | list | What telemetry says a host, a service or a peer is | see [details](star-map-telemetry.md#what-a-host-a-service-and-a-peer-say-about-themselves) |
+| `details` | list | What telemetry says a host, a service or a peer is, and who told it | see [details](star-map-telemetry.md#what-a-host-a-service-and-a-peer-say-about-themselves) |
 | `slo`, `slo_count` | object, int | How an SLO node stands; the SLOs of a service | |
 | `dora` | object | Of an external peer: the critical or important functions that reach it | `{"critical_functions": 1}` |
 | `flags` | list | `malformed_id`, `multiple_owners`, `owner_conflict`, `sources_differ` | `["malformed_id"]` |

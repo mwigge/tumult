@@ -197,6 +197,7 @@ probes[3]:
   - name: container-status
     script: probes/container-status.sh
     description: Check if a container is running
+    layer: grey
     fits[1]: container
     programs[2]: dirname,"docker|podman"
     arguments[2]:
@@ -214,6 +215,7 @@ probes[3]:
   - name: container-health
     script: probes/container-health.sh
     description: Check container health check status
+    layer: grey
     programs[2]: dirname,"docker|podman"
     arguments[2]:
       - name: container_id
@@ -230,6 +232,7 @@ probes[3]:
   - name: container-state
     script: probes/container-state.sh
     description: "The state of a container: running, paused, exited and the like, or absent"
+    layer: grey
     programs[2]: dirname,"docker|podman"
     arguments[2]:
       - name: container_id

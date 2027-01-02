@@ -91,6 +91,7 @@ fn create_experiment(action_script: &str, probe_script: &str) -> Experiment {
                 pause_after_s: None,
                 background: false,
                 label_selector: None,
+                layer: None,
             }],
         }),
         method: vec![Activity {
@@ -107,6 +108,7 @@ fn create_experiment(action_script: &str, probe_script: &str) -> Experiment {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
         rollbacks_only_after_method: false,
         rollbacks: vec![Activity {
@@ -123,6 +125,7 @@ fn create_experiment(action_script: &str, probe_script: &str) -> Experiment {
             pause_after_s: None,
             background: false,
             label_selector: None,
+            layer: None,
         }],
         estimate: Some(Estimate {
             expected_outcome: ExpectedOutcome::Recovered,

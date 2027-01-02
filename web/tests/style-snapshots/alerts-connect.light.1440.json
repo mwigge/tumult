@@ -499,6 +499,16 @@
       "border-radius": "6px",
       "padding": "8px"
     },
+    "div.shell > main[main].main > p[paragraph].dim.quiet": {
+      "color": "rgb(59, 71, 81)",
+      "font-size": "12px",
+      "display": "block",
+      "margin": "0px 0px 16px"
+    },
+    "div.shell > main[main].main > p[paragraph].dim.quiet > a[link] \"What is needed\"": {
+      "color": "rgb(31, 111, 178)",
+      "display": "inline"
+    },
     "div.shell > main[main].main > p[paragraph].receiver": {
       "font-size": "12px",
       "display": "block",

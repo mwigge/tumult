@@ -99,6 +99,11 @@ exclude_re = [
     # The default of an executor that starts no program makes nothing ready
     # and does the same in every environment: the mutants are the same code.
     "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::(prepare -> .* with Ok\\(\\(\\)\\)|installed -> .* with vec!\\[\\]|in_environment -> .* with None)",
+    # A run that started 30 days ago to the nanosecond: no test can hit it,
+    # for the clock moves on between the run and the question.
+    "tumult-api/src/handlers/layers\\.rs.*replace < with <= in gaps_of_run",
+    # The default of `layer_of` is "not said" already.
+    "tumult-core/src/runner/mod\\.rs.*replace ActivityExecutor::layer_of -> .* with None",
     # The open flags of a file of a plugin tree, and of a folder of load
     # scripts, are three different bits: `^` of them is the same number as
     # `|`.

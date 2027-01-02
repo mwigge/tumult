@@ -114,6 +114,15 @@
       "box-shadow": "rgb(51, 64, 76) -1px 0px 0px 0px",
       "padding": "4px 12px"
     },
+    "div.shell > main[main].main > div.page-head > div.controls > div[group].seg \"lens\" > button[button] \"layers\"": {
+      "color": "rgb(139, 152, 165)",
+      "font-family": "Arial",
+      "font-size": "12px",
+      "line-height": "normal",
+      "display": "block",
+      "box-shadow": "rgb(51, 64, 76) -1px 0px 0px 0px",
+      "padding": "4px 12px"
+    },
     "div.shell > main[main].main > div.page-head > div.controls > select[combobox] \"environment\"": {
       "font-family": "Arial",
       "font-size": "12px",

@@ -1,7 +1,7 @@
 <script lang="ts">
     // Star Map: one graph of everything Tumult knows, from the organisation
-    // at the centre out to workloads, with the evidence, risk and
-    // conformance lenses over the same nodes. Positions come from the pure
+    // at the centre out to workloads, with the evidence, risk,
+    // conformance and layers lenses over the same nodes. Positions come from the pure
     // `layoutStar` and `spread`, so the map looks the same on every load. With
     // `view=blast` the map is the blast radius of its focus: the target and what
     // depends on it, in the places of `layoutBlast`. Range, environment, lens,
@@ -18,6 +18,7 @@
     import RangeSwitch from '#lib/components/RangeSwitch.svelte';
     import Segmented from '#lib/components/Segmented.svelte';
     import EChart from '#lib/components/EChart.svelte';
+    import LayerMapKey from '#lib/components/LayerMapKey.svelte';
     import StarDrawer from '#lib/components/StarDrawer.svelte';
     import { chartTheme, chartTokens, followTheme } from '#lib/echarts.js';
     import type { ChartTheme, EChartsCoreOption } from '#lib/echarts.js';
@@ -44,12 +45,19 @@
         tipPlace,
     } from '#lib/starmap/option.js';
     import type { Rect } from '#lib/starmap/option.js';
+    import { layerWords } from '#lib/layer.js';
     import { RANGES } from '#lib/ranges.js';
     import { clockTime, everyWhileVisible, REFRESH_MS } from '#lib/refresh.js';
     import type { Ticker } from '#lib/refresh.js';
     import { tipFormatter } from '#lib/tooltip.js';
     import type { Tip } from '#lib/tooltip.js';
-    import { LENSES, edgeTooltipHtml, spineTooltipHtml, tooltipHtml } from '#lib/starmap/style.js';
+    import {
+        LENSES,
+        edgeTooltipHtml,
+        kindWord,
+        spineTooltipHtml,
+        tooltipHtml,
+    } from '#lib/starmap/style.js';
     import type { Lens, RelKey, StyleContext } from '#lib/starmap/style.js';
     import PageHeader from '#lib/components/PageHeader.svelte';
     import State from '#lib/components/State.svelte';
@@ -208,6 +216,7 @@
         selected: sel || null,
         zoom: detail,
         nowNs: map?.as_of_ns ?? 0,
+        layers: map?.layers?.nodes,
     });
 
     interface TipParams {
@@ -371,7 +380,6 @@
     const listed = $derived(matching.slice(0, LISTED));
     // Two nodes of one kind and name show their environment in the list.
     const twins = $derived(twinEnvs(map?.nodes ?? []));
-    const kindOf = (n: StarNode) => (n.kind === 'org' && n.org_kind ? n.org_kind : n.kind);
 </script>
 
 <PageHeader title="Star Map">
@@ -548,6 +556,9 @@
                 <li><span class="ring stale"></span>stale evidence</li>
                 <li><span class="ring suppressed"></span>only suppressed risks</li>
             </ul>
+            {#if lens === 'layers' && map.layers}
+                <LayerMapKey days={map.layers.days} />
+            {/if}
             <p class="sub">{map.disclaimer}</p>
             <section class="nodes" aria-label="nodes" bind:this={listEl}>
                 <div class="nodes-head">
@@ -566,6 +577,9 @@
                 </div>
                 <ul>
                     {#each listed as n (n.id)}
+                        {const places = $derived(
+                            lens === 'layers' ? map.layers?.nodes[n.id]?.places : undefined,
+                        )}
                         <li>
                             <button
                                 data-node={n.id}
@@ -573,11 +587,12 @@
                                 title={n.id}
                                 onclick={() => pick(n)}
                             >
-                                <span class="kind">{kindOf(n)}</span>
+                                <span class="kind">{kindWord(n)}</span>
                                 {n.label}
                                 {#if twins.has(n.id)}<span class="kind">
                                         · {twins.get(n.id)}
                                     </span>{/if}
+                                {#if places}<span class="note">{layerWords(places)}</span>{/if}
                                 {#if blast}<span class="note">
                                         {blastNote(n, blast.target.id, blast)}
                                     </span>{/if}
@@ -592,6 +607,8 @@
         <StarDrawer
             node={selected}
             same={sameAs(map, selected.id)}
+            seen={map?.layers?.nodes[selected.id]}
+            days={map?.layers?.days}
             {range}
             onclose={closeDrawer}
             onfocus={(id) => setParams({ focus: focusId(id) })}

@@ -12,24 +12,32 @@
 # A small system may have no flock, and no du -b as busybox: a folder stands
 # in for the lock there, and the sizes are added up file by file.
 
+# Wait a little for the step that has the lock. After 60 s give up.
+rehearsal_wait() {
+    TRIES=$(( TRIES + 1 ))
+    if [ "${TRIES}" -gt 600 ]; then
+        rehearsal_fail "another step of the run held the totals for 60 s"
+    fi
+    sleep 0.1
+}
+
 # Take the lock of the totals of the run, held until the step ends or
 # calls rehearsal_unlock. A program the step leaves running must close it.
 rehearsal_lock() {
     mkdir -p "${RUN_DIR:?}/rehearsal"
+    TRIES=0
     if command -v flock >/dev/null 2>&1; then
         exec 9>"${RUN_DIR:?}/rehearsal.lock"
-        flock -w 60 9 || rehearsal_fail "another step of the run held the totals for 60 s"
+        # The flock of busybox has no -w, so the wait is a loop.
+        until flock -n 9; do
+            rehearsal_wait
+        done
         return 0
     fi
     # Only one step can make the folder. The trap removes it when the step
     # ends before it calls rehearsal_unlock.
-    TRIES=0
     until mkdir "${RUN_DIR:?}/rehearsal.held" 2>/dev/null; do
-        TRIES=$(( TRIES + 1 ))
-        if [ "${TRIES}" -gt 600 ]; then
-            rehearsal_fail "another step of the run held the totals for 60 s"
-        fi
-        sleep 0.1
+        rehearsal_wait
     done
     trap 'rmdir "${RUN_DIR:?}/rehearsal.held"' EXIT
     trap 'exit 143' HUP INT TERM

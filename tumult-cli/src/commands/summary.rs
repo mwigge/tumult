@@ -1,7 +1,7 @@
 //! What a run says about itself on stdout when it has ended: whether its
 //! steady state held, how long its target was down of the time its guard gave, whether it came back while the run watched, how its
-//! objectives came out, what it cost the SLOs they name, and what its load
-//! measured.
+//! objectives came out, what it cost the SLOs they name, what its load
+//! measured, and where its checks looked from.
 
 use tumult_core::slo::SloImpact;
 use tumult_core::types::{
@@ -28,8 +28,20 @@ pub(super) fn of_run(journal: &Journal) -> String {
         objectives.map_or_else(String::new, |outcome| verdicts(&outcome.verdicts)),
         journal.slo_impacts.iter().map(slo_budget).collect(),
         journal.load_result.as_ref().map_or_else(String::new, load),
+        looked_from(journal),
     ]
     .concat()
+}
+
+/// Where the checks of the run looked from. A run from before 3.2.0 does not
+/// say it, and has no line.
+fn looked_from(journal: &Journal) -> String {
+    let load = journal.load_result.is_some();
+    let lines = journal.looks.iter();
+    lines
+        .flat_map(|looks| tumult_core::looks::looked_from(looks, load))
+        .map(|line| line + "\n")
+        .collect()
 }
 
 /// The line of an SLO the run named: how many of its events were bad, and

@@ -31,6 +31,8 @@ import type {
     GameDayScoreboard,
     ExperimentRow,
     ExperimentWindow,
+    ExpectedLimits,
+    LayerCoverage,
     LogEntry,
     MadeDraft,
     LoginResponse,
@@ -288,6 +290,8 @@ export const api = {
     posture: (env = '') =>
         get<PostureResponse>(`/api/posture${env ? `?env=${encodeURIComponent(env)}` : ''}`),
 
+    layerCoverage: () => get<LayerCoverage>('/api/coverage/layers'),
+
     otelConformance: (range = '24h', env = '') =>
         get<ConformanceReport>(
             `/api/otel/conformance?range=${range}${env ? `&env=${encodeURIComponent(env)}` : ''}`,
@@ -407,6 +411,13 @@ export const api = {
 
     /** How far each connector is with the tool it reads. */
     connectors: () => get<ConnectorList>('/api/connectors'),
+
+    /** The services that are expected to pass their limit in seven days. */
+    expectedLimits: (query: { service: string; environment: string }) => {
+        const given = Object.entries(query).filter(([, value]) => value);
+        const q = new URLSearchParams(given).toString();
+        return get<ExpectedLimits>(`/api/alerts/expected${q ? `?${q}` : ''}`);
+    },
 
     alertSuggestions: () => get<AlertSuggestions>('/api/alerts/suggestions'),
 

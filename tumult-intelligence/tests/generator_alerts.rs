@@ -636,10 +636,11 @@ fn a_test_that_can_not_be_aimed_says_what_is_missing_and_what_to_do_about_that()
     assert_eq!(
         pair(by_password, "Postgresql too many connections"),
         [
-            "Tumult cannot aim the test at this service: it needs pg_password, a secret that the \
-             registered steps give, and a draft never holds one.",
-            "Write this test yourself. Give pg_password from a variable, in the block secrets of \
-             the file.",
+            "Tumult cannot aim the test at this service: it needs pg_password, which a step of its \
+             experiment has written out, and Tumult does not copy a password.",
+            "Move it to a variable. Name the variable in the block secrets of the experiment, \
+             write ${secrets.<group>.<name>} in the step, and register it again. \
+             https://tumult.rs/guides/variables-and-secrets.html shows how.",
         ]
     );
     let mut unnamed = shop(TargetClass::K8sWorkload, "staging");
@@ -1333,4 +1334,40 @@ fn an_incident_says_why_it_leads_to_no_test() {
     assert!(found
         .of_incident("Shop is down", "mail", "staging")
         .is_err());
+}
+
+/// The test of a service that is expected to get slow is the one that an alert
+/// about slow answers leads to, in the environment of the service alone.
+#[test]
+fn a_service_that_is_expected_to_get_slow_gets_the_test_of_a_slow_alert() {
+    const LATENCY: &str = "tumult-db-postgres::inject-latency";
+    const DAY: i64 = 24 * 3_600;
+    let made = Made::new(&[
+        shop(TargetClass::Postgres, "staging"),
+        shop(TargetClass::Container, "prod"),
+    ]);
+    let now = T0 + 40 * DAY * SECOND_NS;
+    let of = |environment: &str| made.lake().test_of("slow", "shop", environment, now);
+
+    let test = to_make(of("staging").unwrap());
+    assert_eq!(test.function, LATENCY);
+    assert_eq!(test.environment.value, "staging");
+    assert!(made.lake().draft(&test.id, &BTreeMap::new()).is_ok());
+    let Some(TestState::NoTest(why)) = of("prod") else {
+        panic!("a test that fits no container");
+    };
+    assert!(why.why_not.contains("slow a container down"), "{why:?}");
+    let Some(TestState::NoTest(why)) = of("dev") else {
+        panic!("a test for a service that is not there");
+    };
+    assert!(why.why_not.contains("does not know this service"));
+    assert_eq!(made.lake().test_of("no row", "shop", "staging", now), None);
+
+    // A run 30 days ago is too old to count, and one a second later is not.
+    made.ran(LATENCY, ExperimentStatus::Completed, 10 * DAY);
+    assert_eq!(of("staging"), Some(TestState::RunAgain));
+    made.ran(LATENCY, ExperimentStatus::Completed, 10 * DAY + 1);
+    let at_ns = T0 + (10 * DAY + 1) * SECOND_NS;
+    assert_eq!(of("staging"), Some(TestState::Tested { at_ns }));
+    assert!(matches!(of("prod"), Some(TestState::NoTest(_))));
 }

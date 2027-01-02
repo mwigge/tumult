@@ -1,0 +1,81 @@
+# Warn before a service passes its limit, for the slowest 5 % of its answers.
+# How to choose, set and test these rules, and what each one misses:
+# docs/guides/warn-before-a-limit.md
+#
+# Needs the metric http.server.request.duration of OpenTelemetry, which
+# Prometheus names http_server_request_duration_seconds, and Prometheus 2.42
+# or newer (keep_firing_for).
+groups:
+  - name: slowest-answers
+    interval: 1m
+    rules:
+      # 1. Your limits, in seconds. Copy the two rules for each service. A
+      #    service with no limit here gives no alert.
+      - record: service:http_server_request_duration_seconds:limit
+        expr: vector(0.25)
+        labels:
+          service: checkout
+      - record: service:http_server_request_duration_seconds:early_line
+        expr: vector(0.2)
+        labels:
+          service: checkout
+
+      # 2. The slowest 5 % of the last 5 minutes, one reading a minute. OTLP
+      #    puts service.name in the label job, as "checkout" or as
+      #    "shop/checkout". A minute with no request gives no reading.
+      - record: service:http_server_request_duration_seconds:p95
+        expr: |
+          histogram_quantile(0.95, sum by (le, service) (label_replace(
+            rate(http_server_request_duration_seconds_bucket[5m]),
+            "service", "$1", "job", "(?:.*/)?(.+)"
+          ))) > 0
+
+      # 3. The three alerts.
+      - alert: HttpSlowPastLimit
+        expr: |
+          service:http_server_request_duration_seconds:p95
+            > on (service) service:http_server_request_duration_seconds:limit
+        for: 5m
+        labels:
+          severity: critical
+          tumult_symptom: slow
+        annotations:
+          summary: "{{ $labels.service }} is past its limit: it answers too slowly"
+          description: "The slowest 5 % of its answers now take {{ $value | humanizeDuration }} or more, and were past the limit for 5 minutes. Look at what changed just before."
+
+      - alert: HttpSlowPastEarlyLine
+        expr: |
+          service:http_server_request_duration_seconds:p95
+            > on (service) service:http_server_request_duration_seconds:early_line
+        for: 5m
+        labels:
+          severity: warning
+          tumult_symptom: slow
+        annotations:
+          summary: "{{ $labels.service }} is slower than usual: it is past its early line"
+          description: "The slowest 5 % of its answers now take {{ $value | humanizeDuration }} or more. Look at it before it reaches the limit."
+
+      # A prediction: two straight lines, through the last 15 and the last 60
+      # minutes. Both must rise and be past the limit 30 minutes from now.
+      - alert: HttpSlowLimitExpected
+        expr: |
+          predict_linear(service:http_server_request_duration_seconds:p95[15m], 1800)
+            > on (service) service:http_server_request_duration_seconds:limit
+          and on (service)
+          predict_linear(service:http_server_request_duration_seconds:p95[1h], 1800)
+            > on (service) service:http_server_request_duration_seconds:limit
+          and on (service) deriv(service:http_server_request_duration_seconds:p95[15m]) > 0
+          and on (service) deriv(service:http_server_request_duration_seconds:p95[1h]) > 0
+          # Not past the limit in the last 15 minutes: that is no prediction.
+          and on (service)
+          max_over_time(service:http_server_request_duration_seconds:p95[15m])
+            <= on (service) service:http_server_request_duration_seconds:limit
+          # At least 45 readings in the last hour.
+          and on (service) count_over_time(service:http_server_request_duration_seconds:p95[1h]) >= 45
+        keep_firing_for: 10m
+        labels:
+          severity: info
+          tumult_symptom: slow
+        annotations:
+          summary: "{{ $labels.service }} is expected to pass its limit within 30 minutes, if it goes on like this"
+          description: "It is not past the limit yet. Straight lines through the last 15 and the last 60 minutes both pass it. The line of 15 minutes is at {{ $value | humanizeDuration }} in 30 minutes. The climb may also stop."

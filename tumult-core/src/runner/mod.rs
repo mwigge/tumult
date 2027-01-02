@@ -30,6 +30,7 @@ mod guard;
 pub mod k6;
 mod load;
 pub mod load_profile;
+mod looks;
 pub(crate) mod nfr;
 pub mod oha;
 mod phases;
@@ -229,6 +230,15 @@ pub trait ActivityExecutor: Send + Sync {
     fn execute_until(&self, activity: &Activity, stop: &CancellationToken) -> ActivityOutcome {
         let _ = stop;
         self.execute(activity)
+    }
+
+    /// Where the probe `step` looks from, its values filled in, as the
+    /// plugin it calls says it. The runner asks for the probes that ran and
+    /// whose author did not say it, to keep it in the journal. `None`, the
+    /// default, is "not said".
+    fn layer_of(&self, step: &Activity) -> Option<crate::types::Layer> {
+        let _ = step;
+        None
     }
 
     /// Executes the step a control declares, at the event `identity`

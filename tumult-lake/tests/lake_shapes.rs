@@ -372,6 +372,7 @@ fn assert_upgrades_to_a_fresh_lake(name: &str) {
             "41 incident causes",
             "42 tool incidents",
             "43 planned outages",
+            "44 looks",
         ],
         "the steps the open of the shape {name} ran"
     );
